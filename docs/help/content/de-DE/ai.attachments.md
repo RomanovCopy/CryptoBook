@@ -11,6 +11,8 @@ Anhänge ergänzen Informationen zu einer Frage. Wählen Sie Dateien, die Sie de
 
 Text, Markdown, RTF, DOCX und XamlPackage werden als ausgelesener Text übergeben. Formatierung und eingebettete Dokumentbilder werden nicht zu Vision-Eingaben. Bei unbekannter Endung versucht das Programm, Text zu lesen; eine Binärdatei erhält eine begrenzte HEX-Vorschau der ersten 256 Bytes sowie Name und Größe. Dies ist keine vollständige Auswertung von PDF, Archiven oder anderen Binärformaten. Öffnen Sie geschützte Dokumente zuerst regulär und verwenden Sie den Schnappschuss des aktuellen Dokuments.
 
+XamlPackage wird wie beim Öffnen im Editor geprüft. Wird ein Paket abgelehnt, zeigt der Assistent den Grund an und fügt die Datei der Anhangsliste nicht hinzu.
+
 ## Dokument und Bild anhängen
 
 3. Öffnen Sie das gewünschte Dokument und klicken Sie auf **Aktuelles Dokument** (2). Der gesamte aktuelle Text wird angehängt, einschließlich ungespeicherter Änderungen, nicht nur die Auswahl. Bei Markdown ist es der Quelltext. Spätere Änderungen aktualisieren die Karte nicht: Entfernen Sie sie und hängen Sie das Dokument erneut an.

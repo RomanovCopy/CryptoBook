@@ -26,6 +26,9 @@ public sealed class AiAttachmentService(IEnumerable<IDocumentTextExtractor> extr
     {
         string extension = Path.GetExtension(path);
         var extractor = extractors.FirstOrDefault(item => item.CanExtract(extension));
+        bool isXamlPackage = extension.Equals(".XamlPackage", StringComparison.OrdinalIgnoreCase);
+        if(isXamlPackage && extractor is null)
+            throw new AiException("AI.UnsupportedAttachment");
         await using var file = File.OpenRead(path);
         byte[] bytes = await ReadBoundedAsync(file, MaxFileBytes, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -33,7 +36,17 @@ public sealed class AiAttachmentService(IEnumerable<IDocumentTextExtractor> extr
         string text;
         using var input = new MemoryStream(bytes, writable: false);
         if(extension.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = await ReadDocxAsync(input, cancellationToken);
-        else if(extractor is not null) text = await extractor.ExtractAsync(input, extension, cancellationToken);
+        else if(extractor is not null)
+        {
+            try
+            {
+                text = await extractor.ExtractAsync(input, extension, cancellationToken);
+            }
+            catch(InvalidDataException error) when(isXamlPackage)
+            {
+                throw new AiException("AI.AttachmentReadFailed", error);
+            }
+        }
         else
         {
             try

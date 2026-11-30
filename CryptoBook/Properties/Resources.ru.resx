@@ -662,6 +662,9 @@
   <data name="File.Writing" xml:space="preserve"><value>Запись файла</value></data>
   <data name="File.Created" xml:space="preserve"><value>Файл создан</value></data>
   <data name="File.Loaded" xml:space="preserve"><value>Файл загружен</value></data>
+  <data name="File.LegacyXamlUnsupported" xml:space="preserve"><value>В старом документе есть неподдерживаемая или повреждённая разметка XAML. Чтобы прочитать разметку как текст, откройте копию с расширением .xaml. Для защищённого документа сначала экспортируйте копию в исходном формате.</value></data>
+  <data name="File.XamlPackageInvalid" xml:space="preserve"><value>Пакет XamlPackage повреждён или содержит неподдерживаемую разметку либо ресурсы. CryptoBook загружает изображения, встроенные в пакет.</value></data>
+  <data name="File.XamlPackageTooLarge" xml:space="preserve"><value>Пакет XamlPackage превышает допустимый размер архива, число записей или объём разметки документа.</value></data>
   <data name="File.ReadComplete" xml:space="preserve"><value>Чтение завершено</value></data>
   <data name="File.Reading" xml:space="preserve"><value>Чтение файла</value></data>
   <data name="File.Saved" xml:space="preserve"><value>Файл сохранён</value></data>

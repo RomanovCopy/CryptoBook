@@ -22,25 +22,23 @@ namespace CryptoBook.Services
 
         protected abstract string DataFormat { get; }
         protected virtual bool PreserveTextElements => true;
-        protected virtual string ResolveLoadDataFormat(
-            ReadOnlySpan<byte> content) => DataFormat;
-        protected virtual ReadOnlyMemory<byte> PrepareLoadContent(
-            ReadOnlyMemory<byte> content) =>
-            content;
+        protected virtual Task<ReadOnlyMemory<byte>> PrepareLoadContentAsync(
+            ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+            Task.FromResult(content);
 
         public virtual bool CanHandle(IFileTemplate template) =>
             template is TTemplate;
 
-        public Task LoadAsync(
+        public async Task LoadAsync(
             FlowDocument document,
             ReadOnlyMemory<byte> content,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(document);
 
-            ReadOnlyMemory<byte> buffer = PrepareLoadContent(content);
+            ReadOnlyMemory<byte> buffer = await PrepareLoadContentAsync(content, cancellationToken);
 
-            return dispatcher.InvokeAsync(() =>
+            await dispatcher.InvokeAsync(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -52,14 +50,9 @@ namespace CryptoBook.Services
                     return;
                 }
 
-                using MemoryStream stream = CreateReadStream(buffer);
                 var loadedDocument = new FlowDocument();
-                var range = new TextRange(
-                    loadedDocument.ContentStart,
-                    loadedDocument.ContentEnd);
-                range.Load(
-                    stream,
-                    ResolveLoadDataFormat(buffer.Span));
+                LoadContent(loadedDocument, buffer, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
 
                 document.Blocks.Clear();
                 foreach(Block block in loadedDocument.Blocks.ToList())
@@ -75,7 +68,22 @@ namespace CryptoBook.Services
             });
         }
 
-        public Task<byte[]> SerializeAsync(
+        protected virtual void LoadContent(
+            FlowDocument document,
+            ReadOnlyMemory<byte> content,
+            CancellationToken cancellationToken) =>
+            LoadTextRange(document, content, DataFormat);
+
+        protected static void LoadTextRange(
+            FlowDocument document,
+            ReadOnlyMemory<byte> content,
+            string dataFormat)
+        {
+            using MemoryStream stream = CreateReadStream(content);
+            new TextRange(document.ContentStart, document.ContentEnd).Load(stream, dataFormat);
+        }
+
+        public virtual Task<byte[]> SerializeAsync(
             FlowDocument document,
             CancellationToken cancellationToken = default)
         {
@@ -122,7 +130,7 @@ namespace CryptoBook.Services
             return stream.ToArray();
         }
 
-        private static MemoryStream CreateReadStream(
+        protected static MemoryStream CreateReadStream(
             ReadOnlyMemory<byte> content)
         {
             if(MemoryMarshal.TryGetArray(content, out ArraySegment<byte> segment))

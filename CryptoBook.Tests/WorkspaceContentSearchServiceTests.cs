@@ -3,8 +3,10 @@ using CryptoBook.FileTemplates;
 using CryptoBook.Interfaces;
 using CryptoBook.Security;
 using CryptoBook.Services;
+using Microsoft.Data.Sqlite;
 
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Windows.Threading;
 
@@ -121,6 +123,52 @@ namespace CryptoBook.Tests
             Assert.Equal(0, outcome.SkippedEncryptedFileCount);
         }
 
+        [WpfTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SearchAsync_SkipsInvalidPackageAndReturnsOtherFiles(bool encrypted)
+        {
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            var handler = new XamlPackageDocumentFormatHandler(dispatcher);
+            var templates = new FileTemplateRegistry([new XamlPackageFileTemplate()]);
+            var formatHandlers = new DocumentFormatHandlerRegistry([handler]);
+            var index = new WorkspaceSearchIndex(new SecureFileValidator(),
+                [new PlainTextDocumentTextExtractor(), new FlowDocumentTextExtractor(formatHandlers, templates, dispatcher)],
+                CreateOptions());
+            using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
+            key.SetKey("Synthetic-Package-Test9+");
+            var processor = new SecureFileProcessor(
+                new SecureFileV2Codec(key, new SecureFileV2Options
+                {
+                    KeyDerivation = new KeyDerivationParameters(1, 8 * 1024, 1, 32)
+                }),
+                new LegacySecureFileCodec(key));
+            var search = new WorkspaceContentSearchService(
+                new WorkspaceStub(testDirectory), index, processor, new KeyRequestStub(allowed: true));
+
+            // A regular ZIP with a text entry is not a valid XamlPackage.
+            using var invalid = new MemoryStream();
+            using(var zip = new ZipArchive(invalid, ZipArchiveMode.Create, leaveOpen: true))
+            using(var entry = zip.CreateEntry("Xaml/Document.xaml").Open())
+                entry.Write("needle"u8);
+            if(encrypted)
+            {
+                invalid.Position = 0;
+                await processor.EncryptStreamAsync(invalid, ".XamlPackage", Path.Combine(testDirectory, "bad.cbook"));
+            }
+            else
+            {
+                await File.WriteAllBytesAsync(Path.Combine(testDirectory, "bad.XamlPackage"), invalid.ToArray());
+            }
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "valid.md"), "# The needle is here");
+
+            WorkspaceContentSearchOutcome result = await search.SearchAsync("needle");
+
+            Assert.Equal("valid.md", Assert.Single(result.Results).Name);
+            Assert.Equal(encrypted ? 0 : 1, result.SkippedFileCount);
+            Assert.Equal(encrypted ? 1 : 0, result.SkippedEncryptedFileCount);
+        }
+
         [Fact]
         public async Task SearchAsync_WhenKeyEntryIsCancelled_SkipsEncryptedFiles()
         {
@@ -196,6 +244,43 @@ namespace CryptoBook.Tests
             Assert.Equal(3, extractor.ExtractCount);
         }
 
+        [WpfFact]
+        public async Task OlderIndex_RechecksCachedXamlPackageAndReusesMarkdownText()
+        {
+            string invalid = Path.Combine(testDirectory, "legacy-cache.XAMLPACKAGE");
+            using(ZipFile.Open(invalid, ZipArchiveMode.Create)) { }
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "valid.md"), "needle in Markdown");
+            var validator = new SecureFileValidator();
+            var textExtractor = new CountingTextExtractor();
+            WorkspaceContentSearchOptions options = CreateOptions();
+            var oldIndex = new WorkspaceSearchIndex(validator, [textExtractor, new CachedPackageExtractor()], options);
+            await oldIndex.UpdateAsync(testDirectory);
+            Assert.Equal(2, (await oldIndex.SearchAsync(testDirectory, "needle")).Count);
+            Assert.Equal(1, textExtractor.ExtractCount);
+            string databasePath = Assert.Single(Directory.EnumerateFiles(indexDirectory, "*.db"));
+            await using(var connection = new SqliteConnection($"Data Source={databasePath};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using SqliteCommand command = connection.CreateCommand();
+                command.CommandText = "PRAGMA user_version=1;";
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            var formats = new DocumentFormatHandlerRegistry([new XamlPackageDocumentFormatHandler(dispatcher)]);
+            var templates = new FileTemplateRegistry([new XamlPackageFileTemplate()]);
+            var currentIndex = new WorkspaceSearchIndex(validator,
+                [textExtractor, new FlowDocumentTextExtractor(formats, templates, dispatcher)], options);
+            var search = new WorkspaceContentSearchService(new WorkspaceStub(testDirectory), currentIndex,
+                new ProcessorStub(), new KeyRequestStub(allowed: false));
+
+            WorkspaceContentSearchOutcome result = await search.SearchAsync("needle");
+
+            Assert.Equal("valid.md", Assert.Single(result.Results).Name);
+            Assert.Equal(1, result.SkippedFileCount);
+            Assert.Equal(1, textExtractor.ExtractCount);
+        }
+
         private WorkspaceContentSearchService CreateService(
             ISecureFileValidator validator,
             ISecureFileProcessor processor,
@@ -245,6 +330,15 @@ namespace CryptoBook.Tests
                     extension,
                     cancellationToken);
             }
+        }
+
+        private sealed class CachedPackageExtractor: IDocumentTextExtractor
+        {
+            public bool CanExtract(string extension) =>
+                extension.Equals(".XamlPackage", StringComparison.OrdinalIgnoreCase);
+
+            public Task<string> ExtractAsync(Stream source, string extension, CancellationToken cancellationToken = default) =>
+                Task.FromResult("needle from the old index");
         }
 
         private sealed class WorkspaceStub(string directory): IWorkspaceService

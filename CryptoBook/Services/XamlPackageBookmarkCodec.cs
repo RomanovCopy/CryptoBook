@@ -16,7 +16,7 @@ namespace CryptoBook.Services;
 internal static class XamlPackageBookmarkCodec
 {
     internal const string EntryPath = "CryptoBook/Bookmarks.json";
-    private const int MaximumMetadataLength = 16 * 1024 * 1024;
+    internal const int MaximumMetadataLength = 16 * 1024 * 1024;
     private static readonly JsonSerializerOptions jsonOptions = new(JsonSerializerDefaults.Web);
 
     public static byte[] Preserve(FlowDocument document, byte[] content)

@@ -16,11 +16,11 @@ namespace CryptoBook.Services
     internal static class XamlPackageDocumentAppearanceCodec
     {
         private const int CurrentVersion = 1;
-        private const int MaximumMetadataLength = 16 * 1024;
-        private const long MaximumImageLength = 64L * 1024 * 1024;
-        private const string MetadataEntryPath =
+        internal const int MaximumMetadataLength = 16 * 1024;
+        internal const long MaximumImageLength = 64L * 1024 * 1024;
+        internal const string MetadataEntryPath =
             "CryptoBook/DocumentAppearance.json";
-        private const string BackgroundImageEntryPath =
+        internal const string BackgroundImageEntryPath =
             "CryptoBook/DocumentBackground.png";
         private const string ColorKind = "color";
         private const string ImageKind = "image";

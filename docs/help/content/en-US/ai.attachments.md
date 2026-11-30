@@ -11,6 +11,8 @@ Attachments supply information for a question. Choose files you intend to share 
 
 Text, Markdown, RTF, DOCX and XamlPackage are supplied as extracted text. Formatting and embedded document images do not become vision inputs. For an unknown extension, the program tries reading text; a binary file receives a limited HEX preview of its first 256 bytes, name and size. This does not fully parse PDF, archives or other binary formats. For a protected document, open it normally first and attach the current-document snapshot.
 
+XamlPackage goes through the same checks as when opened in the editor. When a package is rejected, the assistant shows the reason and leaves it out of the attachment list.
+
 ## Attach a document and image
 
 3. Open the intended document and click **Current document** (2). This attaches the whole document's text at that moment, including unsaved edits, rather than only the selection. For Markdown it is the source text. Later edits do not update an existing card: remove it and attach again.

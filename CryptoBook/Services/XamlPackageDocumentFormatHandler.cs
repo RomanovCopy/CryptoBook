@@ -2,10 +2,10 @@ using CryptoBook.FileTemplates;
 using CryptoBook.Interfaces;
 
 using System.IO;
-using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
-using System.Windows;
-using System.Xml.Linq;
+using System.Windows.Documents;
+using System.Windows.Threading;
 
 namespace CryptoBook.Services
 {
@@ -42,96 +42,80 @@ namespace CryptoBook.Services
             XamlPackageBookmarkCodec.Preserve(document,
                 XamlPackageDocumentAppearanceCodec.Preserve(document, content));
 
-        protected override ReadOnlyMemory<byte> PrepareLoadContent(
-            ReadOnlyMemory<byte> content)
+        protected override Task<ReadOnlyMemory<byte>> PrepareLoadContentAsync(
+            ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+            IsXamlPackage(content.Span)
+                ? ValidatePackageAsync(content, normalizeLegacy: true, cancellationToken)
+                : Task.FromResult(content);
+
+        public override async Task<byte[]> SerializeAsync(
+            FlowDocument document, CancellationToken cancellationToken = default)
         {
-            if(!IsXamlPackage(content.Span))
-                return content;
-
-            // Работаем с копией пакета: исходный массив остаётся нетронутым,
-            // а при отсутствии устаревших типов возвращается без изменений.
-            using var package = new MemoryStream();
-            package.Write(content.Span);
-            package.Position = 0;
-
-            using(var archive = new ZipArchive(
-                package,
-                ZipArchiveMode.Update,
-                leaveOpen: true))
+            byte[] content = await base.SerializeAsync(document, cancellationToken);
+            try
             {
-                ZipArchiveEntry? documentEntry =
-                    archive.GetEntry("Xaml/Document.xaml");
-                if(documentEntry is null)
-                    return content;
-
-                string xaml;
-                using(var reader = new StreamReader(
-                    documentEntry.Open(),
-                    Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: true))
-                {
-                    xaml = reader.ReadToEnd();
-                }
-
-                if(!xaml.Contains(
-                    "ParagraphService",
-                    StringComparison.Ordinal))
-                {
-                    return content;
-                }
-
-                string normalized = NormalizeApplicationTextElements(xaml);
-                documentEntry.Delete();
-                ZipArchiveEntry replacement = archive.CreateEntry(
-                    "Xaml/Document.xaml",
-                    CompressionLevel.Optimal);
-                using var writer = new StreamWriter(
-                    replacement.Open(),
-                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                writer.Write(normalized);
+                // Проверяем до записи: приложение не должно сохранять пакет,
+                // который затем отклонит при открытии.
+                await ValidatePackageAsync(content, normalizeLegacy: false, cancellationToken);
+                return content;
             }
-
-            return package.ToArray();
+            catch
+            {
+                CryptographicOperations.ZeroMemory(content);
+                throw;
+            }
         }
 
-        protected override string ResolveLoadDataFormat(
-            ReadOnlySpan<byte> content)
+        private static Task<ReadOnlyMemory<byte>> ValidatePackageAsync(
+            ReadOnlyMemory<byte> content, bool normalizeLegacy, CancellationToken cancellationToken)
+        {
+            return SynchronizationContext.Current is DispatcherSynchronizationContext
+                ? Task.Run(Prepare, cancellationToken)
+                : Task.FromResult(Prepare());
+
+            ReadOnlyMemory<byte> Prepare()
+            {
+                using MemoryStream stream = CreateReadStream(content);
+                string? legacyDocumentPath = XamlPackageValidator.Validate(stream, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return !normalizeLegacy || legacyDocumentPath is null
+                    ? content
+                    : XamlPackageValidator.NormalizeLegacyParagraphs(content, legacyDocumentPath);
+            }
+        }
+
+        protected override void LoadContent(
+            FlowDocument document,
+            ReadOnlyMemory<byte> content,
+            CancellationToken cancellationToken)
         {
             // Исторически документы могли сохраняться под одним расширением
             // в нескольких форматах, поэтому определяем формат по содержимому.
-            if(IsXamlPackage(content))
-                return System.Windows.DataFormats.XamlPackage;
-
-            string? text = TryDecodeText(content);
-            if(text is null)
-                return System.Windows.DataFormats.XamlPackage;
-
-            ReadOnlySpan<char> trimmed = text.TrimStart(
-                '\uFEFF',
-                ' ',
-                '\t',
-                '\r',
-                '\n').AsSpan();
-
-            if(trimmed.StartsWith(
-                @"{\rtf",
-                StringComparison.OrdinalIgnoreCase))
+            if(IsXamlPackage(content.Span))
             {
-                return System.Windows.DataFormats.Rtf;
+                base.LoadContent(document, content, cancellationToken);
+                return;
+            }
+            if(TryDecodeText(content.Span) is not string text)
+                throw XamlPackageValidator.InvalidPackage();
+
+            ReadOnlySpan<char> trimmed = text.AsSpan().TrimStart("\uFEFF \t\r\n");
+            if(trimmed.StartsWith("<", StringComparison.Ordinal))
+            {
+                LegacyXamlDocumentImporter.Load(document, text, cancellationToken);
+                return;
             }
 
-            if(trimmed.StartsWith("<", StringComparison.Ordinal))
-                return System.Windows.DataFormats.Xaml;
-
-            return System.Windows.DataFormats.Text;
+            string dataFormat = trimmed.StartsWith(@"{\rtf", StringComparison.OrdinalIgnoreCase)
+                ? System.Windows.DataFormats.Rtf
+                : System.Windows.DataFormats.Text;
+            LoadTextRange(document, content, dataFormat);
         }
 
         private static bool IsXamlPackage(ReadOnlySpan<byte> content) =>
-            content.Length >= 4 &&
-            content[0] == (byte)'P' &&
-            content[1] == (byte)'K' &&
-            content[2] is 3 or 5 or 7 &&
-            content[3] is 4 or 6 or 8;
+            content.StartsWith("PK\u0003\u0004"u8) ||
+            content.StartsWith("PK\u0005\u0006"u8) ||
+            content.StartsWith("PK\u0007\u0008"u8);
 
         private static string? TryDecodeText(ReadOnlySpan<byte> content)
         {
@@ -152,6 +136,8 @@ namespace CryptoBook.Services
                 }
                 else
                 {
+                    if(content.StartsWith(Encoding.UTF8.Preamble))
+                        content = content[Encoding.UTF8.Preamble.Length..];
                     text = new UTF8Encoding(
                         encoderShouldEmitUTF8Identifier: false,
                         throwOnInvalidBytes: true).GetString(content);
@@ -172,26 +158,6 @@ namespace CryptoBook.Services
             {
                 return null;
             }
-        }
-
-        private static string NormalizeApplicationTextElements(string xaml)
-        {
-            XDocument document = XDocument.Parse(
-                xaml,
-                LoadOptions.PreserveWhitespace);
-            XNamespace application =
-                "clr-namespace:CryptoBook.Services;assembly=CryptoBook";
-            XNamespace presentation =
-                "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-
-            foreach(XElement element in document
-                .Descendants(application + "ParagraphService")
-                .ToArray())
-            {
-                element.Name = presentation + "Paragraph";
-            }
-
-            return document.ToString(SaveOptions.DisableFormatting);
         }
     }
 }

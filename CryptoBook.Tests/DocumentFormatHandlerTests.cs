@@ -4,12 +4,15 @@ using CryptoBook.Interfaces;
 using CryptoBook.Services;
 
 using System.IO;
+using System.IO.Compression;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Xml.Linq;
 
 using Xunit;
 
@@ -196,8 +199,24 @@ public sealed class DocumentFormatHandlerTests
     {
         var handler = new XamlPackageDocumentFormatHandler(
             CreateDispatcher());
-        var sourceDocument = new FlowDocument(
-            new Paragraph(new Run("legacy xaml")));
+        var bold = new Bold(new Run("legacy xaml")) { Foreground = Brushes.DarkBlue };
+        var sourceDocument = new FlowDocument(new Paragraph(bold)
+        {
+            TextAlignment = TextAlignment.Center
+        });
+        var list = new List(new ListItem(new Paragraph(new Run("legacy item"))))
+        {
+            MarkerStyle = TextMarkerStyle.Decimal
+        };
+        sourceDocument.Blocks.Add(list);
+        var table = new Table();
+        table.Columns.Add(new TableColumn { Width = new GridLength(135) });
+        var group = new TableRowGroup();
+        var row = new TableRow();
+        row.Cells.Add(new TableCell(new Paragraph(new Run("legacy cell"))));
+        group.Rows.Add(row);
+        table.RowGroups.Add(group);
+        sourceDocument.Blocks.Add(table);
         byte[] content;
         using(var stream = new MemoryStream())
         {
@@ -213,11 +232,138 @@ public sealed class DocumentFormatHandlerTests
 
         await handler.LoadAsync(loadedDocument, content);
 
-        Assert.Contains(
-            "legacy xaml",
-            new TextRange(
-                loadedDocument.ContentStart,
-                loadedDocument.ContentEnd).Text);
+        var walker = new FlowDocumentWalker();
+        var paragraphs = walker.Find<Paragraph>(loadedDocument).ToArray();
+        Assert.Equal(TextAlignment.Center, paragraphs[0].TextAlignment);
+        Run run = walker.Find<Run>(loadedDocument).First();
+        Assert.Equal("legacy xaml", run.Text);
+        Assert.Equal(FontWeights.Bold, run.FontWeight);
+        Assert.Equal(Colors.DarkBlue, Assert.IsType<SolidColorBrush>(run.Foreground).Color);
+        Assert.Equal(TextMarkerStyle.Decimal, Assert.Single(walker.Find<List>(loadedDocument)).MarkerStyle);
+        Assert.Equal(new GridLength(135), Assert.Single(
+            Assert.Single(walker.Find<Table>(loadedDocument)).Columns).Width);
+        string text = new TextRange(loadedDocument.ContentStart, loadedDocument.ContentEnd).Text;
+        Assert.Contains("legacy item", text);
+        Assert.Contains("legacy cell", text);
+    }
+
+    [StaTheory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    public async Task XamlPackage_ImportsLegacyXamlWithBomAndLiteralText(string encodingName)
+    {
+        const string markup = """
+            <Section xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Paragraph><Run Text="{}{текст}" /></Paragraph>
+            </Section>
+            """;
+        Encoding encoding = Encoding.GetEncoding(encodingName);
+        byte[] content = [.. encoding.GetPreamble(), .. encoding.GetBytes(markup)];
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument();
+
+        await handler.LoadAsync(document, content);
+
+        Assert.Equal("{текст}", Assert.Single(new FlowDocumentWalker().Find<Run>(document)).Text);
+    }
+
+    [StaTheory]
+    [InlineData("", "<Paragraph><UnsupportedTextElement /></Paragraph>")]
+    [InlineData("", "<Paragraph UnsupportedProperty=\"sample\">text</Paragraph>")]
+    [InlineData("<!DOCTYPE Section>", "<Paragraph>text</Paragraph>")]
+    public async Task XamlPackage_RejectsUnsupportedLegacyMarkup_AndKeepsCurrentContent(
+        string prefix, string markup)
+    {
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument(new Paragraph(new Run("keep current content")));
+        byte[] content = Encoding.UTF8.GetBytes(prefix +
+            "<Section xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\">" +
+            markup + "</Section>");
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => handler.LoadAsync(document, content));
+
+        Assert.Equal(LocalizationManager.GetString("File.LegacyXamlUnsupported"), exception.Message);
+        Assert.Equal("keep current content", Assert.IsType<Run>(
+            Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
+    }
+
+    [StaTheory]
+    [InlineData("external-image")]
+    [InlineData("unknown-element")]
+    [InlineData("duplicate-part")]
+    [InlineData("external-relationship")]
+    public async Task XamlPackage_RejectsInvalidPackageAndPreservesOpenDocument(string problem)
+    {
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument(new Paragraph(new Run("keep current content")));
+        byte[] content = await handler.SerializeAsync(document);
+        byte[] invalid = RewritePackage(content, archive =>
+        {
+            switch(problem)
+            {
+                case "external-image":
+                    ReplacePackageMarkup(archive, "Xaml/Document.xaml", root =>
+                    {
+                        XNamespace ns = root.Name.Namespace;
+                        root.Add(new XElement(ns + "BlockUIContainer",
+                            new XElement(ns + "Image",
+                                new XAttribute("Source", "https://example.invalid/picture.png"))));
+                    });
+                    break;
+                case "unknown-element":
+                    ReplacePackageMarkup(archive, "Xaml/Document.xaml", root =>
+                    {
+                        XNamespace ns = root.Name.Namespace;
+                        root.Add(new XElement(ns + "BlockUIContainer",
+                            new XElement(ns + "TextBlock", "unsupported label")));
+                    });
+                    break;
+                case "duplicate-part":
+                    archive.CreateEntry("Xaml/Document.xaml");
+                    break;
+                case "external-relationship":
+                    ReplacePackageMarkup(archive, "_rels/.rels", root =>
+                    {
+                        XElement relation = root.Elements().Single();
+                        relation.SetAttributeValue("Target", "https://example.invalid/document.xaml");
+                        relation.SetAttributeValue("TargetMode", "External");
+                    });
+                    break;
+            }
+        });
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => handler.LoadAsync(document, invalid));
+
+        Assert.Equal(LocalizationManager.GetString("File.XamlPackageInvalid"), exception.Message);
+        Assert.Equal("keep current content", Assert.IsType<Run>(
+            Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
+    }
+
+    [StaFact]
+    public async Task XamlPackage_RejectsMarkupOverUncompressedLimit()
+    {
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument(new Paragraph(new Run("current text")));
+        byte[] valid = await handler.SerializeAsync(document);
+        byte[] largePackage = RewritePackage(valid, archive =>
+        {
+            const string path = "Xaml/Document.xaml";
+            archive.GetEntry(path)!.Delete();
+            using Stream entry = archive.CreateEntry(path).Open();
+            entry.Write("<Section xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Paragraph><Run>"u8);
+            byte[] text = new byte[8192];
+            Array.Fill(text, (byte)'a');
+            for(long written = 0; written < XamlPackageValidator.MaximumDocumentBytes; written += text.Length)
+                entry.Write(text);
+            entry.Write("</Run></Paragraph></Section>"u8);
+        });
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => handler.LoadAsync(document, largePackage));
+
+        Assert.Equal(LocalizationManager.GetString("File.XamlPackageTooLarge"), exception.Message);
+        Assert.Equal("current text", Assert.IsType<Run>(
+            Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
     }
 
     [StaFact]
@@ -228,10 +374,11 @@ public sealed class DocumentFormatHandlerTests
         var document = new FlowDocument(
             new Paragraph(new Run("keep current content")));
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
             handler.LoadAsync(
                 document,
                 new byte[] { 0, 1, 2, 3, 4, 5 }));
+        Assert.Equal(LocalizationManager.GetString("File.XamlPackageInvalid"), exception.Message);
 
         Assert.Contains(
             "keep current content",
@@ -314,6 +461,28 @@ public sealed class DocumentFormatHandlerTests
                 "Xaml/Document.xaml отсутствует в пакете.");
         using var reader = new StreamReader(entry.Open());
         return reader.ReadToEnd();
+    }
+
+    private static byte[] RewritePackage(byte[] content, Action<ZipArchive> edit)
+    {
+        using var output = new MemoryStream();
+        output.Write(content);
+        output.Position = 0;
+        using(var package = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+            edit(package);
+        return output.ToArray();
+    }
+
+    private static void ReplacePackageMarkup(ZipArchive archive, string path, Action<XElement> edit)
+    {
+        ZipArchiveEntry original = archive.GetEntry(path)!;
+        XDocument xml;
+        using(var stream = original.Open())
+            xml = XDocument.Load(stream, LoadOptions.PreserveWhitespace);
+        edit(xml.Root!);
+        original.Delete();
+        using Stream replacement = archive.CreateEntry(path).Open();
+        xml.Save(replacement, SaveOptions.DisableFormatting);
     }
 
     private static async Task<Image> RoundTripImage(

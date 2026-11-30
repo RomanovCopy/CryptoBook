@@ -1449,6 +1449,15 @@
   <data name="File.Loaded" xml:space="preserve">
     <value>Файл завантажено</value>
   </data>
+  <data name="File.LegacyXamlUnsupported" xml:space="preserve">
+    <value>Старий документ містить непідтримувану або пошкоджену розмітку XAML. Щоб прочитати її як текст, відкрийте копію з розширенням .xaml. Для захищеного документа спочатку експортуйте копію у вихідному форматі.</value>
+  </data>
+  <data name="File.XamlPackageInvalid" xml:space="preserve">
+    <value>Пакет XamlPackage пошкоджено або він містить непідтримувану розмітку чи ресурси. CryptoBook завантажує зображення, вбудовані в пакет.</value>
+  </data>
+  <data name="File.XamlPackageTooLarge" xml:space="preserve">
+    <value>Пакет XamlPackage перевищує допустимий розмір архіву, кількість записів або обсяг розмітки документа.</value>
+  </data>
   <data name="File.ReadComplete" xml:space="preserve">
     <value>Читання завершено</value>
   </data>

@@ -1,7 +1,7 @@
 # Third-party notices
 
 CryptoBook uses the third-party components listed below. This notice is based
-on the dependency locks and bundled archive engine for CryptoBook 1.1.5.7 and was updated on 2026-11-26. A package's own license
+on the dependency locks and bundled archive engine for CryptoBook 1.1.5.8 and was updated on 2026-11-30. A package's own license
 and notices control if this summary differs
 from them. CryptoBook does not claim ownership of third-party software.
 
@@ -28,7 +28,7 @@ The GNU GPL v3 text is in `LICENSE`. Other standard license texts are in
   Exact font copyright and reserved-name metadata is reproduced in
   `LICENSES/CSHARPMATH-0.5.1-FONT-NOTICES.txt`.
 
-These formula component notices were added on 2026-11-26. Formula drawings are
+These formula component notices were added on 2026-11-30. Formula drawings are
 created locally with WPF; their fonts are embedded in the managed dependency.
 
 ### 7-Zip: LGPL-2.1-or-later, BSD notices and unRAR restriction

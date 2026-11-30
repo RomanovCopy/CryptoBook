@@ -16,7 +16,7 @@ namespace CryptoBook.Services;
 /// </summary>
 public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private const int IndexedState = 0;
     private const int SkippedState = 1;
     private const int EncryptedState = 2;
@@ -199,6 +199,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
                     }
                     catch(Exception exception) when(
                         exception is UnauthorizedAccessException or
+                            InvalidDataException or
                             IOException or
                             CryptographicException or
                             NotSupportedException or
@@ -363,7 +364,20 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
             int version = Convert.ToInt32(
                 await versionCommand.ExecuteScalarAsync(cancellationToken),
                 System.Globalization.CultureInfo.InvariantCulture);
-            if(version is not 0 && version != SchemaVersion)
+            if(version == 1)
+            {
+                // Прежний индекс может содержать текст пакетов, прошедших старую загрузку.
+                await using SqliteTransaction migration = connection.BeginTransaction();
+                versionCommand.Transaction = migration;
+                versionCommand.CommandText =
+                    $$"""
+                    DELETE FROM documents WHERE extension = '.xamlpackage' COLLATE NOCASE;
+                    PRAGMA user_version={{SchemaVersion}};
+                    """;
+                await versionCommand.ExecuteNonQueryAsync(cancellationToken);
+                await migration.CommitAsync(cancellationToken);
+            }
+            else if(version is not 0 && version != SchemaVersion)
             {
                 versionCommand.CommandText =
                     """

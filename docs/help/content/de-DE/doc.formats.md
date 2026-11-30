@@ -15,6 +15,10 @@ Das Format bestimmt, was nach dem Speichern und erneuten Öffnen erhalten bleibt
 
 Beim Textexport können Wörter einer Tabelle erhalten bleiben, die Tabelle selbst und Bilder gehen jedoch verloren. Das Ändern einer Erweiterung im Dateimanager konvertiert keine Daten. Verlassen Sie sich nicht auf eine obligatorische Warnung vor Formatierungsverlust.
 
+Ältere Dokumente mit XAML-Markup in Textform werden mit der unterstützten Formatierung geöffnet. Wenn CryptoBook nicht unterstütztes Markup meldet, öffnen Sie eine Kopie mit der Endung „.xaml“, um das Markup als Text zu lesen. Exportieren Sie bei einem geschützten Dokument zuerst eine Kopie im Originalformat.
+
+Beim Öffnen eines archivierten XamlPackage prüft CryptoBook das Markup und lädt Bilder aus dem Paket selbst. Links im Text können Sie weiterhin manuell öffnen. Das Paket darf bis zu 256 MiB entpackte Daten enthalten, davon bis zu 16 MiB Dokument-Markup.
+
 ## Format auswählen
 
 1. Öffnen Sie **Datei → Speichern unter**.
