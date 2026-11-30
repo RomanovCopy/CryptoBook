@@ -1,12 +1,19 @@
 using CryptoBook.DTO;
+using CryptoBook.AI;
 using CryptoBook.FileTemplates;
+using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
 using CryptoBook.Security;
 using CryptoBook.Services;
 
 using System.IO;
+using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Windows;
+using System.Windows.Documents;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 using Xunit;
 
@@ -22,6 +29,89 @@ namespace CryptoBook.Tests
         public WorkspaceFileOpenServiceTests()
         {
             Directory.CreateDirectory(testDirectory);
+        }
+
+        [WpfTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task PackageOpen_UsesSharedValidationAndPreservesFormattedDocument(bool encrypted)
+        {
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            var handler = new XamlPackageDocumentFormatHandler(dispatcher);
+            using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
+            key.SetKey("Synthetic-Open-Package9+");
+            var processor = CreatePackageProcessor(key);
+            using WorkspaceFileOpenService service = CreateDocumentService(
+                dispatcher, processor, out var editor, out var session, out _,
+                registerPackageHandler: !encrypted);
+            const string latex = "$\\frac{1}{2}$";
+            var source = new MarkdownFlowDocumentRenderer().Render("**Formatted text** " + latex, null);
+            AiDocumentFragmentFormatter.Apply(source, new FlowDocument());
+            byte[] package = await handler.SerializeAsync(source);
+            using var invalidPackage = new MemoryStream();
+            using(var archive = new ZipArchive(invalidPackage, ZipArchiveMode.Create, leaveOpen: true)) { }
+
+            string extension = encrypted ? ".cbook" : ".XamlPackage";
+            string validPath = Path.Combine(testDirectory, "valid" + extension);
+            string invalidPath = Path.Combine(testDirectory, "invalid" + extension);
+            if(encrypted)
+            {
+                using var validContent = new MemoryStream(package, writable: false);
+                await processor.EncryptStreamAsync(validContent, ".XamlPackage", validPath);
+                invalidPackage.Position = 0;
+                await processor.EncryptStreamAsync(invalidPackage, ".XamlPackage", invalidPath);
+            }
+            else
+            {
+                await File.WriteAllBytesAsync(validPath, package);
+                await File.WriteAllBytesAsync(invalidPath, invalidPackage.ToArray());
+            }
+
+            WorkspaceFileOpenResult result = await service.OpenAsync(validPath);
+            Assert.True(result.OpenedInternally);
+            Assert.Equal(validPath, session.FilePath);
+            Assert.Equal(encrypted ? typeof(SecureFileTemplate) : typeof(XamlPackageFileTemplate), session.Template!.GetType());
+            FlowDocument opened = editor.Document;
+            var walker = new FlowDocumentWalker();
+            Assert.Contains(walker.Find<Run>(opened), run =>
+                run.Text == "Formatted text" && run.FontWeight == FontWeights.Bold);
+            var formula = Assert.IsType<System.Windows.Controls.Image>(
+                Assert.Single(walker.Find<InlineUIContainer>(opened)).Child);
+            Assert.Equal(latex, formula.ToolTip);
+            Assert.IsAssignableFrom<BitmapSource>(formula.Source);
+
+            session.MarkDirty();
+            long revision = session.Revision;
+            var failure = await Assert.ThrowsAsync<InvalidDataException>(() => service.OpenAsync(invalidPath));
+            Assert.Equal(LocalizationManager.GetString("File.XamlPackageInvalid"), failure.Message);
+            Assert.Equal(validPath, session.FilePath);
+            Assert.Equal(revision, session.Revision);
+            Assert.True(session.IsDirty);
+            Assert.Same(opened, editor.Document);
+        }
+
+        [WpfFact]
+        public async Task ProtectedMarkdown_OpensWithItsOriginalSource()
+        {
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
+            key.SetKey("Synthetic-Open-Markdown9+");
+            var processor = CreatePackageProcessor(key);
+            using WorkspaceFileOpenService service = CreateDocumentService(
+                dispatcher, processor, out _, out var session, out var markdown);
+            string path = Path.Combine(testDirectory, "notes.cbook");
+            const string source = "# Текст\r\n\r\n$\\frac{1}{2}$\r\n";
+            byte[] bytes = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes(source)];
+            using var input = new MemoryStream(bytes, writable: false);
+            await processor.EncryptStreamAsync(input, ".md", path);
+
+            WorkspaceFileOpenResult result = await service.OpenAsync(path);
+
+            Assert.True(result.OpenedInternally);
+            Assert.IsType<SecureFileTemplate>(session.Template);
+            Assert.Equal("MarkdownEditor", session.ActivePageKey);
+            Assert.Equal(source, markdown.Text);
+            Assert.Equal(bytes, markdown.GetBytes());
         }
 
         [Fact]
@@ -797,6 +887,56 @@ namespace CryptoBook.Tests
                 new VideoFileTemplate(),
                 new PdfFileTemplate()
             ]);
+
+        private static WorkspaceFileOpenService CreateDocumentService(
+            IDispatcherService dispatcher,
+            ISecureFileProcessor processor,
+            out IRichTextBoxService editor,
+            out DocumentSession session,
+            out MarkdownDocumentState markdown,
+            bool registerPackageHandler = true)
+        {
+            editor = new RichTextBoxService(
+                new DocumentParagraphFactory(), new TestUriNavigationService(), new DocumentAppearanceDefaults());
+            var bookmarks = new BookmarksService(editor);
+            markdown = new MarkdownDocumentState();
+            var templates = new FileTemplateRegistry(
+                [new XamlPackageFileTemplate(), new SecureFileTemplate(), new MarkdownFileTemplate()]);
+            session = new DocumentSession(editor, markdown, templates, bookmarks);
+            var handlers = new List<IDocumentFormatHandler> { new MarkdownDocumentFormatHandler(dispatcher) };
+            if(registerPackageHandler)
+                handlers.Add(new XamlPackageDocumentFormatHandler(dispatcher));
+            var loader = new FlowDocumentLoadService(dispatcher, bookmarks,
+                new DocumentFormatHandlerRegistry(handlers), new DefaultSpacing(), new DocumentLineSpacing());
+            var progress = new ProgressDialogServiceStub();
+            var opener = new WorkspaceInternalFileOpenService(progress, loader, editor, session, templates, bookmarks);
+            return new WorkspaceFileOpenService(new SecureFileValidator(), processor, new KeyRequestStub(),
+                new WindowManagerStub(), progress, new FileLauncherStub(), templates, opener,
+                new UnsavedChangesGuardStub(), session, new RecoveryServiceStub(), new DocumentDialogServiceStub());
+        }
+
+        private static ISecureFileProcessor CreatePackageProcessor(IKeyProvider key) =>
+            new SecureFileProcessor(new SecureFileV2Codec(key, new SecureFileV2Options
+            {
+                KeyDerivation = new KeyDerivationParameters(1, 8 * 1024, 1, 32)
+            }), new LegacySecureFileCodec(key));
+
+        private sealed class DefaultSpacing: IDocumentLineSpacingPreferenceStore
+        {
+            public double Load() => DocumentLineSpacing.DefaultRatio;
+            public void Save(double ratio) => throw new NotSupportedException();
+        }
+
+        private sealed class DocumentParagraphFactory: IParagraphFactory
+        {
+            public IParagraphService Create(Inline? inline = null)
+            {
+                var paragraph = new ParagraphService();
+                if(inline is not null)
+                    paragraph.Inlines.Add(inline);
+                return paragraph;
+            }
+        }
 
         public void Dispose()
         {

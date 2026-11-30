@@ -91,11 +91,13 @@ namespace CryptoBook.Services
         {
             // Исторически документы могли сохраняться под одним расширением
             // в нескольких форматах, поэтому определяем формат по содержимому.
-            if(IsXamlPackage(content.Span) || TryDecodeText(content.Span) is not string text)
+            if(IsXamlPackage(content.Span))
             {
                 base.LoadContent(document, content, cancellationToken);
                 return;
             }
+            if(TryDecodeText(content.Span) is not string text)
+                throw XamlPackageValidator.InvalidPackage();
 
             ReadOnlySpan<char> trimmed = text.AsSpan().TrimStart("\uFEFF \t\r\n");
             if(trimmed.StartsWith("<", StringComparison.Ordinal))
@@ -111,11 +113,9 @@ namespace CryptoBook.Services
         }
 
         private static bool IsXamlPackage(ReadOnlySpan<byte> content) =>
-            content.Length >= 4 &&
-            content[0] == (byte)'P' &&
-            content[1] == (byte)'K' &&
-            content[2] is 3 or 5 or 7 &&
-            content[3] is 4 or 6 or 8;
+            content.StartsWith("PK\u0003\u0004"u8) ||
+            content.StartsWith("PK\u0005\u0006"u8) ||
+            content.StartsWith("PK\u0007\u0008"u8);
 
         private static string? TryDecodeText(ReadOnlySpan<byte> content)
         {

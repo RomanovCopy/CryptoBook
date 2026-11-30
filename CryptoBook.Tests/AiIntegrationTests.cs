@@ -267,6 +267,47 @@ public sealed partial class AiIntegrationTests
         finally { Directory.Delete(directory, true); }
     }
 
+    [WpfFact]
+    public async Task FileAttachments_UsePackageValidationFromWorkerAndKeepMarkdownSource()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "CryptoBook-AI-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            var template = new XamlPackageFileTemplate();
+            var handler = new XamlPackageDocumentFormatHandler(dispatcher);
+            var formats = new DocumentFormatHandlerRegistry([handler]);
+            var service = new AiAttachmentService(
+                [new PlainTextDocumentTextExtractor(), new FlowDocumentTextExtractor(
+                    formats, new FileTemplateRegistry([template]), dispatcher)]);
+            string package = Path.Combine(directory, "sample.XAMLPACKAGE");
+            byte[] content = await handler.SerializeAsync(new FlowDocument(new Paragraph(new Run("Text to attach"))));
+            await File.WriteAllBytesAsync(package, content);
+
+            AiAttachment attachment = await Task.Run(() => service.ReadAsync(package));
+            Assert.Equal("Text to attach", attachment.Text.TrimEnd());
+            Assert.False(attachment.IsBinary);
+
+            string invalid = Path.Combine(directory, "broken.XamlPackage");
+            using(ZipFile.Open(invalid, ZipArchiveMode.Create)) { }
+            var error = await Assert.ThrowsAsync<AiException>(() => Task.Run(() => service.ReadAsync(invalid)));
+            Assert.Equal("AI.AttachmentReadFailed", error.ResourceKey);
+            Assert.Equal(LocalizationManager.GetString("File.XamlPackageInvalid"),
+                Assert.IsType<InvalidDataException>(error.InnerException).Message);
+
+            var withoutPackageExtractor = new AiAttachmentService([new PlainTextDocumentTextExtractor()]);
+            error = await Assert.ThrowsAsync<AiException>(() => withoutPackageExtractor.ReadAsync(package));
+            Assert.Equal("AI.UnsupportedAttachment", error.ResourceKey);
+
+            const string source = "# Markdown\r\n\r\n$\\frac{1}{2}$ и `<Section>`\r\n";
+            string markdown = Path.Combine(directory, "notes.md");
+            await File.WriteAllTextAsync(markdown, source);
+            Assert.Equal(source, (await service.ReadAsync(markdown)).Text);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

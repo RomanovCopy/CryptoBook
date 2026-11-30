@@ -1,5 +1,6 @@
 using CryptoBook.FileTemplates;
 using CryptoBook.Interfaces;
+using CryptoBook.Security;
 
 using System.IO;
 using System.Windows.Documents;
@@ -41,12 +42,13 @@ namespace CryptoBook.Services
                 throw new NotSupportedException(
                     $"No document handler is registered for '{extension}'.");
 
-            using var buffer = new MemoryStream();
+            using var buffer = new SensitiveMemoryStream();
             await content.CopyToAsync(buffer, cancellationToken);
-            var document = new FlowDocument();
+            cancellationToken.ThrowIfCancellationRequested();
+            var document = await dispatcher.InvokeAsync(() => new FlowDocument());
             await handler.LoadAsync(
                 document,
-                buffer.ToArray(),
+                buffer.GetBuffer().AsMemory(0, checked((int)buffer.Length)),
                 cancellationToken);
 
             return await dispatcher.InvokeAsync(() =>

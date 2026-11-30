@@ -94,8 +94,9 @@ namespace CryptoBook.Services
             FlowDocument document = await _dispatcherService.InvokeAsync(
                 () => new FlowDocument());
 
-            IDocumentFormatHandler? formatHandler =
-                _formatHandlers.Find(template);
+            IDocumentFormatHandler? formatHandler = _formatHandlers.Find(template);
+            if(formatHandler is null && template is (SecureFileTemplate or XamlPackageFileTemplate))
+                formatHandler = new XamlPackageDocumentFormatHandler(_dispatcherService);
             if(formatHandler is not null)
             {
                 await formatHandler.LoadAsync(
@@ -126,7 +127,7 @@ namespace CryptoBook.Services
                     return;
                 }
 
-                LoadDocument(document, buffer, template);
+                throw new NotSupportedException($"The template type '{template.GetType().Name}' is not supported.");
             });
             await ApplyPreferredLineSpacingAsync(
                 document,
@@ -153,24 +154,6 @@ namespace CryptoBook.Services
         }
 
         /// <summary>
-        /// Загружает текстовое содержимое (RTF/XAML/PlainText) в переданный FlowDocument.
-        /// </summary>
-        /// <param name="document">Целевой FlowDocument.</param>
-        /// <param name="buffer">Буфер с данными файла.</param>
-        /// <param name="template">Шаблон файла, используемый для определения формата данных.</param>
-        private static void LoadDocument( FlowDocument document, byte[] buffer, IFileTemplate template)
-        {
-            using var stream = new MemoryStream( buffer, writable: false);
-
-            var range = new TextRange( document.ContentStart, document.ContentEnd);
-
-            range.Load( stream, ToDataFormat(template));
-            if(template is SecureFileTemplate)
-                XamlPackageBookmarkCodec.Restore(document, buffer);
-        }
-
-
-        /// <summary>
         /// Создаёт BitmapImage из байтового массива и добавляет его в документ как BlockUIContainer.
         /// Использует BitmapCacheOption.OnLoad и Freeze() для безопасного использования в UI-потоке.
         /// </summary>
@@ -195,24 +178,6 @@ namespace CryptoBook.Services
             };
 
             document.Blocks.Add( new BlockUIContainer(image));
-        }
-
-        /// <summary>
-        /// Преобразует тип шаблона файла в строковый идентификатор формата данных, используемый TextRange.Load.
-        /// Бросает NotSupportedException для неподдерживаемых шаблонов.
-        /// </summary>
-        /// <param name="template">Шаблон файла.</param>
-        /// <returns>Строка с форматом данных (DataFormats.* или DataFormats.XamlPackage).</returns>
-        private static string ToDataFormat(IFileTemplate template)
-        {
-
-            return template switch
-            {
-                ImageFileTemplate => DataFormats.Bitmap,
-                SecureFileTemplate => System.Windows.DataFormats.XamlPackage,
-                _ => throw new NotSupportedException($"The template type '{template.GetType().Name}' is not supported."),
-            };
-
         }
 
         /// <summary>

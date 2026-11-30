@@ -374,10 +374,11 @@ public sealed class DocumentFormatHandlerTests
         var document = new FlowDocument(
             new Paragraph(new Run("keep current content")));
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() =>
             handler.LoadAsync(
                 document,
                 new byte[] { 0, 1, 2, 3, 4, 5 }));
+        Assert.Equal(LocalizationManager.GetString("File.XamlPackageInvalid"), exception.Message);
 
         Assert.Contains(
             "keep current content",
