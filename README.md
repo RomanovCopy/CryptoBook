@@ -3,7 +3,7 @@
 [Русский](README.ru.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.1.5.7-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.5.7)
+[![Version](https://img.shields.io/badge/version-1.1.5.8-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.5.8)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -55,14 +55,13 @@ The [help progress](docs/help/PROGRESS.md) records validation separately from pu
 Screenshots show an illustrated travel journal and a page background. See the
 [capture notes and sample documents](docs/screenshots/README.md).
 
-## New in 1.1.5.7
+## New in 1.1.5.8
 
-- Mathematical formula typesetting in Markdown documents and AI replies: fractions, roots, powers, matrices, bold symbols and labelled arrows. Markdown source is preserved; formulas from AI replies can be inserted into a document.
-- A copy button on each code block in the AI assistant copies the original code without changing the response Markdown.
-- The FileExplorer header now offers **Collapse all nodes**, including nested folders and archives.
-- Updated application components, including Flyleaf, Markdig, Autofac, Material Design, SQLite and WPF behaviors; added notices for the formula renderer and its fonts.
+- Legacy documents containing textual XAML open with supported formatting. Standalone `.xaml` files can be read as text.
+- CryptoBook validates the structure and markup of XamlPackage documents before loading them in WPF. It loads embedded images from the package and limits uncompressed data to 256 MiB, including up to 16 MiB of markup.
+- The same validation applies to direct opening, decrypted `.cbook` documents, folder content search, and AI chat attachments.
 
-See the [release notes](docs/releases/v1.1.5.7.md) and [changelog](CHANGELOG.md).
+See the [release notes](docs/releases/v1.1.5.8.md) and [changelog](CHANGELOG.md).
 
 ## Main features
 
@@ -174,24 +173,24 @@ The installer is self-contained and does not require a separate .NET Desktop Run
 
 ## Download and run
 
-CryptoBook 1.1.5.7, November 26, 2026: [release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.5.7).
+CryptoBook 1.1.5.8, November 30, 2026: [release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.5.8).
 
 | File | Purpose |
 | --- | --- |
-| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.7/CryptoBook-Setup-1.1.5.7.exe) | Install or update CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.7/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.7/SHA256SUMS.txt) | Verify downloaded files |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.7/SIGNING-STATUS.txt) | Check the declared signing status |
+| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.8/CryptoBook-Setup-1.1.5.8.exe) | Install or update CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.8/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.8/SHA256SUMS.txt) | Verify downloaded files |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.5.8/SIGNING-STATUS.txt) | Check the declared signing status |
 
-The 1.1.5.7 installer and application are **not digitally signed**. Before running a download,
+The 1.1.5.8 installer and application are **not digitally signed**. Before running a download,
 compare its SHA-256 with the entry in `SHA256SUMS.txt`, for example:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.5.7.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.5.8.exe -Algorithm SHA256
 ```
 
 The release also includes the license archive, FFmpeg/Flyleaf provenance archive, dependency
-lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.5.7.md) and
+lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.5.8.md) and
 [changelog](CHANGELOG.md). The built-in updater verifies the installer checksum before launch.
 
 Portable uses the Windows user profile for preferences, recent/pinned paths and recovery;
@@ -216,14 +215,14 @@ dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
 dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c Release --no-restore -- --template-only
 
 # Self-contained single-file x64 build and installer (requires Inno Setup 6)
-./installer/Build-Installer.ps1 -Version 1.1.5.7
+./installer/Build-Installer.ps1 -Version 1.1.5.8
 ```
 
 `Run-ReleaseTests.ps1` runs all tests in thirteen isolated processes: AI integration, AI runtime,
 document search, worker cancellation, the batch rename window, archive operation and explorer windows, image editor window, help, image layout, window relationships, bookmark preview and the remaining tests. This prevents interference from process-wide WPF
-application state. Validation results for the 1.1.5.7 candidate are recorded in [the release notes](docs/releases/v1.1.5.7.md).
+application state. Validation results for the 1.1.5.8 candidate are recorded in [the release notes](docs/releases/v1.1.5.8.md).
 TRX reports are written to `artifacts/TestResults`; the installer is written to
-`artifacts/CryptoBook-Setup-1.1.5.7.exe`.
+`artifacts/CryptoBook-Setup-1.1.5.8.exe`.
 
 The project uses xUnit and STA tests for WPF. Compiler warnings and detected NuGet
 vulnerabilities are treated as errors.
@@ -259,7 +258,7 @@ starts the production workflow, which stores the verified release files as an ar
 Public release publication is a separate step after candidate approval and successful CI;
 the approved local installer is preserved.
 
-Release 1.1.5.7 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
+Release 1.1.5.8 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
 archive, dependency lock, SPDX SBOM, signing status and SHA-256 manifest.
 
 Operational release details are documented in [docs/PRODUCTION.md](docs/PRODUCTION.md).

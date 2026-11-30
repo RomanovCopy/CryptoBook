@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.5.8 - 2026-11-30
+
+- Legacy documents containing textual XAML open with supported formatting. Standalone `.xaml` files can be read as text.
+- CryptoBook validates the structure and markup of XamlPackage documents before loading them in WPF. It loads embedded images from the package and limits uncompressed data to 256 MiB, including up to 16 MiB of markup.
+- The same validation applies to direct opening, decrypted `.cbook` documents, folder content search, and AI chat attachments.
+
+Full comparison: [v1.1.5.7...v1.1.5.8](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.5.7...v1.1.5.8)
+
 ## 1.1.5.7 - 2026-11-26
 
 ### Added
