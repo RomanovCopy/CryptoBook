@@ -5,6 +5,7 @@ using CryptoBook.Security;
 using CryptoBook.Services;
 
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Windows.Threading;
 
@@ -119,6 +120,52 @@ namespace CryptoBook.Tests
             Assert.Equal(1, keyRequest.RequestCount);
             Assert.Equal(2, processor.DecryptCount);
             Assert.Equal(0, outcome.SkippedEncryptedFileCount);
+        }
+
+        [WpfTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SearchAsync_SkipsInvalidPackageAndReturnsOtherFiles(bool encrypted)
+        {
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            var handler = new XamlPackageDocumentFormatHandler(dispatcher);
+            var templates = new FileTemplateRegistry([new XamlPackageFileTemplate()]);
+            var formatHandlers = new DocumentFormatHandlerRegistry([handler]);
+            var index = new WorkspaceSearchIndex(new SecureFileValidator(),
+                [new PlainTextDocumentTextExtractor(), new FlowDocumentTextExtractor(formatHandlers, templates, dispatcher)],
+                CreateOptions());
+            using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
+            key.SetKey("Synthetic-Package-Test9+");
+            var processor = new SecureFileProcessor(
+                new SecureFileV2Codec(key, new SecureFileV2Options
+                {
+                    KeyDerivation = new KeyDerivationParameters(1, 8 * 1024, 1, 32)
+                }),
+                new LegacySecureFileCodec(key));
+            var search = new WorkspaceContentSearchService(
+                new WorkspaceStub(testDirectory), index, processor, new KeyRequestStub(allowed: true));
+
+            // A regular ZIP with a text entry is not a valid XamlPackage.
+            using var invalid = new MemoryStream();
+            using(var zip = new ZipArchive(invalid, ZipArchiveMode.Create, leaveOpen: true))
+            using(var entry = zip.CreateEntry("Xaml/Document.xaml").Open())
+                entry.Write("needle"u8);
+            if(encrypted)
+            {
+                invalid.Position = 0;
+                await processor.EncryptStreamAsync(invalid, ".XamlPackage", Path.Combine(testDirectory, "bad.cbook"));
+            }
+            else
+            {
+                await File.WriteAllBytesAsync(Path.Combine(testDirectory, "bad.XamlPackage"), invalid.ToArray());
+            }
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "valid.md"), "# The needle is here");
+
+            WorkspaceContentSearchOutcome result = await search.SearchAsync("needle");
+
+            Assert.Equal("valid.md", Assert.Single(result.Results).Name);
+            Assert.Equal(encrypted ? 0 : 1, result.SkippedFileCount);
+            Assert.Equal(encrypted ? 1 : 0, result.SkippedEncryptedFileCount);
         }
 
         [Fact]

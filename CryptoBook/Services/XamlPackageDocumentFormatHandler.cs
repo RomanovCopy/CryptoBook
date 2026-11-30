@@ -2,11 +2,10 @@ using CryptoBook.FileTemplates;
 using CryptoBook.Interfaces;
 
 using System.IO;
-using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
-using System.Windows;
 using System.Windows.Documents;
-using System.Xml.Linq;
+using System.Windows.Threading;
 
 namespace CryptoBook.Services
 {
@@ -43,56 +42,46 @@ namespace CryptoBook.Services
             XamlPackageBookmarkCodec.Preserve(document,
                 XamlPackageDocumentAppearanceCodec.Preserve(document, content));
 
-        protected override ReadOnlyMemory<byte> PrepareLoadContent(
-            ReadOnlyMemory<byte> content)
+        protected override Task<ReadOnlyMemory<byte>> PrepareLoadContentAsync(
+            ReadOnlyMemory<byte> content, CancellationToken cancellationToken) =>
+            IsXamlPackage(content.Span)
+                ? ValidatePackageAsync(content, normalizeLegacy: true, cancellationToken)
+                : Task.FromResult(content);
+
+        public override async Task<byte[]> SerializeAsync(
+            FlowDocument document, CancellationToken cancellationToken = default)
         {
-            if(!IsXamlPackage(content.Span))
-                return content;
-
-            // Работаем с копией пакета: исходный массив остаётся нетронутым,
-            // а при отсутствии устаревших типов возвращается без изменений.
-            using var package = new MemoryStream();
-            package.Write(content.Span);
-            package.Position = 0;
-
-            using(var archive = new ZipArchive(
-                package,
-                ZipArchiveMode.Update,
-                leaveOpen: true))
+            byte[] content = await base.SerializeAsync(document, cancellationToken);
+            try
             {
-                ZipArchiveEntry? documentEntry =
-                    archive.GetEntry("Xaml/Document.xaml");
-                if(documentEntry is null)
-                    return content;
-
-                string xaml;
-                using(var reader = new StreamReader(
-                    documentEntry.Open(),
-                    Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: true))
-                {
-                    xaml = reader.ReadToEnd();
-                }
-
-                if(!xaml.Contains(
-                    "ParagraphService",
-                    StringComparison.Ordinal))
-                {
-                    return content;
-                }
-
-                string normalized = NormalizeApplicationTextElements(xaml);
-                documentEntry.Delete();
-                ZipArchiveEntry replacement = archive.CreateEntry(
-                    "Xaml/Document.xaml",
-                    CompressionLevel.Optimal);
-                using var writer = new StreamWriter(
-                    replacement.Open(),
-                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                writer.Write(normalized);
+                // Проверяем до записи: приложение не должно сохранять пакет,
+                // который затем отклонит при открытии.
+                await ValidatePackageAsync(content, normalizeLegacy: false, cancellationToken);
+                return content;
             }
+            catch
+            {
+                CryptographicOperations.ZeroMemory(content);
+                throw;
+            }
+        }
 
-            return package.ToArray();
+        private static Task<ReadOnlyMemory<byte>> ValidatePackageAsync(
+            ReadOnlyMemory<byte> content, bool normalizeLegacy, CancellationToken cancellationToken)
+        {
+            return SynchronizationContext.Current is DispatcherSynchronizationContext
+                ? Task.Run(Prepare, cancellationToken)
+                : Task.FromResult(Prepare());
+
+            ReadOnlyMemory<byte> Prepare()
+            {
+                using MemoryStream stream = CreateReadStream(content);
+                string? legacyDocumentPath = XamlPackageValidator.Validate(stream, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                return !normalizeLegacy || legacyDocumentPath is null
+                    ? content
+                    : XamlPackageValidator.NormalizeLegacyParagraphs(content, legacyDocumentPath);
+            }
         }
 
         protected override void LoadContent(
@@ -169,26 +158,6 @@ namespace CryptoBook.Services
             {
                 return null;
             }
-        }
-
-        private static string NormalizeApplicationTextElements(string xaml)
-        {
-            XDocument document = XDocument.Parse(
-                xaml,
-                LoadOptions.PreserveWhitespace);
-            XNamespace application =
-                "clr-namespace:CryptoBook.Services;assembly=CryptoBook";
-            XNamespace presentation =
-                "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-
-            foreach(XElement element in document
-                .Descendants(application + "ParagraphService")
-                .ToArray())
-            {
-                element.Name = presentation + "Paragraph";
-            }
-
-            return document.ToString(SaveOptions.DisableFormatting);
         }
     }
 }

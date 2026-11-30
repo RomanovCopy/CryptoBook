@@ -663,6 +663,8 @@
   <data name="File.Created" xml:space="preserve"><value>File created</value></data>
   <data name="File.Loaded" xml:space="preserve"><value>File loaded</value></data>
   <data name="File.LegacyXamlUnsupported" xml:space="preserve"><value>This legacy document contains unsupported or invalid XAML. To read the markup as text, open a copy with the .xaml extension. For a protected document, first export a copy in the original format.</value></data>
+  <data name="File.XamlPackageInvalid" xml:space="preserve"><value>The XamlPackage is damaged or contains unsupported markup or resources. CryptoBook loads images embedded in the package.</value></data>
+  <data name="File.XamlPackageTooLarge" xml:space="preserve"><value>The XamlPackage exceeds the safe limits for archive size, number of entries, or document markup.</value></data>
   <data name="File.ReadComplete" xml:space="preserve"><value>Reading complete</value></data>
   <data name="File.Reading" xml:space="preserve"><value>Reading file</value></data>
   <data name="File.Saved" xml:space="preserve"><value>File saved</value></data>

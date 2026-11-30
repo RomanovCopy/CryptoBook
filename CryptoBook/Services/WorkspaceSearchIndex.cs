@@ -199,6 +199,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
                     }
                     catch(Exception exception) when(
                         exception is UnauthorizedAccessException or
+                            InvalidDataException or
                             IOException or
                             CryptographicException or
                             NotSupportedException or

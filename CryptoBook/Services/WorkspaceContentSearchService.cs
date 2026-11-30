@@ -151,6 +151,7 @@ public sealed class WorkspaceContentSearchService: IWorkspaceContentSearchServic
                     }
                     catch(Exception exception) when(
                         exception is UnauthorizedAccessException or
+                            InvalidDataException or
                             IOException or
                             System.Security.Cryptography.CryptographicException or
                             NotSupportedException or

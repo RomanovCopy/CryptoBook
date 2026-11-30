@@ -4,6 +4,7 @@ using CryptoBook.Interfaces;
 using CryptoBook.Services;
 
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,6 +12,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using System.Xml.Linq;
 
 using Xunit;
 
@@ -286,6 +288,84 @@ public sealed class DocumentFormatHandlerTests
             Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
     }
 
+    [StaTheory]
+    [InlineData("external-image")]
+    [InlineData("unknown-element")]
+    [InlineData("duplicate-part")]
+    [InlineData("external-relationship")]
+    public async Task XamlPackage_RejectsInvalidPackageAndPreservesOpenDocument(string problem)
+    {
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument(new Paragraph(new Run("keep current content")));
+        byte[] content = await handler.SerializeAsync(document);
+        byte[] invalid = RewritePackage(content, archive =>
+        {
+            switch(problem)
+            {
+                case "external-image":
+                    ReplacePackageMarkup(archive, "Xaml/Document.xaml", root =>
+                    {
+                        XNamespace ns = root.Name.Namespace;
+                        root.Add(new XElement(ns + "BlockUIContainer",
+                            new XElement(ns + "Image",
+                                new XAttribute("Source", "https://example.invalid/picture.png"))));
+                    });
+                    break;
+                case "unknown-element":
+                    ReplacePackageMarkup(archive, "Xaml/Document.xaml", root =>
+                    {
+                        XNamespace ns = root.Name.Namespace;
+                        root.Add(new XElement(ns + "BlockUIContainer",
+                            new XElement(ns + "TextBlock", "unsupported label")));
+                    });
+                    break;
+                case "duplicate-part":
+                    archive.CreateEntry("Xaml/Document.xaml");
+                    break;
+                case "external-relationship":
+                    ReplacePackageMarkup(archive, "_rels/.rels", root =>
+                    {
+                        XElement relation = root.Elements().Single();
+                        relation.SetAttributeValue("Target", "https://example.invalid/document.xaml");
+                        relation.SetAttributeValue("TargetMode", "External");
+                    });
+                    break;
+            }
+        });
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => handler.LoadAsync(document, invalid));
+
+        Assert.Equal(LocalizationManager.GetString("File.XamlPackageInvalid"), exception.Message);
+        Assert.Equal("keep current content", Assert.IsType<Run>(
+            Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
+    }
+
+    [StaFact]
+    public async Task XamlPackage_RejectsMarkupOverUncompressedLimit()
+    {
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument(new Paragraph(new Run("current text")));
+        byte[] valid = await handler.SerializeAsync(document);
+        byte[] largePackage = RewritePackage(valid, archive =>
+        {
+            const string path = "Xaml/Document.xaml";
+            archive.GetEntry(path)!.Delete();
+            using Stream entry = archive.CreateEntry(path).Open();
+            entry.Write("<Section xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Paragraph><Run>"u8);
+            byte[] text = new byte[8192];
+            Array.Fill(text, (byte)'a');
+            for(long written = 0; written < XamlPackageValidator.MaximumDocumentBytes; written += text.Length)
+                entry.Write(text);
+            entry.Write("</Run></Paragraph></Section>"u8);
+        });
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => handler.LoadAsync(document, largePackage));
+
+        Assert.Equal(LocalizationManager.GetString("File.XamlPackageTooLarge"), exception.Message);
+        Assert.Equal("current text", Assert.IsType<Run>(
+            Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
+    }
+
     [StaFact]
     public async Task XamlPackage_InvalidBinary_DoesNotClearCurrentDocument()
     {
@@ -380,6 +460,28 @@ public sealed class DocumentFormatHandlerTests
                 "Xaml/Document.xaml отсутствует в пакете.");
         using var reader = new StreamReader(entry.Open());
         return reader.ReadToEnd();
+    }
+
+    private static byte[] RewritePackage(byte[] content, Action<ZipArchive> edit)
+    {
+        using var output = new MemoryStream();
+        output.Write(content);
+        output.Position = 0;
+        using(var package = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+            edit(package);
+        return output.ToArray();
+    }
+
+    private static void ReplacePackageMarkup(ZipArchive archive, string path, Action<XElement> edit)
+    {
+        ZipArchiveEntry original = archive.GetEntry(path)!;
+        XDocument xml;
+        using(var stream = original.Open())
+            xml = XDocument.Load(stream, LoadOptions.PreserveWhitespace);
+        edit(xml.Root!);
+        original.Delete();
+        using Stream replacement = archive.CreateEntry(path).Open();
+        xml.Save(replacement, SaveOptions.DisableFormatting);
     }
 
     private static async Task<Image> RoundTripImage(
