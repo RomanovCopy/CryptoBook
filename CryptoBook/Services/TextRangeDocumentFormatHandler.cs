@@ -22,8 +22,6 @@ namespace CryptoBook.Services
 
         protected abstract string DataFormat { get; }
         protected virtual bool PreserveTextElements => true;
-        protected virtual string ResolveLoadDataFormat(
-            ReadOnlySpan<byte> content) => DataFormat;
         protected virtual ReadOnlyMemory<byte> PrepareLoadContent(
             ReadOnlyMemory<byte> content) =>
             content;
@@ -52,14 +50,9 @@ namespace CryptoBook.Services
                     return;
                 }
 
-                using MemoryStream stream = CreateReadStream(buffer);
                 var loadedDocument = new FlowDocument();
-                var range = new TextRange(
-                    loadedDocument.ContentStart,
-                    loadedDocument.ContentEnd);
-                range.Load(
-                    stream,
-                    ResolveLoadDataFormat(buffer.Span));
+                LoadContent(loadedDocument, buffer, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
 
                 document.Blocks.Clear();
                 foreach(Block block in loadedDocument.Blocks.ToList())
@@ -73,6 +66,21 @@ namespace CryptoBook.Services
 
                 RestoreDocumentProperties(document, buffer);
             });
+        }
+
+        protected virtual void LoadContent(
+            FlowDocument document,
+            ReadOnlyMemory<byte> content,
+            CancellationToken cancellationToken) =>
+            LoadTextRange(document, content, DataFormat);
+
+        protected static void LoadTextRange(
+            FlowDocument document,
+            ReadOnlyMemory<byte> content,
+            string dataFormat)
+        {
+            using MemoryStream stream = CreateReadStream(content);
+            new TextRange(document.ContentStart, document.ContentEnd).Load(stream, dataFormat);
         }
 
         public Task<byte[]> SerializeAsync(

@@ -662,6 +662,7 @@
   <data name="File.Writing" xml:space="preserve"><value>Writing file</value></data>
   <data name="File.Created" xml:space="preserve"><value>File created</value></data>
   <data name="File.Loaded" xml:space="preserve"><value>File loaded</value></data>
+  <data name="File.LegacyXamlUnsupported" xml:space="preserve"><value>This legacy document contains unsupported or invalid XAML. To read the markup as text, open a copy with the .xaml extension. For a protected document, first export a copy in the original format.</value></data>
   <data name="File.ReadComplete" xml:space="preserve"><value>Reading complete</value></data>
   <data name="File.Reading" xml:space="preserve"><value>Reading file</value></data>
   <data name="File.Saved" xml:space="preserve"><value>File saved</value></data>

@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Windows;
+using System.Windows.Documents;
 using System.Xml.Linq;
 
 namespace CryptoBook.Services
@@ -94,36 +95,30 @@ namespace CryptoBook.Services
             return package.ToArray();
         }
 
-        protected override string ResolveLoadDataFormat(
-            ReadOnlySpan<byte> content)
+        protected override void LoadContent(
+            FlowDocument document,
+            ReadOnlyMemory<byte> content,
+            CancellationToken cancellationToken)
         {
             // Исторически документы могли сохраняться под одним расширением
             // в нескольких форматах, поэтому определяем формат по содержимому.
-            if(IsXamlPackage(content))
-                return System.Windows.DataFormats.XamlPackage;
-
-            string? text = TryDecodeText(content);
-            if(text is null)
-                return System.Windows.DataFormats.XamlPackage;
-
-            ReadOnlySpan<char> trimmed = text.TrimStart(
-                '\uFEFF',
-                ' ',
-                '\t',
-                '\r',
-                '\n').AsSpan();
-
-            if(trimmed.StartsWith(
-                @"{\rtf",
-                StringComparison.OrdinalIgnoreCase))
+            if(IsXamlPackage(content.Span) || TryDecodeText(content.Span) is not string text)
             {
-                return System.Windows.DataFormats.Rtf;
+                base.LoadContent(document, content, cancellationToken);
+                return;
             }
 
+            ReadOnlySpan<char> trimmed = text.AsSpan().TrimStart("\uFEFF \t\r\n");
             if(trimmed.StartsWith("<", StringComparison.Ordinal))
-                return System.Windows.DataFormats.Xaml;
+            {
+                LegacyXamlDocumentImporter.Load(document, text, cancellationToken);
+                return;
+            }
 
-            return System.Windows.DataFormats.Text;
+            string dataFormat = trimmed.StartsWith(@"{\rtf", StringComparison.OrdinalIgnoreCase)
+                ? System.Windows.DataFormats.Rtf
+                : System.Windows.DataFormats.Text;
+            LoadTextRange(document, content, dataFormat);
         }
 
         private static bool IsXamlPackage(ReadOnlySpan<byte> content) =>
@@ -152,6 +147,8 @@ namespace CryptoBook.Services
                 }
                 else
                 {
+                    if(content.StartsWith(Encoding.UTF8.Preamble))
+                        content = content[Encoding.UTF8.Preamble.Length..];
                     text = new UTF8Encoding(
                         encoderShouldEmitUTF8Identifier: false,
                         throwOnInvalidBytes: true).GetString(content);

@@ -4,6 +4,7 @@ using CryptoBook.Interfaces;
 using CryptoBook.Services;
 
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -196,8 +197,24 @@ public sealed class DocumentFormatHandlerTests
     {
         var handler = new XamlPackageDocumentFormatHandler(
             CreateDispatcher());
-        var sourceDocument = new FlowDocument(
-            new Paragraph(new Run("legacy xaml")));
+        var bold = new Bold(new Run("legacy xaml")) { Foreground = Brushes.DarkBlue };
+        var sourceDocument = new FlowDocument(new Paragraph(bold)
+        {
+            TextAlignment = TextAlignment.Center
+        });
+        var list = new List(new ListItem(new Paragraph(new Run("legacy item"))))
+        {
+            MarkerStyle = TextMarkerStyle.Decimal
+        };
+        sourceDocument.Blocks.Add(list);
+        var table = new Table();
+        table.Columns.Add(new TableColumn { Width = new GridLength(135) });
+        var group = new TableRowGroup();
+        var row = new TableRow();
+        row.Cells.Add(new TableCell(new Paragraph(new Run("legacy cell"))));
+        group.Rows.Add(row);
+        table.RowGroups.Add(group);
+        sourceDocument.Blocks.Add(table);
         byte[] content;
         using(var stream = new MemoryStream())
         {
@@ -213,11 +230,60 @@ public sealed class DocumentFormatHandlerTests
 
         await handler.LoadAsync(loadedDocument, content);
 
-        Assert.Contains(
-            "legacy xaml",
-            new TextRange(
-                loadedDocument.ContentStart,
-                loadedDocument.ContentEnd).Text);
+        var walker = new FlowDocumentWalker();
+        var paragraphs = walker.Find<Paragraph>(loadedDocument).ToArray();
+        Assert.Equal(TextAlignment.Center, paragraphs[0].TextAlignment);
+        Run run = walker.Find<Run>(loadedDocument).First();
+        Assert.Equal("legacy xaml", run.Text);
+        Assert.Equal(FontWeights.Bold, run.FontWeight);
+        Assert.Equal(Colors.DarkBlue, Assert.IsType<SolidColorBrush>(run.Foreground).Color);
+        Assert.Equal(TextMarkerStyle.Decimal, Assert.Single(walker.Find<List>(loadedDocument)).MarkerStyle);
+        Assert.Equal(new GridLength(135), Assert.Single(
+            Assert.Single(walker.Find<Table>(loadedDocument)).Columns).Width);
+        string text = new TextRange(loadedDocument.ContentStart, loadedDocument.ContentEnd).Text;
+        Assert.Contains("legacy item", text);
+        Assert.Contains("legacy cell", text);
+    }
+
+    [StaTheory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    [InlineData("utf-16BE")]
+    public async Task XamlPackage_ImportsLegacyXamlWithBomAndLiteralText(string encodingName)
+    {
+        const string markup = """
+            <Section xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Paragraph><Run Text="{}{текст}" /></Paragraph>
+            </Section>
+            """;
+        Encoding encoding = Encoding.GetEncoding(encodingName);
+        byte[] content = [.. encoding.GetPreamble(), .. encoding.GetBytes(markup)];
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument();
+
+        await handler.LoadAsync(document, content);
+
+        Assert.Equal("{текст}", Assert.Single(new FlowDocumentWalker().Find<Run>(document)).Text);
+    }
+
+    [StaTheory]
+    [InlineData("", "<Paragraph><UnsupportedTextElement /></Paragraph>")]
+    [InlineData("", "<Paragraph UnsupportedProperty=\"sample\">text</Paragraph>")]
+    [InlineData("<!DOCTYPE Section>", "<Paragraph>text</Paragraph>")]
+    public async Task XamlPackage_RejectsUnsupportedLegacyMarkup_AndKeepsCurrentContent(
+        string prefix, string markup)
+    {
+        var handler = new XamlPackageDocumentFormatHandler(CreateDispatcher());
+        var document = new FlowDocument(new Paragraph(new Run("keep current content")));
+        byte[] content = Encoding.UTF8.GetBytes(prefix +
+            "<Section xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\">" +
+            markup + "</Section>");
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => handler.LoadAsync(document, content));
+
+        Assert.Equal(LocalizationManager.GetString("File.LegacyXamlUnsupported"), exception.Message);
+        Assert.Equal("keep current content", Assert.IsType<Run>(
+            Assert.IsType<Paragraph>(document.Blocks.FirstBlock).Inlines.FirstInline).Text);
     }
 
     [StaFact]

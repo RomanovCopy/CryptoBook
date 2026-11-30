@@ -15,6 +15,8 @@ Das Format bestimmt, was nach dem Speichern und erneuten Öffnen erhalten bleibt
 
 Beim Textexport können Wörter einer Tabelle erhalten bleiben, die Tabelle selbst und Bilder gehen jedoch verloren. Das Ändern einer Erweiterung im Dateimanager konvertiert keine Daten. Verlassen Sie sich nicht auf eine obligatorische Warnung vor Formatierungsverlust.
 
+Ältere Dokumente mit XAML-Markup in Textform werden mit der unterstützten Formatierung geöffnet. Wenn CryptoBook nicht unterstütztes Markup meldet, öffnen Sie eine Kopie mit der Endung „.xaml“, um das Markup als Text zu lesen. Exportieren Sie bei einem geschützten Dokument zuerst eine Kopie im Originalformat.
+
 ## Format auswählen
 
 1. Öffnen Sie **Datei → Speichern unter**.

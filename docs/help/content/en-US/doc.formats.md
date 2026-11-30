@@ -15,6 +15,8 @@ The format determines what remains after saving and reopening. Choose TXT for te
 
 Text export may retain words from a table, but loses the table itself and images. Changing an extension in the file manager does not convert data. Do not rely on always receiving a formatting-loss warning.
 
+Legacy documents that contain textual XAML open with supported formatting. If CryptoBook reports unsupported markup, open a copy with the “.xaml” extension to read the markup as text. For a protected document, first export a copy in the original format.
+
 ## Choose a format
 
 1. Open **File → Save as**.
