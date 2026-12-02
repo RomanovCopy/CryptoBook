@@ -644,6 +644,8 @@
   <data name="Explorer.OpenWith" xml:space="preserve">
     <value>Відкрити за допомогою</value>
   </data>
+  <data name="Explorer.FolderOpenWithPathMissing" xml:space="preserve"><value>Папку не знайдено: {0}</value></data>
+  <data name="Explorer.FolderOpenWithNoApplications" xml:space="preserve"><value>У Windows немає зареєстрованих програм для відкриття папок.</value></data>
   <data name="Common.Properties" xml:space="preserve">
     <value>Властивості</value>
   </data>

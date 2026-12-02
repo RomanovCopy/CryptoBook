@@ -381,6 +381,8 @@
   <data name="Explorer.CreateFile" xml:space="preserve"><value>Create file</value></data>
   <data name="Explorer.CreateFolder" xml:space="preserve"><value>Create folder</value></data>
   <data name="Explorer.OpenWith" xml:space="preserve"><value>Open with</value></data>
+  <data name="Explorer.FolderOpenWithPathMissing" xml:space="preserve"><value>Folder not found: {0}</value></data>
+  <data name="Explorer.FolderOpenWithNoApplications" xml:space="preserve"><value>Windows has no registered programs for opening folders.</value></data>
   <data name="Common.Properties" xml:space="preserve"><value>Properties</value></data>
   <data name="Explorer.RevealInExplorer" xml:space="preserve"><value>Show in File Explorer</value></data>
   <data name="Explorer.CopyPath" xml:space="preserve"><value>Copy path</value></data>

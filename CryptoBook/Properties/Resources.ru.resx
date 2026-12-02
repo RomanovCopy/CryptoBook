@@ -381,6 +381,8 @@
   <data name="Explorer.CreateFile" xml:space="preserve"><value>Создать файл</value></data>
   <data name="Explorer.CreateFolder" xml:space="preserve"><value>Создать папку</value></data>
   <data name="Explorer.OpenWith" xml:space="preserve"><value>Открыть с помощью</value></data>
+  <data name="Explorer.FolderOpenWithPathMissing" xml:space="preserve"><value>Папка не найдена: {0}</value></data>
+  <data name="Explorer.FolderOpenWithNoApplications" xml:space="preserve"><value>В Windows нет зарегистрированных программ для открытия папок.</value></data>
   <data name="Common.Properties" xml:space="preserve"><value>Свойства</value></data>
   <data name="Explorer.RevealInExplorer" xml:space="preserve"><value>Показать в Проводнике</value></data>
   <data name="Explorer.CopyPath" xml:space="preserve"><value>Копировать путь</value></data>

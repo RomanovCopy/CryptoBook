@@ -46,6 +46,8 @@ namespace CryptoBook.Interfaces
         bool CanExecute_CurrentDocumentCommand(object? obj);
         bool CanExecute_OpenCommand(object? obj);
         bool CanExecute_OpenWithCommand(object? obj);
+        string? GetFolderOpenWithPath(object? selection);
+        Task OpenFolderWithAsync(string path, string verb);
         bool CanExecute_RevealInExplorerCommand(object? obj);
         bool CanExecute_CopyPathCommand(object? obj);
         bool CanExecute_CutCommand(object? obj);

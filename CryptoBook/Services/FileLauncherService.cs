@@ -1,4 +1,5 @@
 ﻿using CryptoBook.DTO;
+using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
 
 using System;
@@ -113,6 +114,22 @@ namespace CryptoBook.Services
                     exception.Message,
                     exception);
             }
+        }
+
+        public LaunchResult OpenFolderWith(string path, string verb)
+        {
+            if(!Directory.Exists(path))
+            {
+                return LaunchResult.Fail($"shell:{verb}", path, LocalizationManager.Format(
+                    "Explorer.FolderOpenWithPathMissing", path));
+            }
+
+            return ShellExecute(new ShellLaunchOptions
+            {
+                Target = path,
+                Verb = verb,
+                WorkingDirectory = string.Empty
+            });
         }
 
         public LaunchResult ShellExecute(ShellLaunchOptions options)

@@ -204,8 +204,15 @@ namespace CryptoBook.Models
                     Supports(item, StorageProviderCapabilities.OpenExternally));
         public bool CanExecute_OpenWithCommand(object? obj) =>
             !IsCurrentDirectoryUnavailable &&
-            GetSingleSelection(obj) is IFileItem item &&
-            Supports(item, StorageProviderCapabilities.OpenExternally);
+            GetSingleSelection(obj) is IFileItem file &&
+            Supports(file, StorageProviderCapabilities.OpenExternally);
+
+        public string? GetFolderOpenWithPath(object? selection) =>
+            !IsCurrentDirectoryUnavailable &&
+            GetSingleSelection(selection) is IDirectoryItem { Location.IsLocal: true } folder &&
+            Supports(folder, StorageProviderCapabilities.OpenExternally)
+                ? folder.Location.ToString()
+                : null;
         public bool CanExecute_RevealInExplorerCommand(object? obj) =>
             !IsCurrentDirectoryUnavailable &&
             GetSingleSelection(obj) is ISystemItem item && item.Location.IsLocal;
@@ -456,7 +463,9 @@ namespace CryptoBook.Models
 
         public async void Execute_OpenWithCommand(object? obj)
         {
-            if(GetSingleSelection(obj) is not IFileItem file)
+            if(IsCurrentDirectoryUnavailable ||
+                GetSingleSelection(obj) is not IFileItem file ||
+                !Supports(file, StorageProviderCapabilities.OpenExternally))
                 return;
 
             try
@@ -484,6 +493,20 @@ namespace CryptoBook.Models
                         file.Name,
                         Environment.NewLine,
                         ex.Message));
+            }
+        }
+
+        public async Task OpenFolderWithAsync(string path, string verb)
+        {
+            if(_closed || IsCurrentDirectoryUnavailable)
+                return;
+
+            LaunchResult result = _fileLauncherService.OpenFolderWith(path, verb);
+            if(!result.Success)
+            {
+                await _messageService.ShowMessage(
+                    LocalizationManager.GetString("Explorer.FileOpenError"),
+                    result.Error);
             }
         }
 

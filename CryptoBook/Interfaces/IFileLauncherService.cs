@@ -25,6 +25,8 @@ namespace CryptoBook.Interfaces
         // 4.1) Системный список Windows «Открыть с помощью».
         LaunchResult ShowOpenWithDialog(string target);
 
+        LaunchResult OpenFolderWith(string path, string verb);
+
         // 5) Запустить EXE (без Shell), с контролем окна/учётки/переменных окружения и т.п.
         LaunchResult StartProcess(ProcessLaunchOptions options);
 

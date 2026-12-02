@@ -385,6 +385,8 @@ public sealed class ApplicationUpdateInstallerTests
             throw new NotSupportedException();
         public LaunchResult ShowOpenWithDialog(string target) =>
             throw new NotSupportedException();
+        public LaunchResult OpenFolderWith(string path, string verb) =>
+            throw new NotSupportedException();
         public LaunchResult StartProcess(ProcessLaunchOptions options) =>
             throw new NotSupportedException();
         public LaunchResult RevealInExplorer(string path, bool select = true) =>
