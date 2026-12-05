@@ -142,7 +142,7 @@ internal static class Program
                 Encoding.UTF8);
         }
 
-        var searchIndex = new WorkspaceSearchIndex(
+        using var searchIndex = new WorkspaceSearchIndex(
             new NeverEncryptedValidator(),
             [new PlainTextDocumentTextExtractor()],
             new WorkspaceContentSearchOptions
@@ -152,14 +152,12 @@ internal static class Program
             });
         (TimeSpan coldElapsed, long coldAllocated) = Measure(() =>
         {
-            searchIndex.UpdateAsync(workspace).GetAwaiter().GetResult();
             _ = searchIndex.SearchAsync(workspace, "needle")
                 .GetAwaiter().GetResult();
         });
         (TimeSpan warmElapsed, long warmAllocated) = Measure(() =>
         {
-            searchIndex.UpdateAsync(workspace).GetAwaiter().GetResult();
-            IReadOnlyList<WorkspaceIndexedDocument> results = searchIndex
+            var (_, results) = searchIndex
                 .SearchAsync(workspace, "needle").GetAwaiter().GetResult();
             if(results.Count != 100)
                 throw new InvalidOperationException("Unexpected search result count.");

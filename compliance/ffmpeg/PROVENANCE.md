@@ -1,32 +1,30 @@
 # FFmpeg binary provenance
 
 This record applies to `CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64`
-9.0.20260816, the RID-native package used by CryptoBook. The package contains
-the unmodified FFmpeg DLLs from the official Flyleaf v3.11.3 release. Exact
+9.1.20261128, the RID-native package used by CryptoBook. The package contains
+the unmodified FFmpeg DLLs from the official Flyleaf v1.0.5 archive. Exact
 archive, package and library hashes are in `package-manifest.json`.
 
 ## Confirmed facts
 
 1. The upstream archive is the official
-   [`Flyleaf_v3.11.3.7z`](https://github.com/SuRGeoNix/Flyleaf/releases/tag/v3.11.3)
-   asset, size 44,830,891 bytes and SHA-256
-   `1280CB89C6C5BC6D7D776152274167651C92A0B83FC1507E7106C6CDEE3B1D18`.
-2. The tagged Flyleaf tree at commit
-   [`2e11026f0690c1707db70d84f199917d88c3a431`](https://github.com/SuRGeoNix/Flyleaf/commit/2e11026f0690c1707db70d84f199917d88c3a431)
-   contains the same seven DLLs. CryptoBook only repackages those bytes into
+   [`Flyleaf_v1.0.5.zip`](https://github.com/SuRGeoNix/Flyleaf/releases/tag/flyleaf-v1.0.5)
+   asset, size 42,320,417 bytes and SHA-256
+   `9274A67B00D71A17B01031D866308FA1407441D4D3649EB958AFBFD69B0A084B`.
+2. The Flyleaf tag resolves to commit
+   [`6854ee6add97dc518295c834ec3184ea2ebf51d3`](https://github.com/SuRGeoNix/Flyleaf/commit/6854ee6add97dc518295c834ec3184ea2ebf51d3).
+   CryptoBook repackages the seven DLLs from the release archive into
    `runtimes/win-x64/native`; the local package and every DLL are hashed and
    verified by `Test-FfmpegProvenance.ps1`.
 3. Every DLL identifies product version
-   `N-126175-g0056dd32fd-20260816`, exports its FFmpeg API version, reports
-   `GPL version 3 or later`, and exposes the same complete configure command.
+   `N-129222-g53b08558ea-flyleaf`, exports its FFmpeg API version, reports
+   `LGPL version 3 or later`, and exposes the same complete configure command.
 4. The embedded abbreviated revision resolves uniquely to FFmpeg commit
-   [`0056dd32fd94e739e14bb3c463c68ebe806dfd1d`](https://github.com/FFmpeg/FFmpeg/commit/0056dd32fd94e739e14bb3c463c68ebe806dfd1d),
-   dated 2026-08-15. This is the exact FFmpeg core tree represented by the
-   native libraries.
-5. Flyleaf describes the runtime as a minimal Windows build for FFmpeg 9,
-   without encoders and patched for a .NET native-exception issue. The exported
-   configuration independently confirms the disabled encoders, shared-library
-   build, GPL/version3 flags and enabled linked libraries.
+   [`53b08558ea30c36e3fc83b85dc66863045daf221`](https://github.com/FFmpeg/FFmpeg/commit/53b08558ea30c36e3fc83b85dc66863045daf221),
+   dated 2026-11-22. The build contains the Cook decoder fix for
+   [CVE-2026-125203](https://osv.dev/vulnerability/CVE-2026-125203).
+5. The exported configuration records the shared-library build, disabled
+   encoders and the linked libraries.
 
 ## Local package reproduction
 
@@ -44,11 +42,8 @@ tag do not include the custom FFmpeg build recipe, the referenced .NET patch
 set, or exact source revisions for every statically linked dependency named by
 the exported configuration. Those items remain an upstream evidence request.
 
-Consequently, the checked-in evidence is stronger and more reproducible than
-the former moving runtime dependency, but it is not by itself the complete
-Corresponding Source required when conveying GPL native libraries. The release
-gate remains open until the missing recipe, patches and linked-library source
-set are obtained and retained with the release.
+The upstream recipe, patches and linked-library source set are still needed
+for a complete corresponding-source archive for the native libraries.
 
 ## Verification
 

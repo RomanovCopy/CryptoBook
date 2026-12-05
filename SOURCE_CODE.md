@@ -19,11 +19,11 @@ the distributor must also satisfy the source-code requirements of GNU GPL v3
 section 6; a link to an unrelated or moving branch is not a substitute for the
 corresponding source of the conveyed binary.
 
-CryptoBook 1.1.5.8 consumes the local RID-native package
-`CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64` 9.0.20260816. It contains the
-unmodified FFmpeg DLLs from the official Flyleaf v3.11.3 release. The libraries
-report `GPL version 3 or later` and identify the exact FFmpeg tree at commit
-`0056dd32fd94e739e14bb3c463c68ebe806dfd1d`. The official archive, local package,
+The current source tree consumes the local RID-native package
+`CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64` 9.1.20261128. It contains the
+unmodified FFmpeg DLLs from the official Flyleaf v1.0.5 archive. The libraries
+report `LGPL version 3 or later` and identify the exact FFmpeg tree at commit
+`53b08558ea30c36e3fc83b85dc66863045daf221`. The official archive, local package,
 all DLL hashes, the exact Flyleaf release commit and the complete embedded
 configuration string are recorded under `compliance/ffmpeg/`.
 

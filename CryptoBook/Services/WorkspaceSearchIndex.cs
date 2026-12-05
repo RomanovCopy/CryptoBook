@@ -4,19 +4,16 @@ using CryptoBook.Security;
 
 using Microsoft.Data.Sqlite;
 
+using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
+using System.Text.RegularExpressions;
 
 namespace CryptoBook.Services;
 
-/// <summary>
-/// Постоянный FTS5-каталог. При обновлении повторно извлекает только изменившиеся файлы.
-/// Расшифрованное содержимое защищённых документов в каталог не записывается.
-/// </summary>
-public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
+/// <summary>In-memory FTS5 index for the active workspace.</summary>
+public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
 {
-    private const int SchemaVersion = 2;
     private const int IndexedState = 0;
     private const int SkippedState = 1;
     private const int EncryptedState = 2;
@@ -24,7 +21,13 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
 
     private readonly ISecureFileValidator secureFileValidator;
     private readonly IReadOnlyList<IDocumentTextExtractor> extractors;
+    private static readonly Regex LegacyIndexFile = new(
+        @"\A[0-9A-Fa-f]{32}\.db(?:-wal|-shm|-journal)?\z", RegexOptions.CultureInvariant);
+
     private readonly SemaphoreSlim gate = new(1, 1);
+    private SqliteConnection? activeConnection;
+    private string? activeRoot;
+    private bool legacyCleanupCompleted;
 
     public WorkspaceSearchIndex(
         ISecureFileValidator secureFileValidator,
@@ -43,144 +46,116 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
     public IDocumentTextExtractor? FindExtractor(string extension) =>
         extractors.FirstOrDefault(extractor => extractor.CanExtract(extension));
 
-    public async Task<WorkspaceSearchIndexUpdateOutcome> UpdateAsync(
+    public async Task<(WorkspaceSearchIndexUpdateOutcome Update, IReadOnlyList<WorkspaceIndexedDocument> Documents)> SearchAsync(
         string workspaceRoot,
+        string query,
         IProgress<WorkspaceContentSearchProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         string root = NormalizeRoot(workspaceRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
         await gate.WaitAsync(cancellationToken);
         try
         {
-            await using SqliteConnection connection = await OpenAsync(
-                root,
-                cancellationToken);
-            Dictionary<string, CatalogEntry> existing = await LoadCatalogAsync(
-                connection,
-                cancellationToken);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var remove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int processedFileCount = 0;
-            int skippedDirectoryCount = 0;
+            if(!legacyCleanupCompleted)
+                RemoveLegacyIndexes();
+            SqliteConnection connection = await GetConnectionAsync(root, cancellationToken);
+            WorkspaceSearchIndexUpdateOutcome update = await UpdateIndexAsync(
+                connection, root, progress, cancellationToken);
+            IReadOnlyList<WorkspaceIndexedDocument> documents = await LoadMatchesAsync(
+                connection, query, cancellationToken);
+            return (update, documents);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
-            await using SqliteTransaction transaction =
-                connection.BeginTransaction();
-            var pendingDirectories = new Stack<string>();
-            pendingDirectories.Push(root);
+    private async Task<WorkspaceSearchIndexUpdateOutcome> UpdateIndexAsync(
+        SqliteConnection connection,
+        string root,
+        IProgress<WorkspaceContentSearchProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        Dictionary<string, CatalogEntry> existing = await LoadCatalogAsync(
+            connection,
+            cancellationToken);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var remove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int processedFileCount = 0;
+        int skippedDirectoryCount = 0;
 
-            while(pendingDirectories.Count > 0)
+        await using SqliteTransaction transaction =
+            connection.BeginTransaction();
+        var pendingDirectories = new Stack<string>();
+        pendingDirectories.Push(root);
+
+        while(pendingDirectories.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string directory = pendingDirectories.Pop();
+            string[] files;
+            string[] childDirectories;
+            try
+            {
+                files = Directory.GetFiles(directory);
+                childDirectories = Directory.GetDirectories(directory);
+            }
+            catch(UnauthorizedAccessException)
+            {
+                skippedDirectoryCount++;
+                continue;
+            }
+            catch(IOException)
+            {
+                skippedDirectoryCount++;
+                continue;
+            }
+
+            foreach(string rawPath in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string directory = pendingDirectories.Pop();
-                string[] files;
-                string[] childDirectories;
+                string path = Path.GetFullPath(rawPath);
+                string extension = Path.GetExtension(path);
+                IDocumentTextExtractor? extractor = FindExtractor(extension);
+                bool secureCandidate = extension.Equals(
+                        ".cbook",
+                        StringComparison.OrdinalIgnoreCase) ||
+                    extension.Equals(
+                        ".cbox",
+                        StringComparison.OrdinalIgnoreCase);
+                if(extractor is null && !secureCandidate)
+                    continue;
+
+                processedFileCount++;
+                string relativePath = Path.GetRelativePath(root, path);
+                progress?.Report(new WorkspaceContentSearchProgress(
+                    processedFileCount,
+                    relativePath));
+                seen.Add(path);
+
                 try
                 {
-                    files = Directory.GetFiles(directory);
-                    childDirectories = Directory.GetDirectories(directory);
-                }
-                catch(UnauthorizedAccessException)
-                {
-                    skippedDirectoryCount++;
-                    continue;
-                }
-                catch(IOException)
-                {
-                    skippedDirectoryCount++;
-                    continue;
-                }
-
-                foreach(string rawPath in files)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    string path = Path.GetFullPath(rawPath);
-                    string extension = Path.GetExtension(path);
-                    IDocumentTextExtractor? extractor = FindExtractor(extension);
-                    bool secureCandidate = extension.Equals(
-                            ".cbook",
-                            StringComparison.OrdinalIgnoreCase) ||
-                        extension.Equals(
-                            ".cbox",
-                            StringComparison.OrdinalIgnoreCase);
-                    if(extractor is null && !secureCandidate)
-                        continue;
-
-                    processedFileCount++;
-                    string relativePath = Path.GetRelativePath(root, path);
-                    progress?.Report(new WorkspaceContentSearchProgress(
-                        processedFileCount,
-                        relativePath));
-                    seen.Add(path);
-
-                    try
+                    var info = new FileInfo(path);
+                    long modifiedTicks = info.LastWriteTimeUtc.Ticks;
+                    long length = info.Length;
+                    if(existing.TryGetValue(path, out CatalogEntry? current) &&
+                       current.ModifiedTicks == modifiedTicks &&
+                       current.Length == length)
                     {
-                        var info = new FileInfo(path);
-                        long modifiedTicks = info.LastWriteTimeUtc.Ticks;
-                        long length = info.Length;
-                        if(existing.TryGetValue(path, out CatalogEntry? current) &&
-                           current.ModifiedTicks == modifiedTicks &&
-                           current.Length == length)
-                        {
-                            continue;
-                        }
+                        continue;
+                    }
 
-                        bool encrypted = await secureFileValidator
-                            .HasCryptoBookHeaderAsync(path, cancellationToken);
-                        if(encrypted)
-                        {
-                            int state = length >
-                                Options.MaxFileSizeBytes +
-                                EncryptedContainerOverheadAllowance
-                                ? SkippedState
-                                : EncryptedState;
-                            await UpsertAsync(
-                                connection,
-                                transaction,
-                                path,
-                                relativePath,
-                                extension,
-                                modifiedTicks,
-                                length,
-                                state,
-                                string.Empty,
-                                cancellationToken);
-                            continue;
-                        }
-
-                        if(extractor is null)
-                        {
-                            remove.Add(path);
-                            continue;
-                        }
-
-                        if(length > Options.MaxFileSizeBytes)
-                        {
-                            await UpsertAsync(
-                                connection,
-                                transaction,
-                                path,
-                                relativePath,
-                                extension,
-                                modifiedTicks,
-                                length,
-                                SkippedState,
-                                string.Empty,
-                                cancellationToken);
-                            continue;
-                        }
-
-                        await using FileStream stream = new(
-                            path,
-                            FileMode.Open,
-                            FileAccess.Read,
-                            FileShare.ReadWrite | FileShare.Delete,
-                            81920,
-                            FileOptions.Asynchronous |
-                            FileOptions.SequentialScan);
-                        string body = await extractor.ExtractAsync(
-                            stream,
-                            extension,
-                            cancellationToken);
+                    bool encrypted = await secureFileValidator
+                        .HasCryptoBookHeaderAsync(path, cancellationToken);
+                    if(encrypted)
+                    {
+                        int state = length >
+                            Options.MaxFileSizeBytes +
+                            EncryptedContainerOverheadAllowance
+                            ? SkippedState
+                            : EncryptedState;
                         await UpsertAsync(
                             connection,
                             transaction,
@@ -189,214 +164,215 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
                             extension,
                             modifiedTicks,
                             length,
-                            IndexedState,
-                            body,
+                            state,
+                            string.Empty,
                             cancellationToken);
+                        continue;
                     }
-                    catch(OperationCanceledException)
+
+                    if(extractor is null)
                     {
-                        throw;
+                        remove.Add(path);
+                        continue;
                     }
-                    catch(Exception exception) when(
-                        exception is UnauthorizedAccessException or
-                            InvalidDataException or
-                            IOException or
-                            CryptographicException or
-                            NotSupportedException or
-                            ArgumentException or
-                            System.Xml.XmlException or
-                            System.Windows.Markup.XamlParseException)
+
+                    if(length > Options.MaxFileSizeBytes)
                     {
-                        FileInfo info = new(path);
                         await UpsertAsync(
                             connection,
                             transaction,
                             path,
                             relativePath,
                             extension,
-                            info.Exists ? info.LastWriteTimeUtc.Ticks : 0,
-                            info.Exists ? info.Length : 0,
+                            modifiedTicks,
+                            length,
                             SkippedState,
                             string.Empty,
                             cancellationToken);
+                        continue;
                     }
-                }
 
-                foreach(string childDirectory in childDirectories)
+                    await using FileStream stream = new(
+                        path,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.ReadWrite | FileShare.Delete,
+                        81920,
+                        FileOptions.Asynchronous |
+                        FileOptions.SequentialScan);
+                    string body = await extractor.ExtractAsync(
+                        stream,
+                        extension,
+                        cancellationToken);
+                    await UpsertAsync(
+                        connection,
+                        transaction,
+                        path,
+                        relativePath,
+                        extension,
+                        modifiedTicks,
+                        length,
+                        IndexedState,
+                        body,
+                        cancellationToken);
+                }
+                catch(OperationCanceledException)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        if((File.GetAttributes(childDirectory) &
-                            FileAttributes.ReparsePoint) == 0)
-                        {
-                            pendingDirectories.Push(childDirectory);
-                        }
-                    }
-                    catch(UnauthorizedAccessException)
-                    {
-                        skippedDirectoryCount++;
-                    }
-                    catch(IOException)
-                    {
-                        skippedDirectoryCount++;
-                    }
+                    throw;
+                }
+                catch(Exception exception) when(
+                    exception is UnauthorizedAccessException or
+                        InvalidDataException or
+                        IOException or
+                        CryptographicException or
+                        NotSupportedException or
+                        ArgumentException or
+                        System.Xml.XmlException or
+                        System.Windows.Markup.XamlParseException)
+                {
+                    FileInfo info = new(path);
+                    await UpsertAsync(
+                        connection,
+                        transaction,
+                        path,
+                        relativePath,
+                        extension,
+                        info.Exists ? info.LastWriteTimeUtc.Ticks : 0,
+                        info.Exists ? info.Length : 0,
+                        SkippedState,
+                        string.Empty,
+                        cancellationToken);
                 }
             }
 
-            foreach(string path in existing.Keys)
+            foreach(string childDirectory in childDirectories)
             {
-                if(!seen.Contains(path))
-                    remove.Add(path);
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    if((File.GetAttributes(childDirectory) &
+                        FileAttributes.ReparsePoint) == 0)
+                    {
+                        pendingDirectories.Push(childDirectory);
+                    }
+                }
+                catch(UnauthorizedAccessException)
+                {
+                    skippedDirectoryCount++;
+                }
+                catch(IOException)
+                {
+                    skippedDirectoryCount++;
+                }
             }
-            foreach(string path in remove)
-            {
-                await DeleteAsync(
-                    connection,
-                    transaction,
-                    path,
-                    cancellationToken);
-            }
+        }
 
-            await transaction.CommitAsync(cancellationToken);
-            IReadOnlyList<string> encryptedFiles = await LoadPathsByStateAsync(
-                connection,
-                EncryptedState,
-                cancellationToken);
-            int skippedFileCount = await CountByStateAsync(
-                connection,
-                SkippedState,
-                cancellationToken);
-            return new WorkspaceSearchIndexUpdateOutcome(
-                encryptedFiles,
-                skippedDirectoryCount,
-                skippedFileCount);
-        }
-        finally
+        foreach(string path in existing.Keys)
         {
-            gate.Release();
+            if(!seen.Contains(path))
+                remove.Add(path);
         }
+        foreach(string path in remove)
+        {
+            await DeleteAsync(
+                connection,
+                transaction,
+                path,
+                cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        IReadOnlyList<string> encryptedFiles = await LoadPathsByStateAsync(
+            connection,
+            EncryptedState,
+            cancellationToken);
+        int skippedFileCount = await CountByStateAsync(
+            connection,
+            SkippedState,
+            cancellationToken);
+        return new WorkspaceSearchIndexUpdateOutcome(
+            encryptedFiles,
+            skippedDirectoryCount,
+            skippedFileCount);
     }
 
-    public async Task<IReadOnlyList<WorkspaceIndexedDocument>> SearchAsync(
-        string workspaceRoot,
+    private static async Task<IReadOnlyList<WorkspaceIndexedDocument>> LoadMatchesAsync(
+        SqliteConnection connection,
         string query,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken)
     {
-        string root = NormalizeRoot(workspaceRoot);
-        ArgumentException.ThrowIfNullOrWhiteSpace(query);
-        await gate.WaitAsync(cancellationToken);
-        try
+        await using SqliteCommand command = connection.CreateCommand();
+        if(query.Length >= 3)
         {
-            await using SqliteConnection connection = await OpenAsync(
-                root,
-                cancellationToken);
-            await using SqliteCommand command = connection.CreateCommand();
-            if(query.Length >= 3)
-            {
-                command.CommandText =
-                    """
-                    SELECT d.name, d.path, d.relative_path, d.body
-                    FROM document_fts AS f
-                    JOIN documents AS d ON d.id = f.rowid
-                    WHERE document_fts MATCH $query AND d.state = 0;
-                    """;
-                command.Parameters.AddWithValue(
-                    "$query",
-                    $"\"{query.Replace("\"", "\"\"")}\"");
-            }
-            else
-            {
-                // FTS5-trigram не индексирует запросы короче трёх символов.
-                command.CommandText =
-                    """
-                    SELECT name, path, relative_path, body
-                    FROM documents
-                    WHERE state = 0;
-                    """;
-            }
+            command.CommandText =
+                """
+                SELECT d.name, d.path, d.relative_path, d.body
+                FROM document_fts AS f
+                JOIN documents AS d ON d.id = f.rowid
+                WHERE document_fts MATCH $query AND d.state = 0;
+                """;
+            command.Parameters.AddWithValue(
+                "$query",
+                $"\"{query.Replace("\"", "\"\"")}\"");
+        }
+        else
+        {
+            // FTS5-trigram не индексирует запросы короче трёх символов.
+            command.CommandText =
+                """
+                SELECT name, path, relative_path, body
+                FROM documents
+                WHERE state = 0;
+                """;
+        }
 
-            var result = new List<WorkspaceIndexedDocument>();
-            await using SqliteDataReader reader =
-                await command.ExecuteReaderAsync(cancellationToken);
-            while(await reader.ReadAsync(cancellationToken))
-            {
-                result.Add(new WorkspaceIndexedDocument(
-                    reader.GetString(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetString(3)));
-            }
-            return result;
-        }
-        finally
+        var result = new List<WorkspaceIndexedDocument>();
+        await using SqliteDataReader reader =
+            await command.ExecuteReaderAsync(cancellationToken);
+        while(await reader.ReadAsync(cancellationToken))
         {
-            gate.Release();
+            result.Add(new WorkspaceIndexedDocument(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3)));
         }
+        return result;
     }
 
-    private async Task<SqliteConnection> OpenAsync(
+    private async Task<SqliteConnection> GetConnectionAsync(
         string root,
         CancellationToken cancellationToken)
     {
-        string path = GetDatabasePath(root);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var connection = new SqliteConnection(
-            new SqliteConnectionStringBuilder
-            {
-                DataSource = path,
-                Mode = SqliteOpenMode.ReadWriteCreate,
-                Cache = SqliteCacheMode.Shared,
-                Pooling = false
-            }.ToString());
-        await connection.OpenAsync(cancellationToken);
-        await InitializeSchemaAsync(connection, cancellationToken);
-        return connection;
+        if(activeConnection is not null && string.Equals(root, activeRoot, StringComparison.OrdinalIgnoreCase))
+            return activeConnection;
+
+        activeConnection?.Dispose();
+        activeConnection = null;
+        var connection = new SqliteConnection("Data Source=:memory:;Pooling=False");
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
+            await InitializeSchemaAsync(connection, cancellationToken);
+            activeConnection = connection;
+            activeRoot = root;
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
     }
 
     private static async Task InitializeSchemaAsync(
         SqliteConnection connection,
         CancellationToken cancellationToken)
     {
-        await using(SqliteCommand versionCommand = connection.CreateCommand())
-        {
-            versionCommand.CommandText = "PRAGMA user_version;";
-            int version = Convert.ToInt32(
-                await versionCommand.ExecuteScalarAsync(cancellationToken),
-                System.Globalization.CultureInfo.InvariantCulture);
-            if(version == 1)
-            {
-                // Прежний индекс может содержать текст пакетов, прошедших старую загрузку.
-                await using SqliteTransaction migration = connection.BeginTransaction();
-                versionCommand.Transaction = migration;
-                versionCommand.CommandText =
-                    $$"""
-                    DELETE FROM documents WHERE extension = '.xamlpackage' COLLATE NOCASE;
-                    PRAGMA user_version={{SchemaVersion}};
-                    """;
-                await versionCommand.ExecuteNonQueryAsync(cancellationToken);
-                await migration.CommitAsync(cancellationToken);
-            }
-            else if(version is not 0 && version != SchemaVersion)
-            {
-                versionCommand.CommandText =
-                    """
-                    DROP TRIGGER IF EXISTS documents_ai;
-                    DROP TRIGGER IF EXISTS documents_ad;
-                    DROP TRIGGER IF EXISTS documents_au;
-                    DROP TABLE IF EXISTS document_fts;
-                    DROP TABLE IF EXISTS documents;
-                    PRAGMA user_version=0;
-                    """;
-                await versionCommand.ExecuteNonQueryAsync(cancellationToken);
-            }
-        }
-
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            $$"""
-            PRAGMA journal_mode=WAL;
-            PRAGMA synchronous=NORMAL;
+            """
+            PRAGMA temp_store=MEMORY;
             CREATE TABLE IF NOT EXISTS documents(
                 id INTEGER PRIMARY KEY,
                 path TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -427,7 +403,6 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
                 VALUES ('delete', old.id, old.body);
                 INSERT INTO document_fts(rowid, body) VALUES (new.id, new.body);
             END;
-            PRAGMA user_version={{SchemaVersion}};
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -537,17 +512,39 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex
         return Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    private string GetDatabasePath(string root)
+    internal void RemoveLegacyIndexes()
     {
         string directory = Options.IndexDirectory ?? Path.Combine(
-            Environment.GetFolderPath(
-                Environment.SpecialFolder.LocalApplicationData),
-            "CryptoBook",
-            "Search");
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(
-            root.ToUpperInvariant()));
-        string name = Convert.ToHexString(hash.AsSpan(0, 16)) + ".db";
-        return Path.Combine(directory, name);
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "CryptoBook", "Search");
+
+        try
+        {
+            if(Directory.Exists(directory))
+            {
+                ArchivePathPolicy.EnsureNoLinks(directory);
+                foreach(string path in Directory.EnumerateFiles(directory, "*.db*"))
+                {
+                    if(LegacyIndexFile.IsMatch(Path.GetFileName(path)) &&
+                       (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
+                    {
+                        AtomicFileCommit.DeleteIfExists(path);
+                    }
+                }
+            }
+
+            legacyCleanupCompleted = true;
+        }
+        catch(Exception exception) when(exception is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("Could not remove the legacy search index: {0}", exception.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        activeConnection?.Dispose();
+        gate.Dispose();
     }
 
     private static string NormalizeRoot(string workspaceRoot)

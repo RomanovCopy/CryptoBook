@@ -165,7 +165,7 @@
     <PackageReference Include="Mono.Posix.NETStandard" Version="5.20.1-preview" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <PackageReference Include="System.Management" Version="11.0.0" />
-    <PackageReference Include="CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64" Version="9.0.20260816" />
+    <PackageReference Include="CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64" Version="9.1.20261128" />
   </ItemGroup>
 
   <ItemGroup>

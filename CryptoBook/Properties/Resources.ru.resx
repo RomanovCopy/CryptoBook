@@ -1609,4 +1609,8 @@
   <data name="AI.CodeCopied" xml:space="preserve"><value>Код скопирован в буфер обмена</value></data>
   <data name="Explorer.Folders" xml:space="preserve"><value>Папки</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Свернуть все узлы</value></data>
+  <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Существующая резервная копия должна быть обычным файлом.</value></data>
+  <data name="Update.UnsignedRelease" xml:space="preserve"><value>Этот выпуск не подписан. Для встроенного обновления нужен подписанный установщик.</value></data>
+  <data name="Update.UntrustedPublisher" xml:space="preserve"><value>Ключ издателя установщика не совпадает с проверенным ключом установленной копии CryptoBook.</value></data>
+  <data name="Update.InvalidInstallerSignature" xml:space="preserve"><value>У установщика нет действительной подписи Authenticode.</value></data>
 </root>

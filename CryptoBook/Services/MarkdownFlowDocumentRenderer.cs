@@ -593,9 +593,18 @@ namespace CryptoBook.Services
                 string pathPart = rawPath.Split(['?', '#'], 2)[0];
                 string decodedPath = Uri.UnescapeDataString(pathPart)
                     .Replace('/', Path.DirectorySeparatorChar);
-                string fullPath = Path.GetFullPath(Path.Combine(
-                    sourceDirectory,
-                    decodedPath));
+                if(string.IsNullOrWhiteSpace(decodedPath) ||
+                   Path.IsPathRooted(decodedPath) ||
+                   Uri.TryCreate(decodedPath, UriKind.Absolute, out _))
+                {
+                    return null;
+                }
+
+                string fullPath = Path.GetFullPath(decodedPath, sourceDirectory);
+                if(!ArchivePathPolicy.IsWithin(sourceDirectory, fullPath))
+                    return null;
+
+                fullPath = ArchivePathPolicy.LocalPath(fullPath);
                 var info = new FileInfo(fullPath);
                 if(!info.Exists ||
                    info.Length <= 0 ||

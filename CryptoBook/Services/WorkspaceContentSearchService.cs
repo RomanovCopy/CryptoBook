@@ -72,10 +72,8 @@ public sealed class WorkspaceContentSearchService: IWorkspaceContentSearchServic
                     root));
         }
 
-        WorkspaceSearchIndexUpdateOutcome update = await searchIndex
-            .UpdateAsync(root, progress, cancellationToken);
-        IReadOnlyList<WorkspaceIndexedDocument> indexed = await searchIndex
-            .SearchAsync(root, normalizedQuery, cancellationToken);
+        var (update, indexed) = await searchIndex
+            .SearchAsync(root, normalizedQuery, progress, cancellationToken);
 
         WorkspaceContentSearchOptions options = searchIndex.Options;
         var results = new List<WorkspaceContentSearchResult>();

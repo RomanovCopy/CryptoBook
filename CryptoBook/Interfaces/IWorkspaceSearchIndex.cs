@@ -9,13 +9,9 @@ public interface IWorkspaceSearchIndex: IService
 
     IDocumentTextExtractor? FindExtractor(string extension);
 
-    Task<WorkspaceSearchIndexUpdateOutcome> UpdateAsync(
-        string workspaceRoot,
-        IProgress<WorkspaceContentSearchProgress>? progress = null,
-        CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<WorkspaceIndexedDocument>> SearchAsync(
+    Task<(WorkspaceSearchIndexUpdateOutcome Update, IReadOnlyList<WorkspaceIndexedDocument> Documents)> SearchAsync(
         string workspaceRoot,
         string query,
+        IProgress<WorkspaceContentSearchProgress>? progress = null,
         CancellationToken cancellationToken = default);
 }

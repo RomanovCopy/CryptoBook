@@ -1,4 +1,7 @@
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace CryptoBook.Services
 {
@@ -6,7 +9,8 @@ namespace CryptoBook.Services
     {
         Valid,
         NotSigned,
-        Invalid
+        Invalid,
+        UntrustedPublisher
     }
 
     internal interface IAuthenticodeVerifier
@@ -22,14 +26,45 @@ namespace CryptoBook.Services
         private const uint WtdRevokeNone = 0;
         private const uint WtdChoiceFile = 1;
         private const uint WtdStateActionIgnore = 0;
+        private const uint WtdStateActionVerify = 1;
+        private const uint WtdStateActionClose = 2;
         private const uint WtdRevocationCheckChainExcludeRoot = 0x00000080;
         private static readonly Guid VerifyAction = new(
             "00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
 
-        public AuthenticodeStatus Verify(string filePath) => Verify(filePath, false, out _);
+        private readonly string? publisherReferencePath;
+
+        internal WindowsAuthenticodeVerifier(string? publisherReferencePath = null) =>
+            this.publisherReferencePath = publisherReferencePath;
+
+        internal static WindowsAuthenticodeVerifier ForApplicationUpdates()
+        {
+            string? executable = Environment.ProcessPath;
+            bool isApplication = string.Equals(Path.GetFileName(executable), "CryptoBook.exe",
+                StringComparison.OrdinalIgnoreCase);
+            return new WindowsAuthenticodeVerifier(isApplication ? executable : string.Empty);
+        }
+
+        public AuthenticodeStatus Verify(string filePath)
+        {
+            AuthenticodeStatus status = Verify(filePath, offline: false,
+                readSigner: publisherReferencePath is not null, out _, out byte[]? signer);
+            if(status != AuthenticodeStatus.Valid || publisherReferencePath is null)
+                return status;
+            if(publisherReferencePath.Length == 0)
+                return AuthenticodeStatus.UntrustedPublisher;
+
+            // Both keys must come from the signatures that Windows actually validated.
+            AuthenticodeStatus referenceStatus = Verify(publisherReferencePath, offline: false,
+                readSigner: true, out _, out byte[]? expectedSigner);
+            return referenceStatus == AuthenticodeStatus.Valid && signer is not null &&
+                expectedSigner is not null && CryptographicOperations.FixedTimeEquals(signer, expectedSigner)
+                ? AuthenticodeStatus.Valid
+                : AuthenticodeStatus.UntrustedPublisher;
+        }
 
         internal AuthenticodeStatus VerifyOffline(string filePath, out int statusCode) =>
-            Verify(filePath, true, out statusCode);
+            Verify(filePath, offline: true, readSigner: false, out statusCode, out _);
 
         internal int VerifyCatalogOffline(string catalogPath, string memberPath,
             byte[] memberHash, IntPtr memberHandle, IntPtr catalogAdmin)
@@ -76,9 +111,11 @@ namespace CryptoBook.Services
             }
         }
 
-        private static AuthenticodeStatus Verify(string filePath, bool offline, out int statusCode)
+        private static AuthenticodeStatus Verify(string filePath, bool offline, bool readSigner,
+            out int statusCode, out byte[]? signer)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+            signer = null;
 
             var fileInfo = new WinTrustFileInfo
             {
@@ -98,7 +135,7 @@ namespace CryptoBook.Services
                     RevocationChecks = WtdRevokeNone,
                     UnionChoice = WtdChoiceFile,
                     FileInfoPointer = fileInfoPointer,
-                    StateAction = WtdStateActionIgnore,
+                    StateAction = readSigner ? WtdStateActionVerify : WtdStateActionIgnore,
                     ProviderFlags = offline ? 0x00001010u : WtdRevocationCheckChainExcludeRoot
                 };
                 IntPtr trustDataPointer = Marshal.AllocHGlobal(
@@ -113,6 +150,11 @@ namespace CryptoBook.Services
                         ref action,
                         trustDataPointer);
                     statusCode = result;
+                    if(readSigner && result == ErrorSuccess)
+                    {
+                        WinTrustData verified = Marshal.PtrToStructure<WinTrustData>(trustDataPointer);
+                        signer = ReadSignerKey(verified.StateData);
+                    }
                     return result switch
                     {
                         ErrorSuccess => AuthenticodeStatus.Valid,
@@ -123,6 +165,17 @@ namespace CryptoBook.Services
                 }
                 finally
                 {
+                    if(readSigner)
+                    {
+                        WinTrustData verified = Marshal.PtrToStructure<WinTrustData>(trustDataPointer);
+                        if(verified.StateData != IntPtr.Zero)
+                        {
+                            verified.StateAction = WtdStateActionClose;
+                            Marshal.StructureToPtr(verified, trustDataPointer, false);
+                            Guid action = VerifyAction;
+                            WinVerifyTrust(new IntPtr(-1), ref action, trustDataPointer);
+                        }
+                    }
                     Marshal.DestroyStructure<WinTrustData>(trustDataPointer);
                     Marshal.FreeHGlobal(trustDataPointer);
                 }
@@ -132,6 +185,41 @@ namespace CryptoBook.Services
                 Marshal.DestroyStructure<WinTrustFileInfo>(fileInfoPointer);
                 Marshal.FreeHGlobal(fileInfoPointer);
             }
+        }
+
+        private static byte[]? ReadSignerKey(IntPtr state)
+        {
+            if(state == IntPtr.Zero)
+                return null;
+            IntPtr provider = WTHelperProvDataFromStateData(state);
+            if(provider == IntPtr.Zero)
+                return null;
+            IntPtr signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+            if(signer == IntPtr.Zero)
+                return null;
+            IntPtr certificate = WTHelperGetProvCertFromChain(signer, 0);
+            if(certificate == IntPtr.Zero)
+                return null;
+            IntPtr context = Marshal.PtrToStructure<WinTrustProviderCertificate>(certificate).Context;
+            using X509Certificate2? signingCertificate = WindowsSignerCertificateReader.ReadContext(context);
+            return signingCertificate?.PublicKey.ExportSubjectPublicKeyInfo();
+        }
+
+        [DllImport("wintrust.dll", ExactSpelling = true)]
+        private static extern IntPtr WTHelperProvDataFromStateData(IntPtr state);
+
+        [DllImport("wintrust.dll", ExactSpelling = true)]
+        private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr provider, uint signer,
+            [MarshalAs(UnmanagedType.Bool)] bool counterSigner, uint counterSignerIndex);
+
+        [DllImport("wintrust.dll", ExactSpelling = true)]
+        private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint certificate);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinTrustProviderCertificate
+        {
+            public uint Size;
+            public IntPtr Context;
         }
 
         [DllImport(

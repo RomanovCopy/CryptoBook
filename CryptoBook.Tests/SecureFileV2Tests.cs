@@ -141,6 +141,23 @@ namespace CryptoBook.Tests
         }
 
         [Fact]
+        public async Task V2_EncryptFile_ReplacesPlaintextBackupWithProtectedPreviousVersion()
+        {
+            byte[] previous = Encoding.UTF8.GetBytes("previous document version");
+            string source = CreateSource("replace.txt", Encoding.UTF8.GetBytes("current version"));
+            string backup = CreateSource("replace.txt.bak", previous);
+            var (processor, _) = CreateProcessor("replace password");
+
+            await processor.EncryptFileAsync(source, source);
+
+            await using DecryptedFileContent restored = await processor.DecryptFileContentAsync(backup);
+            using var contents = new MemoryStream();
+            await restored.Content.CopyToAsync(contents);
+            Assert.Equal(".txt", restored.OriginalExtension);
+            Assert.Equal(previous, contents.ToArray());
+        }
+
+        [Fact]
         public async Task V2_WrongPassword_IsRejected()
         {
             string source = CreateSource("secret.txt", Encoding.UTF8.GetBytes("classified"));

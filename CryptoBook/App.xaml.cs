@@ -3,6 +3,7 @@
 using CryptoBook.Injections;
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
+using CryptoBook.Services;
 using CryptoBook.Views;
 
 using System.Configuration;
@@ -79,6 +80,9 @@ namespace CryptoBook
                     Shutdown();
                     return;
                 }
+
+                if(productionStartup)
+                    _container.Resolve<WorkspaceSearchIndex>().RemoveLegacyIndexes();
 
                 _driveManagerService = _container.Resolve<IDriveManagerService>();
                 _driveManagerService.StartMonitoring();

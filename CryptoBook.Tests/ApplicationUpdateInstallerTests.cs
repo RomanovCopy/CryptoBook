@@ -23,9 +23,9 @@ public sealed class ApplicationUpdateInstallerTests
         using var client = CreateClient(new byte[512 * 1024]);
         using var cancellation = new CancellationTokenSource();
         var launcher = new FileLauncherStub();
-        var signature = new AuthenticodeVerifierStub(AuthenticodeStatus.NotSigned);
+        var signature = new AuthenticodeVerifierStub(AuthenticodeStatus.Valid);
         var installer = new ApplicationUpdateInstaller(client, launcher, directory.Path,
-            UnsignedReleasePolicy.AllowWithVerifiedChecksum, signature);
+            signature);
         var progress = new CancelDownloadReporter(cancellation);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installer.InstallAsync(
@@ -60,8 +60,7 @@ public sealed class ApplicationUpdateInstallerTests
             client,
             launcher,
             directory.Path,
-            UnsignedReleasePolicy.AllowWithVerifiedChecksum,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.NotSigned));
+            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
         ApplicationRelease release = CreateRelease("1.2.0");
 
         await installer.InstallAsync(release, progress);
@@ -94,8 +93,7 @@ public sealed class ApplicationUpdateInstallerTests
             client,
             new FileLauncherStub(),
             directory.Path,
-            UnsignedReleasePolicy.AllowWithVerifiedChecksum,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.NotSigned));
+            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
 
         await installer.InstallAsync(CreateRelease("1.2.0"), progress);
 
@@ -112,12 +110,11 @@ public sealed class ApplicationUpdateInstallerTests
             installerBytes,
             checksum: new string('0', 64));
         var launcher = new FileLauncherStub();
-        var verifier = new AuthenticodeVerifierStub(AuthenticodeStatus.NotSigned);
+        var verifier = new AuthenticodeVerifierStub(AuthenticodeStatus.Valid);
         var installer = new ApplicationUpdateInstaller(
             client,
             launcher,
             directory.Path,
-            UnsignedReleasePolicy.AllowWithVerifiedChecksum,
             verifier);
 
         InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(
@@ -129,8 +126,11 @@ public sealed class ApplicationUpdateInstallerTests
         Assert.Empty(Directory.EnumerateFiles(directory.Path));
     }
 
-    [Fact]
-    public async Task InstallAsync_RejectsSignedReleaseWithInvalidAuthenticodeSignature()
+    [Theory]
+    [InlineData((int)AuthenticodeStatus.Invalid, "Update.InvalidInstallerSignature")]
+    [InlineData((int)AuthenticodeStatus.NotSigned, "Update.InvalidInstallerSignature")]
+    [InlineData((int)AuthenticodeStatus.UntrustedPublisher, "Update.UntrustedPublisher")]
+    public async Task InstallAsync_RejectsSignedReleaseWithoutTrustedPublisher(int status, string messageKey)
     {
         using var directory = new TemporaryDirectory();
         byte[] installerBytes = [1, 2, 3, 4];
@@ -140,13 +140,12 @@ public sealed class ApplicationUpdateInstallerTests
             client,
             launcher,
             directory.Path,
-            UnsignedReleasePolicy.AllowWithVerifiedChecksum,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.Invalid));
+            new AuthenticodeVerifierStub((AuthenticodeStatus)status));
 
         InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(
             () => installer.InstallAsync(CreateRelease("1.2.0")));
 
-        Assert.Contains("Authenticode", exception.Message);
+        Assert.Equal(CryptoBook.Infrastructure.LocalizationManager.GetString(messageKey), exception.Message);
         Assert.Null(launcher.LaunchedPath);
         Assert.Empty(Directory.EnumerateFiles(directory.Path));
     }
@@ -162,7 +161,6 @@ public sealed class ApplicationUpdateInstallerTests
             client,
             launcher,
             directory.Path,
-            UnsignedReleasePolicy.RequireAuthenticodeSignature,
             new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
 
         await installer.InstallAsync(CreateRelease("1.2.0"));
@@ -171,23 +169,22 @@ public sealed class ApplicationUpdateInstallerTests
     }
 
     [Fact]
-    public async Task InstallAsync_RejectsUnsignedReleaseWhenPolicyRequiresSignature()
+    public async Task InstallAsync_RejectsUnsignedRelease()
     {
         using var directory = new TemporaryDirectory();
         byte[] installerBytes = [1, 2, 3, 4];
-        using var client = CreateClient(installerBytes);
+        using var client = CreateClient(installerBytes, signed: false);
         var launcher = new FileLauncherStub();
         var installer = new ApplicationUpdateInstaller(
             client,
             launcher,
             directory.Path,
-            UnsignedReleasePolicy.RequireAuthenticodeSignature,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.NotSigned));
+            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
 
         InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(
             () => installer.InstallAsync(CreateRelease("1.2.0")));
 
-        Assert.Contains("disabled", exception.Message);
+        Assert.Equal(CryptoBook.Infrastructure.LocalizationManager.GetString("Update.UnsignedRelease"), exception.Message);
         Assert.Null(launcher.LaunchedPath);
         Assert.Empty(Directory.EnumerateFiles(directory.Path));
     }
@@ -202,8 +199,7 @@ public sealed class ApplicationUpdateInstallerTests
             client,
             launcher,
             directory.Path,
-            UnsignedReleasePolicy.AllowWithVerifiedChecksum,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.NotSigned));
+            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
         ApplicationRelease release = CreateRelease("1.2.0") with
         {
             Sha256ChecksumsUri = new Uri(
@@ -240,7 +236,7 @@ public sealed class ApplicationUpdateInstallerTests
     private static HttpClient CreateClient(
         byte[] installerBytes,
         string? checksum = null,
-        bool signed = false,
+        bool signed = true,
         bool unknownInstallerLength = false)
     {
         checksum ??= Convert.ToHexString(SHA256.HashData(installerBytes));

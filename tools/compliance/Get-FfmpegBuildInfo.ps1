@@ -2,7 +2,7 @@
 param(
     [string] $NativeDirectory = (Join-Path `
         ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)) `
-        '.nuget\packages\cryptobook.flyleaf.ffmpeg.runtime.windows.x64\9.0.20260816\runtimes\win-x64\native')
+        '.nuget\packages\cryptobook.flyleaf.ffmpeg.runtime.windows.x64\9.1.20261128\runtimes\win-x64\native')
 )
 
 $ErrorActionPreference = 'Stop'
