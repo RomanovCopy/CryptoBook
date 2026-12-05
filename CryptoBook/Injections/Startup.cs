@@ -294,6 +294,7 @@ namespace CryptoBook.Injections
                 .SingleInstance();
             builder.RegisterType<WorkspaceSearchIndex>()
                 .As<IWorkspaceSearchIndex>()
+                .AsSelf()
                 .SingleInstance();
             builder.RegisterType<WorkspaceContentSearchService>()
                 .As<IWorkspaceContentSearchService>()
@@ -466,8 +467,7 @@ namespace CryptoBook.Injections
                 .SingleInstance();
             builder.Register(context => new ApplicationUpdateInstaller(
                     context.ResolveNamed<HttpClient>("UpdateDownload"),
-                    context.Resolve<IFileLauncherService>(),
-                    UnsignedReleasePolicy.AllowWithVerifiedChecksum))
+                    context.Resolve<IFileLauncherService>()))
                 .As<IApplicationUpdateInstaller>()
                 .SingleInstance();
             builder.RegisterType<AssemblyApplicationVersionProvider>()

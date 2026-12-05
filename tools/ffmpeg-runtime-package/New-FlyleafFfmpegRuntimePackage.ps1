@@ -43,23 +43,7 @@ try {
     }
 
     $extractDirectory = Join-Path $workDirectory 'extracted'
-    [IO.Directory]::CreateDirectory($extractDirectory) | Out-Null
-    $sevenZip = Get-Command 7z.exe, 7z -ErrorAction SilentlyContinue |
-        Select-Object -ExpandProperty Source -First 1
-    if ($sevenZip) {
-        & $sevenZip x $archivePath "-o$extractDirectory" -y | Out-Null
-    }
-    else {
-        $tar = Get-Command tar.exe, tar -ErrorAction SilentlyContinue |
-            Select-Object -ExpandProperty Source -First 1
-        if (-not $tar) {
-            throw 'Neither 7-Zip nor bsdtar is available to extract the pinned Flyleaf archive.'
-        }
-        & $tar -xf $archivePath -C $extractDirectory
-    }
-    if ($LASTEXITCODE -ne 0) {
-        throw "Flyleaf archive extraction failed with exit code $LASTEXITCODE."
-    }
+    [IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractDirectory)
 
     $nativeDirectory = Join-Path $extractDirectory 'FFmpeg'
     $expectedNames = @($manifest.libraries | ForEach-Object { [string] $_.file })

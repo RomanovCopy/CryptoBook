@@ -526,6 +526,47 @@ namespace CryptoBook.ViewModels
         public ICommand OpenWithCommand => _openWithCommand ??= new RelayCommand(_fileExplorerModel.Execute_OpenWithCommand, _fileExplorerModel.CanExecute_OpenWithCommand);
         RelayCommand _openWithCommand;
 
+        public sealed record FolderOpenWithMenuItem(string Name, ICommand? Command)
+        {
+            public bool IsEnabled => Command is not null;
+        }
+
+        private IReadOnlyList<FolderOpenWithMenuItem> _folderOpenWithItems = [];
+        public IReadOnlyList<FolderOpenWithMenuItem> FolderOpenWithItems
+        {
+            get => _folderOpenWithItems;
+            private set => SetProperty(ref _folderOpenWithItems, value);
+        }
+
+        private RelayCommand? _prepareFolderOpenWithCommand;
+        public ICommand PrepareFolderOpenWithCommand => _prepareFolderOpenWithCommand ??=
+            new RelayCommand(selection => FolderOpenWithItems = CreateFolderOpenWithItems(selection));
+
+        private IReadOnlyList<FolderOpenWithMenuItem> CreateFolderOpenWithItems(object? selection)
+        {
+            string? path = _fileExplorerModel.GetFolderOpenWithPath(selection);
+            if(path is null)
+                return [];
+
+            IReadOnlyList<WindowsFolderApplications.Entry> entries;
+            try
+            {
+                entries = WindowsFolderApplications.GetRegistered();
+            }
+            catch(Exception exception) when(exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return [];
+            }
+
+            if(entries.Count == 0)
+                return [new(LocalizationManager.GetString("Explorer.FolderOpenWithNoApplications"), null)];
+
+            return entries.Select(entry => new FolderOpenWithMenuItem(
+                entry.Name,
+                new AsyncRelayCommand((_, _) => _fileExplorerModel.OpenFolderWithAsync(path, entry.Verb),
+                    _ => !_isClosed && !IsCurrentDirectoryUnavailable))).ToArray();
+        }
+
         public ICommand RevealInExplorerCommand => _revealInExplorerCommand ??= new RelayCommand(_fileExplorerModel.Execute_RevealInExplorerCommand, _fileExplorerModel.CanExecute_RevealInExplorerCommand);
         RelayCommand _revealInExplorerCommand;
 

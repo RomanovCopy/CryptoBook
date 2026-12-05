@@ -23,8 +23,8 @@
       },
       "CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64": {
         "type": "Transitive",
-        "resolved": "9.0.20260816",
-        "contentHash": "1NG53EmVPsNPkKeEGL82OHuNLhzbGjoYEqxxVIMVIREMSPMCYDb2RYpncKqvCQEwxTJaQoYnZBkRR6iZgpAy8w=="
+        "resolved": "9.1.20261128",
+        "contentHash": "Ue5B1k6Q5PkbX/Rq4EfeAte9i7d7ai8V6QrS0EUvyEqcK685EAgLDiYsPl5Ef/yirOjKJNN007B8EbBAfw5cdw=="
       },
       "CSharpMath": {
         "type": "Transitive",
@@ -367,7 +367,7 @@
           "Autofac": "[9.3.4, )",
           "Autofac.Extensions.DependencyInjection": "[11.0.2, )",
           "CSharpMath.Rendering": "[0.5.1, )",
-          "CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64": "[9.0.20260816, )",
+          "CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64": "[9.1.20261128, )",
           "FlyleafLib": "[3.12.2, )",
           "FlyleafLib.Controls.WPF": "[1.8.0, )",
           "Konscious.Security.Cryptography.Argon2": "[1.3.1, )",
@@ -386,8 +386,8 @@
     "net10.0-windows10.0.17763/win-x64": {
       "CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64": {
         "type": "Transitive",
-        "resolved": "9.0.20260816",
-        "contentHash": "1NG53EmVPsNPkKeEGL82OHuNLhzbGjoYEqxxVIMVIREMSPMCYDb2RYpncKqvCQEwxTJaQoYnZBkRR6iZgpAy8w=="
+        "resolved": "9.1.20261128",
+        "contentHash": "Ue5B1k6Q5PkbX/Rq4EfeAte9i7d7ai8V6QrS0EUvyEqcK685EAgLDiYsPl5Ef/yirOjKJNN007B8EbBAfw5cdw=="
       },
       "Mono.Posix.NETStandard": {
         "type": "Transitive",

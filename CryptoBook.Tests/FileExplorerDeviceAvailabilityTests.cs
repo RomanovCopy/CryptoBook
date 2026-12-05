@@ -23,6 +23,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
         await explorer.OpenAsync(path);
         IDriveItem root = Assert.Single(explorer.Manager.WritableDrives);
         var selected = Assert.IsAssignableFrom<IContainerSystemItem>(explorer.Model.SelectedItem);
+        Assert.False(explorer.ViewModel.OpenWithCommand.CanExecute(new[] { selected }));
         var branch = new List<IContainerSystemItem>();
         for(IContainerSystemItem? item = selected; item is not null; item = item.Parent as IContainerSystemItem)
             branch.Add(item);

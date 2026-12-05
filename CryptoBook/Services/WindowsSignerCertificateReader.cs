@@ -21,12 +21,7 @@ internal static class WindowsSignerCertificateReader
             if(!CryptMsgGetParam(message, 7, 0, signer, ref length))
                 return null;
             context = CertFindCertificateInStore(store, 0x10001, 0, 0x000b0000, signer, IntPtr.Zero);
-            if(context == IntPtr.Zero)
-                return null;
-            var certificate = Marshal.PtrToStructure<CertificateContext>(context);
-            byte[] bytes = new byte[checked((int)certificate.Length)];
-            Marshal.Copy(certificate.Encoded, bytes, 0, bytes.Length);
-            return X509CertificateLoader.LoadCertificate(bytes);
+            return ReadContext(context);
         }
         finally
         {
@@ -35,6 +30,16 @@ internal static class WindowsSignerCertificateReader
             if(message != IntPtr.Zero) CryptMsgClose(message);
             if(store != IntPtr.Zero) CertCloseStore(store, 0);
         }
+    }
+
+    internal static X509Certificate2? ReadContext(IntPtr context)
+    {
+        if(context == IntPtr.Zero)
+            return null;
+        var certificate = Marshal.PtrToStructure<CertificateContext>(context);
+        byte[] bytes = new byte[checked((int)certificate.Length)];
+        Marshal.Copy(certificate.Encoded, bytes, 0, bytes.Length);
+        return X509CertificateLoader.LoadCertificate(bytes);
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -6,19 +6,20 @@ param(
 $ErrorActionPreference = 'Stop'
 $Destination = [IO.Path]::GetFullPath($Destination)
 [IO.Directory]::CreateDirectory($Destination) | Out-Null
+$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\compliance\ffmpeg\package-manifest.json') -Raw | ConvertFrom-Json
 
 $sources = @(
     [ordered]@{
         Name = 'ffmpeg'
-        Repository = 'https://github.com/FFmpeg/FFmpeg.git'
-        Commit = '0056dd32fd94e739e14bb3c463c68ebe806dfd1d'
-        Archive = 'ffmpeg-0056dd32fd94e739e14bb3c463c68ebe806dfd1d.zip'
+        Repository = $manifest.nativeBuild.ffmpegRepository
+        Commit = $manifest.nativeBuild.ffmpegCommit
+        Archive = "ffmpeg-$($manifest.nativeBuild.ffmpegCommit).zip"
     },
     [ordered]@{
         Name = 'flyleaf'
         Repository = 'https://github.com/SuRGeoNix/Flyleaf.git'
-        Commit = '2e11026f0690c1707db70d84f199917d88c3a431'
-        Archive = 'flyleaf-2e11026f0690c1707db70d84f199917d88c3a431.zip'
+        Commit = $manifest.runtimeSource.releaseCommit
+        Archive = "flyleaf-$($manifest.runtimeSource.releaseCommit).zip"
     }
 )
 

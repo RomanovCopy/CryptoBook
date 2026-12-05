@@ -4,7 +4,7 @@ The selected row determines which object a command uses. Keep a separate copy be
 
 ## Open or copy a path
 
-Double-click a folder to enter it. For a file use **Open**: supported documents open in CryptoBook, while other supported actions can use an external application. **Open with** invokes the system application choice for one local file. **Show in File Explorer** shows a local object in Windows File Explorer. These shell actions require a suitable local object and Windows support.
+Double-click a folder to enter it. For a file use **Open**: supported documents open in CryptoBook, while other supported actions can use an external application. **Open with** invokes the system application choice for one local file. For one local folder, the **Open with** submenu lists programs registered in Windows to open folders. **Show in File Explorer** shows a local object in Windows File Explorer. These shell actions require a suitable local object and Windows support.
 
 **Copy path** puts one or more selected paths on separate lines in the Windows clipboard. It does not copy file contents. Inspect the selection and the local/device address before using the text elsewhere.
 

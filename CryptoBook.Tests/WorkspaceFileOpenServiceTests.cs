@@ -1277,6 +1277,8 @@ namespace CryptoBook.Tests
                 SystemPickerCallCount++;
                 return LaunchResult.Ok("shell:open-with-dialog", target);
             }
+            public LaunchResult OpenFolderWith(string path, string verb) =>
+                throw new NotSupportedException();
             public LaunchResult StartProcess(ProcessLaunchOptions options) =>
                 throw new NotSupportedException();
             public LaunchResult RevealInExplorer(string path, bool select = true) =>

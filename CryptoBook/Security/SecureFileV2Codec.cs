@@ -25,6 +25,7 @@ namespace CryptoBook.Security
 
         private readonly IKeyProvider _keyProvider;
         private readonly SecureFileV2Options _options;
+        private readonly SemaphoreSlim _commitGate = new(1, 1);
 
         public SecureFileV2Codec(
             IKeyProvider keyProvider,
@@ -55,7 +56,6 @@ namespace CryptoBook.Security
             CancellationToken cancellationToken = default)
         {
             StagedEncryption staged;
-            bool preserveBackup = await DestinationIsEncryptedAsync(outputFile, cancellationToken);
             await using(FileStream input = OpenRead(inputFile))
             {
                 staged = await EncryptToTemporaryFileAsync(
@@ -66,9 +66,10 @@ namespace CryptoBook.Security
                     cancellationToken);
             }
 
-            CommitEncryptedFile(
+            await CommitEncryptedFileAsync(
                 staged,
-                preserveBackup);
+                Path.GetExtension(inputFile),
+                cancellationToken);
         }
 
         public async Task EncryptStreamAsync(
@@ -78,9 +79,6 @@ namespace CryptoBook.Security
             IProgressReporter? progress = null,
             CancellationToken cancellationToken = default)
         {
-            bool preserveBackup = await DestinationIsEncryptedAsync(
-                outputFile,
-                cancellationToken);
             StagedEncryption staged = await EncryptToTemporaryFileAsync(
                 input,
                 originalExtension,
@@ -88,9 +86,7 @@ namespace CryptoBook.Security
                 progress,
                 cancellationToken);
 
-            // Первая защищённая запись не должна оставлять открытый текст
-            // в резервной копии. Для следующих записей .bak уже зашифрован.
-            CommitEncryptedFile(staged, preserveBackup);
+            await CommitEncryptedFileAsync(staged, originalExtension, cancellationToken);
         }
 
         private static async Task<bool> DestinationIsEncryptedAsync(
@@ -171,31 +167,65 @@ namespace CryptoBook.Security
             }
         }
 
-        private static void CommitEncryptedFile(
+        private async Task CommitEncryptedFileAsync(
             StagedEncryption staged,
-            bool preserveBackup)
+            string originalExtension,
+            CancellationToken cancellationToken)
         {
             try
             {
-                // Резервируем только существующий V2. Открытый текст и V1 не должны
-                // становиться новой резервной копией защищённого файла.
-                if(preserveBackup)
+                await _commitGate.WaitAsync(cancellationToken);
+                try
                 {
-                    AtomicFileCommit.CommitWithBackup(
-                        staged.TemporaryPath,
-                        staged.OutputPath);
+                    bool preserveBackup = await DestinationIsEncryptedAsync(
+                        staged.OutputPath, cancellationToken);
+                    await ProtectExistingBackupAsync(staged.OutputPath + ".bak",
+                        originalExtension, cancellationToken);
+
+                    // Only an existing V2 container can become a new backup.
+                    if(preserveBackup)
+                        AtomicFileCommit.CommitWithBackup(staged.TemporaryPath, staged.OutputPath);
+                    else
+                        AtomicFileCommit.CommitWithoutBackup(staged.TemporaryPath, staged.OutputPath);
                 }
-                else
-                {
-                    AtomicFileCommit.CommitWithoutBackup(
-                        staged.TemporaryPath,
-                        staged.OutputPath);
-                }
-            } catch
+                finally { _commitGate.Release(); }
+            }
+            catch
             {
                 TryDelete(staged.TemporaryPath);
                 throw;
             }
+        }
+
+        private async Task ProtectExistingBackupAsync(
+            string backupPath,
+            string originalExtension,
+            CancellationToken cancellationToken)
+        {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(backupPath); }
+            catch(FileNotFoundException) { return; }
+            if((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new IOException(LocalizationManager.GetString("Security.InvalidBackupFile"));
+
+            StagedEncryption protectedBackup;
+            await using(FileStream backup = OpenRead(backupPath))
+            {
+                var header = new byte[Math.Max(SecureFileFormat.MagicHeader.Length,
+                    SecureFileFormat.V2MagicHeader.Length)];
+                int length = await backup.ReadAtLeastAsync(header, header.Length, false, cancellationToken);
+                if(HasPrefix(header, length, SecureFileFormat.MagicHeader) ||
+                   HasPrefix(header, length, SecureFileFormat.V2MagicHeader))
+                    return;
+
+                backup.Position = 0;
+                protectedBackup = await EncryptToTemporaryFileAsync(backup,
+                    originalExtension, backupPath, progress: null, cancellationToken);
+            }
+
+            // Protect the sidecar before publishing the replacement document.
+            try { AtomicFileCommit.CommitWithoutBackup(protectedBackup.TemporaryPath, backupPath); }
+            finally { TryDelete(protectedBackup.TemporaryPath); }
         }
 
         public async Task DecryptFileAsyncToFile(

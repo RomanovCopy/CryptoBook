@@ -4,7 +4,7 @@ Ein Befehl verwendet die ausgewählte Zeile. Bewahren Sie vor Änderungen wichti
 
 ## Öffnen oder Pfad kopieren
 
-Ein Doppelklick öffnet einen Ordner. Wählen Sie für eine Datei **Öffnen**: Unterstützte Dokumente öffnen sich in CryptoBook, andere vorgesehene Aktionen können eine externe Anwendung nutzen. **Öffnen mit** ruft für eine lokale Datei die Windows-Programmauswahl auf. **Im Datei-Explorer anzeigen** zeigt ein lokales Objekt im Windows-Datei-Explorer. Diese Aktionen benötigen ein geeignetes lokales Objekt und Windows-Unterstützung.
+Ein Doppelklick öffnet einen Ordner. Wählen Sie für eine Datei **Öffnen**: Unterstützte Dokumente öffnen sich in CryptoBook, andere vorgesehene Aktionen können eine externe Anwendung nutzen. **Öffnen mit** ruft für eine lokale Datei die Windows-Programmauswahl auf. Bei einem lokalen Ordner zeigt das Untermenü **Öffnen mit** Programme an, die in Windows zum Öffnen von Ordnern registriert sind. **Im Datei-Explorer anzeigen** zeigt ein lokales Objekt im Windows-Datei-Explorer. Diese Aktionen benötigen ein geeignetes lokales Objekt und Windows-Unterstützung.
 
 **Pfad kopieren** kopiert ausgewählte Pfade zeilenweise in die Windows-Zwischenablage, keine Dateiinhalte. Prüfen Sie Auswahl sowie lokale oder Geräteadresse, bevor Sie den Text weiterverwenden.
 

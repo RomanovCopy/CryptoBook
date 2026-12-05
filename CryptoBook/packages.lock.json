@@ -20,9 +20,9 @@
       },
       "CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64": {
         "type": "Direct",
-        "requested": "[9.0.20260816, )",
-        "resolved": "9.0.20260816",
-        "contentHash": "1NG53EmVPsNPkKeEGL82OHuNLhzbGjoYEqxxVIMVIREMSPMCYDb2RYpncKqvCQEwxTJaQoYnZBkRR6iZgpAy8w=="
+        "requested": "[9.1.20261128, )",
+        "resolved": "9.1.20261128",
+        "contentHash": "Ue5B1k6Q5PkbX/Rq4EfeAte9i7d7ai8V6QrS0EUvyEqcK685EAgLDiYsPl5Ef/yirOjKJNN007B8EbBAfw5cdw=="
       },
       "CSharpMath.Rendering": {
         "type": "Direct",
@@ -387,9 +387,9 @@
     "net10.0-windows10.0.17763/win-x64": {
       "CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64": {
         "type": "Direct",
-        "requested": "[9.0.20260816, )",
-        "resolved": "9.0.20260816",
-        "contentHash": "1NG53EmVPsNPkKeEGL82OHuNLhzbGjoYEqxxVIMVIREMSPMCYDb2RYpncKqvCQEwxTJaQoYnZBkRR6iZgpAy8w=="
+        "requested": "[9.1.20261128, )",
+        "resolved": "9.1.20261128",
+        "contentHash": "Ue5B1k6Q5PkbX/Rq4EfeAte9i7d7ai8V6QrS0EUvyEqcK685EAgLDiYsPl5Ef/yirOjKJNN007B8EbBAfw5cdw=="
       },
       "Mono.Posix.NETStandard": {
         "type": "Direct",

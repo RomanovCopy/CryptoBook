@@ -813,7 +813,14 @@
                          <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"/>
                          <Setter Property="ContextMenu">
                              <Setter.Value>
-                                 <ContextMenu Style="{StaticResource RichTextContextMenuStyle}">
+                                 <ContextMenu Style="{StaticResource RichTextContextMenuStyle}"
+                                              DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                     <i:Interaction.Triggers>
+                                         <i:EventTrigger EventName="Opened">
+                                             <i:InvokeCommandAction Command="{Binding PrepareFolderOpenWithCommand}"
+                                                                    CommandParameter="{Binding SelectedItemsSnapshot}"/>
+                                         </i:EventTrigger>
+                                     </i:Interaction.Triggers>
                                      <ContextMenu.Resources>
                                          <Style TargetType="{x:Type MenuItem}"
                                                 BasedOn="{StaticResource RichTextContextMenuItemStyle}"/>
@@ -824,8 +831,33 @@
                                                Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
                                                CommandParameter="{Binding PlacementTarget.Tag.SelectedItemsSnapshot, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"/>
                                      <MenuItem Header="{Binding [Explorer.OpenWith], Source={StaticResource Res}}"
-                                               Command="{Binding PlacementTarget.Tag.OpenWithCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
-                                               CommandParameter="{Binding PlacementTarget.Tag.SelectedItemsSnapshot, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"/>
+                                               ItemsSource="{Binding FolderOpenWithItems}"
+                                               CommandParameter="{Binding SelectedItemsSnapshot}">
+                                         <MenuItem.Style>
+                                             <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource RichTextContextMenuItemStyle}">
+                                                 <Setter Property="Command" Value="{Binding OpenWithCommand}"/>
+                                                 <Style.Triggers>
+                                                     <Trigger Property="HasItems" Value="True">
+                                                         <Setter Property="Command" Value="{x:Null}"/>
+                                                     </Trigger>
+                                                 </Style.Triggers>
+                                             </Style>
+                                         </MenuItem.Style>
+                                         <MenuItem.ItemContainerStyle>
+                                             <Style TargetType="{x:Type MenuItem}" BasedOn="{StaticResource RichTextContextMenuItemStyle}">
+                                                 <Setter Property="Header" Value="{Binding Name}"/>
+                                                 <Setter Property="HeaderTemplate">
+                                                     <Setter.Value>
+                                                         <DataTemplate>
+                                                             <TextBlock Text="{Binding}"/>
+                                                         </DataTemplate>
+                                                     </Setter.Value>
+                                                 </Setter>
+                                                 <Setter Property="Command" Value="{Binding Command}"/>
+                                                 <Setter Property="IsEnabled" Value="{Binding IsEnabled}"/>
+                                             </Style>
+                                         </MenuItem.ItemContainerStyle>
+                                     </MenuItem>
                                      <MenuItem Header="{Binding [Explorer.RevealInExplorer], Source={StaticResource Res}}"
                                                Command="{Binding PlacementTarget.Tag.RevealInExplorerCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
                                                CommandParameter="{Binding PlacementTarget.Tag.SelectedItemsSnapshot, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"/>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.5.9 - 2026-12-05
+
+- File Explorer shows the Windows-registered **Open with** commands for local folders.
+- The built-in updater verifies the installer checksum and requires trusted Authenticode signatures with the same publisher key on the installer and the running app.
+- Folder content search keeps its index in memory and removes legacy disk indexes.
+- In-place encryption protects any previous plaintext backup. Markdown preview restricts local images to the document folder and its subfolders.
+- Updated the bundled FFmpeg libraries from Flyleaf 1.0.5.
+
+Full comparison: [v1.1.5.8...v1.1.5.9](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.5.8...v1.1.5.9)
+
 ## 1.1.5.8 - 2026-11-30
 
 - Legacy documents containing textual XAML open with supported formatting. Standalone `.xaml` files can be read as text.

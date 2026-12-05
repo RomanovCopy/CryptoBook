@@ -1,7 +1,7 @@
 # Third-party notices
 
 CryptoBook uses the third-party components listed below. This notice is based
-on the dependency locks and bundled archive engine for CryptoBook 1.1.5.8 and was updated on 2026-11-30. A package's own license
+on the dependency locks and bundled archive engine for CryptoBook 1.1.5.9 and was updated on 2026-12-05. A package's own license
 and notices control if this summary differs
 from them. CryptoBook does not claim ownership of third-party software.
 
@@ -41,21 +41,17 @@ created locally with WPF; their fonts are embedded in the managed dependency.
   `third_party/7zip/provenance.json` in the source tree. Matching source:
   <https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.tar.xz>.
 
-### GPL-3.0-or-later
+### LGPL-3.0-or-later
 
-- `CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64` 9.0.20260816 — CryptoBook
+- `CryptoBook.Flyleaf.FFmpeg.Runtime.Windows.X64` 9.1.20261128 — CryptoBook
   repackaging of the unmodified native libraries published by SuRGeoNix in the
-  official Flyleaf v3.11.3 release.
+  official Flyleaf v1.0.5 archive.
 - FFmpeg native libraries — FFmpeg developers.
   Project: <https://ffmpeg.org/>. The libraries identify exact commit
-  `0056dd32fd94e739e14bb3c463c68ebe806dfd1d`, report
-  `GPL version 3 or later`, and were built with `--enable-gpl --enable-version3`
-  plus the configuration recorded in `compliance/ffmpeg/package-manifest.json`.
+  `53b08558ea30c36e3fc83b85dc66863045daf221` and report
+  `LGPL version 3 or later`. The build configuration is recorded in
+  `compliance/ffmpeg/package-manifest.json`.
   Exact archive, package and DLL hashes are recorded in `compliance/ffmpeg/`.
-
-License text: `LICENSE`.
-
-### LGPL-3.0-or-later
 
 - `FlyleafLib` 3.12.2 — SuRGeoNix, © 2026.
 - `FlyleafLib.Controls.WPF` 1.8.0 — SuRGeoNix, © 2026.

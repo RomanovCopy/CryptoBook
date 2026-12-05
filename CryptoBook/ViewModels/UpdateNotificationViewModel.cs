@@ -22,6 +22,7 @@ namespace CryptoBook.ViewModels
         private readonly RelayCommand remindLaterCommand;
         private readonly AsyncRelayCommand skipVersionCommand;
         private ApplicationRelease? availableRelease;
+        private string? installError;
         private bool isVisible;
         private string checkStatus = string.Empty;
         private bool disposed;
@@ -65,7 +66,7 @@ namespace CryptoBook.ViewModels
 
         public string Description => availableRelease is null
             ? string.Empty
-            : LocalizationManager.GetString("Update.Description");
+            : installError ?? LocalizationManager.GetString("Update.Description");
 
         public string CheckStatus
         {
@@ -196,6 +197,12 @@ namespace CryptoBook.ViewModels
             {
                 return;
             }
+            catch(InvalidDataException exception)
+            {
+                installError = exception.Message;
+                OnPropertyChanged(nameof(Description));
+                return;
+            }
 
             Hide();
             ShutdownApplication();
@@ -233,6 +240,7 @@ namespace CryptoBook.ViewModels
         private void SetAvailableRelease(ApplicationRelease? release)
         {
             availableRelease = release;
+            installError = null;
             IsVisible = release is not null;
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(Description));
