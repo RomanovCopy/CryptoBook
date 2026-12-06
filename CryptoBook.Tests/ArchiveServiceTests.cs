@@ -51,6 +51,24 @@ public sealed class ArchiveServiceTests
     }
 
     [Fact]
+    public async Task TestAsync_WhenSevenZipDoesNotReadPassword_UsesExitCode()
+    {
+        using var directory = new ArchiveTestDirectory();
+        string archive = CreateZip(directory.Path, [("input.txt", "content")]);
+        var service = directory.CreateService();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        // Exceed the pipe buffer so the write cannot finish before 7-Zip closes stdin.
+        string password = new('p', 64 * 1024);
+
+        await service.TestAsync(archive, password, cancellationToken: cancellation.Token);
+
+        await File.WriteAllTextAsync(archive, "invalid ZIP contents", cancellation.Token);
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            service.TestAsync(archive, password, cancellationToken: cancellation.Token));
+        Assert.StartsWith(ArchivePathPolicy.Text("EngineError"), error.Message);
+    }
+
+    [Fact]
     public async Task Create_UsesOnlySelectionAndRemovesOverlappingSources()
     {
         using var directory = new ArchiveTestDirectory();
