@@ -74,7 +74,7 @@ foreach ($source in $sources) {
 
 $record = [ordered]@{
     schemaVersion = 1
-    scope = 'Exact FFmpeg core and Flyleaf release source; the upstream custom build recipe and linked-library source set are not published.'
+    scope = 'Exact patched FFmpeg source and Flyleaf release source. The customized BtbN build infrastructure and linked-library sources remain outstanding.'
     artifacts = $records
 }
 $recordPath = Join-Path $Destination 'SHA256SUMS.json'

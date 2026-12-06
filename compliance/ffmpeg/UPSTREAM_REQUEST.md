@@ -17,3 +17,7 @@ Suggested upstream question for the maintainer of `SuRGeoNix/Flyleaf`:
 Save the maintainer's response, message URL, supplied archives and checksums
 beside `package-manifest.json`. Do not replace measured hashes or exported
 metadata with unverified assertions.
+
+## Maintainer response
+
+The [maintainer confirmed](https://github.com/SuRGeoNix/Flyleaf/discussions/734#discussioncomment-20167071) that the exact patched FFmpeg source is in the [flyleaf-20261122 tag](https://github.com/SuRGeoNix/FFmpeg/tree/flyleaf-20261122). The customized BtbN build infrastructure and exact linked-library sources remain outstanding.

@@ -27,12 +27,13 @@ report `LGPL version 3 or later` and identify the exact FFmpeg tree at commit
 all DLL hashes, the exact Flyleaf release commit and the complete embedded
 configuration string are recorded under `compliance/ffmpeg/`.
 
-`New-FfmpegCoreSourceSnapshot.ps1` retrieves and hashes the exact FFmpeg core
-and Flyleaf release trees. This snapshot is intentionally labelled as
-provenance material, not complete Corresponding Source: the upstream release
-does not publish the custom FFmpeg build recipe, referenced .NET patch set or
-exact revisions for every statically linked library. Those missing materials
-remain an upstream evidence request documented in `compliance/ffmpeg/`.
+`New-FfmpegCoreSourceSnapshot.ps1` retrieves and hashes the patched FFmpeg
+source from the [Flyleaf fork](https://github.com/SuRGeoNix/FFmpeg/tree/flyleaf-20261122) and the Flyleaf
+release tree. The provenance archive contains those trees and the recorded
+configure parameters. Completing the corresponding-source archive still
+requires the customized BtbN build infrastructure and exact source revisions
+for the statically linked libraries. The [maintainer's reply](https://github.com/SuRGeoNix/Flyleaf/discussions/734#discussioncomment-20167071)
+confirms the FFmpeg source location.
 
 Build instructions are in `README.md`, `docs/PRODUCTION.md`, and
 `.github/workflows/release.yml`. Dependency versions are in

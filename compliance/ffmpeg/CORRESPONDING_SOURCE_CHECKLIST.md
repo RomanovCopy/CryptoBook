@@ -15,8 +15,8 @@ string. The following work remains before distributing the FFmpeg 9 DLLs.
 2. Retain the committed local NuGet package, its package-construction project
    and script, `package-manifest.json`, and the official archive URL, size and
    SHA-256. These prove the exact binary-to-package transformation.
-3. Obtain from the Flyleaf maintainer the custom FFmpeg build scripts, .NET
-   patch set, toolchain/container definition and exact revisions of every
+3. Obtain from the Flyleaf maintainer the customized BtbN build scripts,
+   toolchain/container definition and exact revisions of every
    statically linked library enabled by the exported configure command. The
    requested evidence is listed in `UPSTREAM_REQUEST.md`.
 4. Archive the supplied sources, scripts and patches without modification and

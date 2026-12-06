@@ -20,7 +20,7 @@ archive, package and library hashes are in `package-manifest.json`.
    `N-129222-g53b08558ea-flyleaf`, exports its FFmpeg API version, reports
    `LGPL version 3 or later`, and exposes the same complete configure command.
 4. The embedded abbreviated revision resolves uniquely to FFmpeg commit
-   [`53b08558ea30c36e3fc83b85dc66863045daf221`](https://github.com/FFmpeg/FFmpeg/commit/53b08558ea30c36e3fc83b85dc66863045daf221),
+   [`53b08558ea30c36e3fc83b85dc66863045daf221`](https://github.com/SuRGeoNix/FFmpeg/commit/53b08558ea30c36e3fc83b85dc66863045daf221),
    dated 2026-11-22. The build contains the Cook decoder fix for
    [CVE-2026-125203](https://osv.dev/vulnerability/CVE-2026-125203).
 5. The exported configuration records the shared-library build, disabled
@@ -36,14 +36,17 @@ packages remain sourced from NuGet.org.
 
 ## Source availability boundary
 
-The exact FFmpeg core source and exact Flyleaf release source are known and are
-archived by `New-FfmpegCoreSourceSnapshot.ps1`. The official binary release and
-tag do not include the custom FFmpeg build recipe, the referenced .NET patch
-set, or exact source revisions for every statically linked dependency named by
-the exported configuration. Those items remain an upstream evidence request.
+The [Flyleaf maintainer confirmed](https://github.com/SuRGeoNix/Flyleaf/discussions/734#discussioncomment-20167071) that the
+[flyleaf-20261122 tag](https://github.com/SuRGeoNix/FFmpeg/tree/flyleaf-20261122) contains the patched
+FFmpeg source used for the DLLs. The tag resolves to the same commit already
+archived by `New-FfmpegCoreSourceSnapshot.ps1` for CryptoBook 1.1.5.9. GitHub also
+exposes this fork commit under the FFmpeg repository URL. The commit is absent
+from the ancestry of FFmpeg's master branch.
 
-The upstream recipe, patches and linked-library source set are still needed
-for a complete corresponding-source archive for the native libraries.
+The customized BtbN build infrastructure, exact toolchain and source revisions
+of the statically linked dependencies are still needed for a complete
+corresponding-source archive. The maintainer said he would look into publishing
+the customized build infrastructure separately.
 
 ## Verification
 
