@@ -13,6 +13,8 @@ Verwenden Sie ein lokales Video oder eine lokale Gerätekopie. Öffnen Sie das F
 3. Mit Fokus im Videobereich spulen ←/→; Alt+←/→ wechseln zum vorherigen/nächsten Video des Katalogs, falls vorhanden.
 4. **Alle Player anhalten** pausiert die Player. **Wiedergabe synchronisieren (experimentell)** verbindet Fenster experimentell; deaktivieren Sie dies für unabhängige Steuerung.
 
+Ein Doppelklick auf das Video schaltet in den randlosen Vollbildmodus. Ein weiterer Doppelklick oder Esc kehrt zum Fenstermodus zurück.
+
 ![Leerer Player: Dateien öffnen und mehrere Fenster steuern.](images/S31-a.png "Leerer Player: Dateien öffnen und mehrere Fenster steuern.")
 
 ## Ergebnis prüfen

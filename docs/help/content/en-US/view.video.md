@@ -13,6 +13,8 @@ Use a local video or a local copy from a device. Open the window through **Conte
 3. With focus in the video area, ←/→ seek; Alt+←/→ select the previous/next video in the catalog when available.
 4. **Pause all players** pauses players. **Synchronize playback (experimental)** enables experimental coordination between windows; disable it for independent control.
 
+Double-click the video to enter borderless full screen. Double-click again or press Esc to return to windowed mode.
+
 ![Empty player: opening files and multi-window controls.](images/S31-a.png "Empty player: opening files and multi-window controls.")
 
 ## Check the result
