@@ -18,6 +18,8 @@ Verwenden Sie eine lokale Datei oder eine lokale Kopie vom Gerät. Die Dekodieru
 
 ![Tatsächliche Bildanzeige in einem eigenen Player.](images/S30-c.png "Tatsächliche Bildanzeige in einem eigenen Player.")
 
+Ein Doppelklick auf das Bild schaltet in den randlosen Vollbildmodus. Ein weiterer Doppelklick oder Esc kehrt zum Fenstermodus zurück.
+
 ## Bearbeiten und speichern
 
 1. Klicken Sie auf **Bild bearbeiten** (Stiftsymbol in der Bildleiste), um den separaten Editor zu öffnen.

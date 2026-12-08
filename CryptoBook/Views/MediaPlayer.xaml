@@ -27,7 +27,8 @@
         <!-- FlyleafME создаёт собственные окна рендеринга, поэтому он не должен
              существовать в визуальном дереве при просмотре изображения. -->
         <DataTemplate x:Key="VideoPlayerTemplate">
-            <fl:FlyleafME Player="{Binding VideoService.PlayerInstance}">
+            <fl:FlyleafME Player="{Binding VideoService.PlayerInstance}"
+                          ToggleFullScreenOnDoubleClick="Both">
                 <i:Interaction.Behaviors>
                     <behaviors:VideoNavigationBehavior ViewModel="{Binding}"/>
                 </i:Interaction.Behaviors>
@@ -132,11 +133,13 @@
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="44"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0"
+        <Border x:Name="MediaToolbar"
+                Grid.Row="0"
+                Height="44"
                 Background="{DynamicResource CurrentWindowBackground}"
                 BorderBrush="{DynamicResource CurrentWindowForeground}"
                 BorderThickness="0,0,0,1">
@@ -207,6 +210,7 @@
                                    Converter={markup:ResolveConverter ConverterType={x:Type converters:VisibilityConverter}}}">
             <Border Background="Transparent" ClipToBounds="True">
                 <i:Interaction.Behaviors>
+                    <behaviors:ImageFullScreenBehavior Toolbar="{Binding ElementName=MediaToolbar}"/>
                     <behaviors:ImageInteractionBehavior
                         ImageService="{Binding ImageService}"
                         PreviousImageCommand="{Binding PreviousImageCommand}"

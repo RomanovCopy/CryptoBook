@@ -25,7 +25,8 @@ namespace CryptoBook.Services
         private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan FailureLogInterval =
             TimeSpan.FromMinutes(5);
-        private static readonly TimeSpan[] DeleteRetryDelays =
+        private const string SnapshotReplaceDetails = "Recovery.SnapshotReplace";
+        private static readonly TimeSpan[] FileRetryDelays =
         [
             TimeSpan.FromMilliseconds(50),
             TimeSpan.FromMilliseconds(150),
@@ -45,6 +46,7 @@ namespace CryptoBook.Services
         private readonly string recoveryFilePath;
         private readonly Action<Exception> autosaveFailureLogger;
         private readonly Func<DateTimeOffset> getUtcNow;
+        private readonly Func<TimeSpan, Task> waitForSnapshotRetry;
         private readonly XamlPackageFileTemplate recoveryTemplate = new();
         private readonly SemaphoreSlim recoveryFileGate = new(1, 1);
         private readonly SemaphoreSlim deferredRestoreGate = new(1, 1);
@@ -95,7 +97,8 @@ namespace CryptoBook.Services
             Func<DateTimeOffset>? getUtcNow = null,
             IMarkdownDocumentState? markdownDocument = null,
             IKeyProvider? keyProvider = null,
-            IEncryptionKeyRequestService? keyRequestService = null)
+            IEncryptionKeyRequestService? keyRequestService = null,
+            Func<TimeSpan, Task>? waitForSnapshotRetry = null)
         {
             this.documentSession = documentSession
                 ?? throw new ArgumentNullException(nameof(documentSession));
@@ -118,6 +121,7 @@ namespace CryptoBook.Services
             this.autosaveFailureLogger =
                 autosaveFailureLogger ?? WriteAutosaveFailureToLog;
             this.getUtcNow = getUtcNow ?? (() => DateTimeOffset.UtcNow);
+            this.waitForSnapshotRetry = waitForSnapshotRetry ?? Task.Delay;
             DeleteStaleTemporaryFiles(this.recoveryFilePath);
             try { RestoreDeferredSnapshot(this.recoveryFilePath); }
             catch(Exception exception) when(exception is IOException or UnauthorizedAccessException)
@@ -558,31 +562,59 @@ namespace CryptoBook.Services
                     output.Flush(flushToDisk: true);
                 }
 
-                // Проверяем актуальность непосредственно перед атомарной публикацией,
-                // удерживая тот же семафор, которым защищено удаление снимка.
-                await recoveryFileGate.WaitAsync();
-                try
-                {
-                    if(snapshotInvalidationVersion != invalidationVersion ||
-                       !HasWorkspaceChanges)
-                        return;
-
-                    File.Move(
-                        temporaryPath,
-                        recoveryFilePath,
-                        overwrite: true);
-                    lastSnapshotRevision = revision;
-                }
-                finally
-                {
-                    recoveryFileGate.Release();
-                }
+                await CommitSnapshotAsync(temporaryPath, revision, snapshotInvalidationVersion);
             }
             finally
             {
                 CryptographicOperations.ZeroMemory(encrypted);
                 TryDelete(temporaryPath);
             }
+        }
+
+        private async Task CommitSnapshotAsync(string temporaryPath, long revision, long snapshotInvalidationVersion)
+        {
+            const int AccessDenied = unchecked((int)0x80070005);
+            const int SharingViolation = unchecked((int)0x80070020);
+            const int LockViolation = unchecked((int)0x80070021);
+            for(int attempt = 0; ; attempt++)
+            {
+                await recoveryFileGate.WaitAsync();
+                try
+                {
+                    // При закрытии документа или удалении снимка повтор теряет актуальность.
+                    if(disposed || snapshotInvalidationVersion != invalidationVersion || !HasWorkspaceChanges)
+                        return;
+
+                    File.Move(temporaryPath, recoveryFilePath, overwrite: true);
+                    lastSnapshotRevision = revision;
+                    return;
+                }
+                catch(Exception exception) when(exception is IOException or UnauthorizedAccessException)
+                {
+                    if(attempt >= FileRetryDelays.Length ||
+                       exception.HResult is not (AccessDenied or SharingViolation or LockViolation))
+                    {
+                        exception.Data[SnapshotReplaceDetails] =
+                            $"Замена снимка, HRESULT=0x{exception.HResult:X8}, попыток={attempt + 1}, " +
+                            $"атрибуты файла назначения={GetSnapshotAttributes()}";
+                        throw;
+                    }
+                }
+                finally
+                {
+                    recoveryFileGate.Release();
+                }
+
+                await waitForSnapshotRetry(FileRetryDelays[attempt]);
+            }
+        }
+
+        private string GetSnapshotAttributes()
+        {
+            try { return File.GetAttributes(recoveryFilePath).ToString(); }
+            catch(FileNotFoundException) { return "файл отсутствует"; }
+            catch(Exception exception) when(exception is IOException or UnauthorizedAccessException)
+            { return "недоступны"; }
         }
 
         private static string GetDefaultRecoveryFilePath() =>
@@ -608,10 +640,13 @@ namespace CryptoBook.Services
                     "Не удалось определить каталог журнала.");
 
             Directory.CreateDirectory(directory);
+            string details = exception.Data[SnapshotReplaceDetails] is string replacement
+                ? replacement + Environment.NewLine
+                : string.Empty;
             File.AppendAllText(
                 logPath,
                 $"{DateTimeOffset.Now:O} Ошибка автосохранения:" +
-                $"{Environment.NewLine}{exception}" +
+                $"{Environment.NewLine}{details}{exception}" +
                 $"{Environment.NewLine}{Environment.NewLine}",
                 Encoding.UTF8);
         }
@@ -648,10 +683,10 @@ namespace CryptoBook.Services
                 }
                 catch(Exception exception) when(
                     exception is IOException or UnauthorizedAccessException &&
-                    attempt < DeleteRetryDelays.Length)
+                    attempt < FileRetryDelays.Length)
                 {
                     // Краткая блокировка файла не должна мешать штатному закрытию.
-                    await Task.Delay(DeleteRetryDelays[attempt]);
+                    await Task.Delay(FileRetryDelays[attempt]);
                 }
             }
         }

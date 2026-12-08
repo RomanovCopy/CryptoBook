@@ -18,6 +18,8 @@ Use a local file or a local copy from a device. Decoding support depends on Wind
 
 ![Actual image viewing in a separate player.](images/S30-c.png "Actual image viewing in a separate player.")
 
+Double-click the image to enter borderless full screen. Double-click again or press Esc to return to windowed mode.
+
 ## Editing and saving
 
 1. Click **Edit image** (the pencil icon on the image toolbar) to open a separate editor.

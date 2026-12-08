@@ -9,6 +9,37 @@ namespace CryptoBook.Tests;
 public sealed class AiWorkerSafetyTests
 {
     [Fact]
+    public async Task UnexpectedWorkerExit_LogsRuntimeDetailsWithoutRequestContent()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"CryptoBook-AiExit-{Guid.NewGuid():N}.log");
+        try
+        {
+            using var worker = new AiWorkerProcess(() => default, exitLogPath: path);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var request = new AiWorkerRequest("reset", new(), new(1024, 0, CpuBackend: true), []);
+            await worker.ExecuteAsync(request, _ => { }, null, timeout.Token);
+            Assert.False(File.Exists(path));
+
+            // A rejected protocol option makes the real worker exit before sending a response.
+            var invalid = request with
+            {
+                Command = "generate",
+                Options = request.Options with { ContextLength = 511 },
+                Settings = new() { ModelPath = "private-model-path.gguf", SystemPrompt = "private system prompt" },
+                Turns = [new("user", "private conversation", [])]
+            };
+            var error = await Assert.ThrowsAsync<AiWorkerException>(() =>
+                worker.ExecuteAsync(invalid, _ => { }, null, timeout.Token));
+
+            Assert.Equal("0x00000002", error.Message);
+            string entry = Assert.Single(File.ReadAllLines(path));
+            Assert.Contains("phase=generate exitCode=0x00000002 backend=CPU context=511 gpuLayers=0", entry);
+            Assert.DoesNotContain("private", entry);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public async Task CompletionAndPreCancelledGeneration_KeepRealWorkerAliveUntilExplicitUnload()
     {
         using var worker = new AiWorkerProcess();

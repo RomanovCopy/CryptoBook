@@ -13,10 +13,11 @@ using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 namespace CryptoBook.Behaviors
 {
     /// <summary>
-    /// Routes clip navigation shortcuts from Flyleaf's native render windows.
+    /// Routes player shortcuts from Flyleaf's native render windows.
     /// </summary>
     public sealed class VideoNavigationBehavior: Behavior<FlyleafHost>
     {
+        private Window? _owner;
         private Window? _surface;
         private Window? _overlay;
 
@@ -49,15 +50,20 @@ namespace CryptoBook.Behaviors
             AssociatedObject.PreviewKeyDown -= OnPreviewKeyDown;
             AssociatedObject.SurfaceCreated -= OnFlyleafWindowCreated;
             AssociatedObject.OverlayCreated -= OnFlyleafWindowCreated;
-            DetachFlyleafWindows();
+            DetachWindows();
             base.OnDetaching();
         }
 
-        private void OnLoaded(object sender, RoutedEventArgs args) =>
+        private void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            _owner = Window.GetWindow(AssociatedObject);
+            if(_owner is not null)
+                _owner.PreviewKeyDown += OnOwnerPreviewKeyDown;
             AttachFlyleafWindows();
+        }
 
         private void OnUnloaded(object sender, RoutedEventArgs args) =>
-            DetachFlyleafWindows();
+            DetachWindows();
 
         private void OnFlyleafWindowCreated(object? sender, EventArgs args) =>
             AttachFlyleafWindows();
@@ -74,8 +80,13 @@ namespace CryptoBook.Behaviors
             AttachWindow(ref _overlay, overlay);
         }
 
-        private void DetachFlyleafWindows()
+        private void DetachWindows()
         {
+            if(_owner is not null)
+            {
+                _owner.PreviewKeyDown -= OnOwnerPreviewKeyDown;
+                _owner = null;
+            }
             AttachWindow(ref _surface, null);
             AttachWindow(ref _overlay, null);
         }
@@ -140,8 +151,21 @@ namespace CryptoBook.Behaviors
                 args.Handled = true;
         }
 
+        private void OnOwnerPreviewKeyDown(object sender, KeyEventArgs args)
+        {
+            if(args.Key == Key.Escape)
+                OnPreviewKeyDown(sender, args);
+        }
+
         internal bool HandleShortcut(Key key, ModifierKeys modifiers)
         {
+            if(key == Key.Escape && modifiers == ModifierKeys.None &&
+               AssociatedObject is { IsFullScreen: true } host)
+            {
+                host.IsFullScreen = false;
+                return true;
+            }
+
             return modifiers switch
             {
                 ModifierKeys.None => key switch

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6.0 - 2026-12-08
+
+- Double-click a photo or video in the media player to enter borderless full screen. Double-click again or press Esc to restore the previous window size and position.
+- Autosave retries replacing the recovery snapshot when Windows temporarily blocks access to the file.
+- Unexpected exits of the local AI worker are recorded in a diagnostics log with the exit code and execution settings. The log excludes prompts and document contents.
+- The FFmpeg provenance documentation identifies the exact Flyleaf-patched source tree used for the bundled libraries.
+
+Full comparison: [v1.1.5.9...v1.1.6.0](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.5.9...v1.1.6.0)
+
 ## 1.1.5.9 - 2026-12-05
 
 - File Explorer shows the Windows-registered **Open with** commands for local folders.

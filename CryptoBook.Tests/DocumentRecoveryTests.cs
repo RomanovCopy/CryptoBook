@@ -539,6 +539,99 @@ namespace CryptoBook.Tests
                 exception => Assert.Equal("second", exception.Message));
         }
 
+        [WpfTheory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public Task SnapshotCommit_RetriesLockedDestination_AndKeepsPreviousCopyIfStillLocked(bool releaseLock)
+        {
+            FileStream? locked = null;
+            var delays = new List<double>();
+            return WithPreviousSnapshotAsync(async (recovery, editor, path, previous) =>
+            {
+                using(locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if(releaseLock)
+                    {
+                        await recovery.SaveSnapshotNowAsync();
+                        Assert.Equal(new double[] { 50 }, delays);
+                        Assert.True(await recovery.RestoreSnapshotAsync());
+                        Assert.Contains("new unsaved work",
+                            new TextRange(editor.Document.ContentStart, editor.Document.ContentEnd).Text);
+                    }
+                    else
+                    {
+                        var error = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => recovery.SaveSnapshotNowAsync());
+                        Assert.Equal(new double[] { 50, 150, 300 }, delays);
+                        string details = Assert.IsType<string>(error.Data["Recovery.SnapshotReplace"]);
+                        Assert.Contains("HRESULT=0x80070005", details);
+                        Assert.Contains("попыток=4", details);
+                        Assert.EndsWith(File.GetAttributes(path).ToString(), details);
+                        Assert.Equal(previous, File.ReadAllBytes(path));
+                    }
+                }
+                Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+            }, delay =>
+            {
+                delays.Add(delay.TotalMilliseconds);
+                if(releaseLock) locked!.Dispose();
+                return Task.CompletedTask;
+            });
+        }
+
+        [WpfFact]
+        public Task StopAsync_PreventsSnapshotReplacementDuringRetry()
+        {
+            var retryPending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return WithPreviousSnapshotAsync(async (recovery, _, path, previous) =>
+            {
+                using var locked = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                Task snapshot = recovery.SaveSnapshotNowAsync();
+                try
+                {
+                    await retryPending.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Task stop = recovery.StopAsync();
+                    locked.Dispose();
+                    resume.TrySetResult();
+                    await Task.WhenAll(snapshot, stop).WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                finally { resume.TrySetResult(); }
+
+                Assert.Equal(previous, File.ReadAllBytes(path));
+                Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp"));
+            }, _ =>
+            {
+                retryPending.TrySetResult();
+                return resume.Task;
+            });
+        }
+
+        private static async Task WithPreviousSnapshotAsync(
+            Func<DocumentRecoveryService, IRichTextBoxService, string, byte[], Task> verify,
+            Func<TimeSpan, Task> waitForRetry)
+        {
+            var directory = Directory.CreateTempSubdirectory("CryptoBook-Recovery-");
+            try
+            {
+                IRichTextBoxService editor = CreateEditor();
+                var session = new DocumentSession(editor);
+                var template = new XamlPackageFileTemplate();
+                string path = Path.Combine(directory.FullName, "current.recovery");
+                using var recovery = new DocumentRecoveryService(session, editor,
+                    new TestSaveService(), new TestLoadService(), new FileTemplateRegistry([template]),
+                    Dispatcher.CurrentDispatcher, path, waitForSnapshotRetry: waitForRetry);
+                string documentPath = Path.Combine(directory.FullName, "document.XamlPackage");
+                session.Open(documentPath, template, new FlowDocument(new Paragraph(new Run("previous unsaved work"))));
+                session.MarkDirty();
+                await recovery.SaveSnapshotNowAsync();
+                byte[] previous = File.ReadAllBytes(path);
+                session.Open(documentPath, template, new FlowDocument(new Paragraph(new Run("new unsaved work"))));
+                session.MarkDirty();
+                await verify(recovery, editor, path, previous);
+            }
+            finally { directory.Delete(recursive: true); }
+        }
+
         private static IRichTextBoxService CreateEditor() =>
             new RichTextBoxService(
                 new TestParagraphFactory(),

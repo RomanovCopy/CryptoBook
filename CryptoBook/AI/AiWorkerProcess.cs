@@ -10,8 +10,13 @@ namespace CryptoBook.AI;
 internal sealed class AiWorkerProcess : IAiWorkerSession
 {
     private readonly Func<AiResourceSnapshot> readResources;
+    private readonly string? exitLogPath;
     internal AiWorkerProcess() : this(AiResourceSnapshot.Read) { }
-    internal AiWorkerProcess(Func<AiResourceSnapshot> readResources) => this.readResources = readResources;
+    internal AiWorkerProcess(Func<AiResourceSnapshot> readResources, string? exitLogPath = null)
+    {
+        this.readResources = readResources;
+        this.exitLogPath = exitLogPath;
+    }
     private Process? process;
     private SafeFileHandle? job;
     private readonly object sync = new();
@@ -102,7 +107,7 @@ internal sealed class AiWorkerProcess : IAiWorkerSession
             catch(EndOfStreamException)
             {
                 await current.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                throw new AiWorkerException($"0x{unchecked((uint)current.ExitCode):X8}");
+                throw WorkerDisconnected();
             }
         }
         catch(AiException error) when(error.ResourceKey is "AI.ResourcePressure" or "AI.ResourceGuardUnavailable" or "AI.PerformanceConsentRequired")
@@ -112,7 +117,7 @@ internal sealed class AiWorkerProcess : IAiWorkerSession
         catch(Exception error) when(error is IOException or JsonException or ObjectDisposedException or InvalidOperationException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new AiWorkerException(current.HasExited ? $"0x{unchecked((uint)current.ExitCode):X8}" : "ConnectionLost");
+            throw WorkerDisconnected();
         }
         finally
         {
@@ -128,6 +133,24 @@ internal sealed class AiWorkerProcess : IAiWorkerSession
                     { Stop(); throw new AiException("AI.ResourceGuardUnavailable"); }
                 }
             }
+        }
+
+        AiWorkerException WorkerDisconnected()
+        {
+            int exitCode;
+            bool unexpected;
+            lock(sync)
+            {
+                if(process != current || !current.HasExited)
+                    return new AiWorkerException("ConnectionLost");
+                exitCode = current.ExitCode;
+                unexpected = exitCode != 0 && job is { IsClosed: false };
+            }
+
+            string code = $"0x{unchecked((uint)exitCode):X8}";
+            if(unexpected && !cancellationToken.IsCancellationRequested && Volatile.Read(ref resourceFailure) == 0)
+                WriteUnexpectedExit(request, code);
+            return new AiWorkerException(code);
         }
 
         async Task WatchResourcesAsync()
@@ -147,6 +170,25 @@ internal sealed class AiWorkerProcess : IAiWorkerSession
             }
             catch(OperationCanceledException) when(watchStop.IsCancellationRequested) { }
         }
+    }
+
+    private void WriteUnexpectedExit(AiWorkerRequest request, string exitCode)
+    {
+        try
+        {
+            string path = exitLogPath ?? Path.Combine(Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData), "CryptoBook", "Logs", "ai-worker.log");
+            string phase = request.Command is "inspect" or "load" or "probe" or "generate" or "benchmark" or "reset"
+                ? request.Command : "unknown";
+            string backend = phase == "inspect" || request.Options.CpuBackend ? "CPU" : "Vulkan";
+            string entry = $"{DateTimeOffset.Now:O} version={typeof(AiWorkerProcess).Assembly.GetName().Version} " +
+                $"phase={phase} exitCode={exitCode} backend={backend} context={request.Options.ContextLength} " +
+                $"gpuLayers={request.Options.GpuLayers}";
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.AppendAllText(path, entry + Environment.NewLine);
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException)
+        { Trace.TraceWarning("Could not write AI worker exit diagnostics (0x{0:X8}).", error.HResult); }
     }
 
     private static async Task DrainAsync(StreamReader reader)
