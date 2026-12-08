@@ -12,6 +12,8 @@ internal sealed class SevenZipArchiveEngine
 {
     private static readonly UTF8Encoding Utf8 = new(false);
     private static readonly object RuntimeLock = new();
+    private const int BrokenPipeHResult = unchecked((int)0x8007006D);
+    private const int PipeClosingHResult = unchecked((int)0x800700E8);
     private const string ExeHash = "DC0493429FE28136FCB177A0E77C9875CBB3B0BFF5F2F8EEBA4DF302E98CEF76";
     private const string DllHash = "500DB9EB17F3C21B729BA41DD02ECFE1823DA05028C7E4BA129084CC74CC364E";
     private readonly string runtimeDirectory;
@@ -48,8 +50,16 @@ internal sealed class SevenZipArchiveEngine
         {
             // A redirected input pipe keeps passwords out of process arguments and logs.
             // EOF also prevents an unattended password/confirmation prompt from hanging.
-            await process.StandardInput.WriteAsync(((password ?? string.Empty) + "\n").AsMemory(), cancellationToken);
-            process.StandardInput.Close();
+            try
+            {
+                using StreamWriter input = process.StandardInput;
+                await input.WriteAsync(((password ?? string.Empty) + "\n").AsMemory(), cancellationToken);
+            }
+            catch(IOException exception) when(exception.HResult is BrokenPipeHResult or PipeClosingHResult)
+            {
+                // 7-Zip can exit without reading stdin. Its exit code and stderr still determine the result.
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             if(readOutput is null)
                 output = await ReadBoundedAsync(process.StandardOutput, 32 * 1024 * 1024, cancellationToken);
             else

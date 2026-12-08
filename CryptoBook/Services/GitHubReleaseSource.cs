@@ -73,13 +73,6 @@ namespace CryptoBook.Services
             string installerName = $"CryptoBook-Setup-{version}.exe";
             Uri? installerUri = GetAssetUri(release.Assets, installerName);
             Uri? checksumsUri = GetAssetUri(release.Assets, "SHA256SUMS.txt");
-            Uri? signingStatusUri = GetAssetUri(
-                release.Assets,
-                "SIGNING-STATUS.txt");
-            bool canInstallSecurely =
-                installerUri is not null &&
-                checksumsUri is not null &&
-                signingStatusUri is not null;
 
             return new ApplicationRelease(
                 version,
@@ -90,9 +83,8 @@ namespace CryptoBook.Services
                 releaseUri,
                 release.PublishedAt)
             {
-                InstallerUri = canInstallSecurely ? installerUri : null,
-                Sha256ChecksumsUri = checksumsUri,
-                SigningStatusUri = signingStatusUri
+                InstallerUri = checksumsUri is not null ? installerUri : null,
+                Sha256ChecksumsUri = checksumsUri
             };
         }
 

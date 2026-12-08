@@ -121,7 +121,7 @@ public sealed class FileExplorerTreeViewInteractionTests
             "FileExplorer.xaml"));
 
         Assert.Contains(
-            "<behaviors:FileExplorerTreeInteractionBehavior/>",
+            "<behaviors:FileExplorerTreeInteractionBehavior SelectedDirectory=\"{Binding SelectedItem}\"/>",
             xaml);
     }
 

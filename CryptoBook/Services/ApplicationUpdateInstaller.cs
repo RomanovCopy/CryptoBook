@@ -14,23 +14,13 @@ namespace CryptoBook.Services
         private readonly HttpClient httpClient;
         private readonly IFileLauncherService? fileLauncherService;
         private readonly string updatesDirectory;
-        private readonly IAuthenticodeVerifier authenticodeVerifier;
 
         private const int MaximumChecksumManifestBytes = 64 * 1024;
-        private const int MaximumSigningStatusBytes = 4 * 1024;
-        private const string SignedReleaseStatus =
-            "CryptoBook binaries in this release are signed with Authenticode.";
-        private const string UnsignedReleaseStatus =
-            "CryptoBook binaries in this release are not digitally signed.";
 
         public ApplicationUpdateInstaller(
             HttpClient httpClient,
             IFileLauncherService? fileLauncherService = null)
-            : this(
-                httpClient,
-                fileLauncherService,
-                null,
-                WindowsAuthenticodeVerifier.ForApplicationUpdates())
+            : this(httpClient, fileLauncherService, null)
         {
         }
 
@@ -38,25 +28,10 @@ namespace CryptoBook.Services
             HttpClient httpClient,
             IFileLauncherService? fileLauncherService,
             string? updatesDirectory)
-            : this(
-                httpClient,
-                fileLauncherService,
-                updatesDirectory,
-                WindowsAuthenticodeVerifier.ForApplicationUpdates())
-        {
-        }
-
-        internal ApplicationUpdateInstaller(
-            HttpClient httpClient,
-            IFileLauncherService? fileLauncherService,
-            string? updatesDirectory,
-            IAuthenticodeVerifier authenticodeVerifier)
         {
             this.httpClient = httpClient ??
                 throw new ArgumentNullException(nameof(httpClient));
             this.fileLauncherService = fileLauncherService;
-            this.authenticodeVerifier = authenticodeVerifier ??
-                throw new ArgumentNullException(nameof(authenticodeVerifier));
             this.updatesDirectory = updatesDirectory ?? Path.Combine(
                 Path.GetTempPath(),
                 "CryptoBook",
@@ -75,31 +50,16 @@ namespace CryptoBook.Services
             Uri checksumsUri = release.Sha256ChecksumsUri
                 ?? throw new InvalidDataException(
                     "The release does not contain a SHA-256 manifest.");
-            Uri signingStatusUri = release.SigningStatusUri
-                ?? throw new InvalidDataException(
-                    "The release does not contain a signing-status declaration.");
             string fileName = $"CryptoBook-Setup-{release.Version}.exe";
             ValidateReleaseAssetUri(installerUri, release.ReleaseUri, fileName);
             ValidateReleaseAssetUri(
                 checksumsUri,
                 release.ReleaseUri,
                 "SHA256SUMS.txt");
-            ValidateReleaseAssetUri(
-                signingStatusUri,
-                release.ReleaseUri,
-                "SIGNING-STATUS.txt");
-
-            string checksumManifest = await DownloadTextAssetAsync(
+            string checksumManifest = await DownloadChecksumManifestAsync(
                 checksumsUri,
-                MaximumChecksumManifestBytes,
                 cancellationToken);
             byte[] expectedHash = ParseExpectedSha256(checksumManifest, fileName);
-            string signingStatus = await DownloadTextAssetAsync(
-                signingStatusUri,
-                MaximumSigningStatusBytes,
-                cancellationToken);
-            if(!ParseSigningStatus(signingStatus))
-                throw new InvalidDataException(LocalizationManager.GetString("Update.UnsignedRelease"));
 
             string directory = updatesDirectory;
             Directory.CreateDirectory(directory);
@@ -125,11 +85,12 @@ namespace CryptoBook.Services
                 progress?.Report(
                     0.9,
                     LocalizationManager.GetString("Update.VerifyingInstaller"));
-                await VerifyInstallerAsync(
+                await VerifyInstallerChecksumAsync(
                     temporaryPath,
                     expectedHash,
                     cancellationToken);
 
+                cancellationToken.ThrowIfCancellationRequested();
                 File.Move(temporaryPath, targetPath, overwrite: true);
                 DeleteOldInstallers(
                     directory,
@@ -168,9 +129,8 @@ namespace CryptoBook.Services
             }
         }
 
-        private async Task<string> DownloadTextAssetAsync(
+        private async Task<string> DownloadChecksumManifestAsync(
             Uri uri,
-            int maximumBytes,
             CancellationToken cancellationToken)
         {
             using HttpResponseMessage response = await httpClient.GetAsync(
@@ -179,7 +139,7 @@ namespace CryptoBook.Services
                 cancellationToken);
             response.EnsureSuccessStatusCode();
             if(response.Content.Headers.ContentLength is long contentLength &&
-               contentLength > maximumBytes)
+               contentLength > MaximumChecksumManifestBytes)
                 throw new InvalidDataException("The release metadata is too large.");
 
             await using Stream input = await response.Content.ReadAsStreamAsync(
@@ -191,7 +151,7 @@ namespace CryptoBook.Services
                 buffer.AsMemory(0, buffer.Length),
                 cancellationToken)) > 0)
             {
-                if(output.Length + bytesRead > maximumBytes)
+                if(output.Length + bytesRead > MaximumChecksumManifestBytes)
                     throw new InvalidDataException("The release metadata is too large.");
                 await output.WriteAsync(
                     buffer.AsMemory(0, bytesRead),
@@ -210,7 +170,7 @@ namespace CryptoBook.Services
             }
         }
 
-        private async Task VerifyInstallerAsync(
+        private static async Task VerifyInstallerChecksumAsync(
             string installerPath,
             byte[] expectedHash,
             CancellationToken cancellationToken)
@@ -226,14 +186,6 @@ namespace CryptoBook.Services
             if(!CryptographicOperations.FixedTimeEquals(actualHash, expectedHash))
                 throw new InvalidDataException(
                     "The downloaded installer does not match its published SHA-256 checksum.");
-
-            cancellationToken.ThrowIfCancellationRequested();
-            AuthenticodeStatus authenticodeStatus =
-                authenticodeVerifier.Verify(installerPath);
-            if(authenticodeStatus == AuthenticodeStatus.UntrustedPublisher)
-                throw new InvalidDataException(LocalizationManager.GetString("Update.UntrustedPublisher"));
-            if(authenticodeStatus != AuthenticodeStatus.Valid)
-                throw new InvalidDataException(LocalizationManager.GetString("Update.InvalidInstallerSignature"));
         }
 
         private static byte[] ParseExpectedSha256(
@@ -276,28 +228,6 @@ namespace CryptoBook.Services
                 throw new InvalidDataException(
                     "The SHA-256 manifest does not contain the installer.");
             return Convert.FromHexString(matchingHash);
-        }
-
-        private static bool ParseSigningStatus(string signingStatus)
-        {
-            string normalized = signingStatus.Trim().TrimStart('\uFEFF');
-            if(string.Equals(
-                normalized,
-                SignedReleaseStatus,
-                StringComparison.Ordinal))
-            {
-                return true;
-            }
-            if(string.Equals(
-                normalized,
-                UnsignedReleaseStatus,
-                StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            throw new InvalidDataException(
-                "The release signing-status declaration is missing or invalid.");
         }
 
         private static async Task DownloadAsync(

@@ -1610,7 +1610,4 @@ Files: {1}</value>
   <data name="Explorer.Folders" xml:space="preserve"><value>Folders</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Collapse all nodes</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>The existing backup is not a regular file.</value></data>
-  <data name="Update.UnsignedRelease" xml:space="preserve"><value>This release is unsigned. The updater requires a signed installer.</value></data>
-  <data name="Update.UntrustedPublisher" xml:space="preserve"><value>The installer does not use the same verified publisher key as the installed CryptoBook.</value></data>
-  <data name="Update.InvalidInstallerSignature" xml:space="preserve"><value>The installer does not have a valid Authenticode signature.</value></data>
 </root>

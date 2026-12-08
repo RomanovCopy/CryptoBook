@@ -731,7 +731,7 @@
                     </Style>
                 </TreeView.ItemContainerStyle>
                 <i:Interaction.Behaviors>
-                    <behaviors:FileExplorerTreeInteractionBehavior/>
+                    <behaviors:FileExplorerTreeInteractionBehavior SelectedDirectory="{Binding SelectedItem}"/>
                     <behaviors:FileExplorerDragDropBehavior
                         DropCommand="{Binding DropCommand}"
                         DefaultDestinationPath="{Binding CurrentPath}"/>

@@ -30,6 +30,9 @@ public sealed class ArchiveExplorerWindowTests
     {
         MemorySettingsProvider.Install();
         using var directory = new ArchiveTestDirectory();
+        // The archive is appended after physical folders, outside the initial tree viewport.
+        for(int index = 0; index < 96; index++)
+            Directory.CreateDirectory(Path.Combine(directory.Path, $"Folder {index:D2}"));
         string folder = Directory.CreateDirectory(Path.Combine(directory.Path, "Документы")).FullName;
         await File.WriteAllTextAsync(Path.Combine(folder, "Текст.txt"), "Просмотр внутри архива 🔐");
         await File.WriteAllTextAsync(Path.Combine(folder, "Другой.txt"), "other");
@@ -96,11 +99,13 @@ public sealed class ArchiveExplorerWindowTests
             Assert.DoesNotContain(sourceParent.Children, item => ReferenceEquals(item, archiveDirectory));
             Assert.Single(sourceParent.Children.OfType<IFileItem>(), file => file.FullPath == archive);
             var tree = Assert.IsType<TreeView>(window.FindName("treeView"));
-            var archiveTreeItem = await FindTreeItemAsync(tree, archiveDirectory);
+            Assert.Same(archiveDirectory, tree.SelectedItem);
+            var archiveTreeItem = Assert.Single(Descendants<TreeViewItem>(tree), node => ReferenceEquals(node.DataContext, archiveDirectory));
             Assert.Same(sourceParent, Assert.IsType<TreeViewItem>(ItemsControl.ItemsControlFromItemContainer(archiveTreeItem)).DataContext);
             var archiveLabel = Descendants<TextBlock>(archiveTreeItem).First(text => text.Text == archiveDirectory.Name);
             var labelOrigin = archiveLabel.TransformToAncestor(tree).Transform(new Point(0, 0));
             Assert.InRange(labelOrigin.X, 0, tree.ActualWidth - 20);
+            Assert.InRange(labelOrigin.Y, 0, tree.ActualHeight - 20);
             using(var otherScope = container.BeginLifetimeScope(builder =>
                 builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()))))
             {
@@ -404,26 +409,6 @@ public sealed class ArchiveExplorerWindowTests
             await Task.Delay(25);
         }
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-    }
-
-    private static async Task<TreeViewItem> FindTreeItemAsync(TreeView tree, ISystemItem item)
-    {
-        var scroll = Descendants<ScrollViewer>(tree).First();
-        scroll.ScrollToTop();
-        for(int page = 0; page < 100; page++)
-        {
-            tree.UpdateLayout();
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            var container = Descendants<TreeViewItem>(tree).FirstOrDefault(node => ReferenceEquals(node.DataContext, item));
-            if(container is not null)
-            {
-                container.BringIntoView();
-                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-                return container;
-            }
-            scroll.PageDown();
-        }
-        throw new Xunit.Sdk.XunitException("The archive folder was not found inside its physical parent in the tree.");
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T: DependencyObject

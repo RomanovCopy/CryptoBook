@@ -17,7 +17,7 @@ With no newer version, **You have the latest version of CryptoBook.** appears. A
 
 - **Later** dismisses the current notification without recording a skipped version.
 - **Skip version** records that version and suppresses it in background checks. It does not block a different newer version.
-- **Download and install** downloads an installer, checks the release asset addresses and SHA-256, and verifies Authenticode. The installer and the running CryptoBook must have trusted signatures from the same publisher key. Unsigned installations and publisher key changes require manual installation from the release page. After verification, the updater starts the installer with elevation. If an older source has no installer asset, the command can open the release page.
+- **Download and install** downloads the installer from GitHub and checks its SHA-256 against `SHA256SUMS.txt` from the same release. After verification, the updater starts the installer with elevation. If the release lacks the installer or checksum file, the command opens the release page.
 
 The built-in update uses an installer even from portable. To update with a ZIP, follow the installation instructions. Downloads use the Windows temporary folder; cancellation or failure stops the operation and removes the incomplete `.download`. Once the separate installer has started, cancellation belongs to its window. After successful installation, start CryptoBook and check the version, settings and documents.
 

@@ -23,9 +23,7 @@ public sealed class ApplicationUpdateInstallerTests
         using var client = CreateClient(new byte[512 * 1024]);
         using var cancellation = new CancellationTokenSource();
         var launcher = new FileLauncherStub();
-        var signature = new AuthenticodeVerifierStub(AuthenticodeStatus.Valid);
-        var installer = new ApplicationUpdateInstaller(client, launcher, directory.Path,
-            signature);
+        var installer = new ApplicationUpdateInstaller(client, launcher, directory.Path);
         var progress = new CancelDownloadReporter(cancellation);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => installer.InstallAsync(
@@ -33,7 +31,6 @@ public sealed class ApplicationUpdateInstallerTests
 
         Assert.True(progress.ObservedPartialDownload);
         Assert.Null(launcher.LaunchedPath);
-        Assert.Equal(0, signature.VerifyCount);
         Assert.False(File.Exists(System.IO.Path.Combine(directory.Path, "CryptoBook-Setup-1.2.0.exe.download")));
         Assert.False(File.Exists(System.IO.Path.Combine(directory.Path, "CryptoBook-Setup-1.2.0.exe")));
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(previousInstaller));
@@ -41,7 +38,7 @@ public sealed class ApplicationUpdateInstallerTests
     }
 
     [Fact]
-    public async Task InstallAsync_ReportsDownloadAndRemovesOldInstallers()
+    public async Task InstallAsync_LaunchesUnsignedInstallerAndRemovesOldInstallers()
     {
         using var directory = new TemporaryDirectory();
         string oldInstaller = directory.WriteFile(
@@ -59,8 +56,7 @@ public sealed class ApplicationUpdateInstallerTests
         var installer = new ApplicationUpdateInstaller(
             client,
             launcher,
-            directory.Path,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
+            directory.Path);
         ApplicationRelease release = CreateRelease("1.2.0");
 
         await installer.InstallAsync(release, progress);
@@ -92,8 +88,7 @@ public sealed class ApplicationUpdateInstallerTests
         var installer = new ApplicationUpdateInstaller(
             client,
             new FileLauncherStub(),
-            directory.Path,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
+            directory.Path);
 
         await installer.InstallAsync(CreateRelease("1.2.0"), progress);
 
@@ -110,81 +105,12 @@ public sealed class ApplicationUpdateInstallerTests
             installerBytes,
             checksum: new string('0', 64));
         var launcher = new FileLauncherStub();
-        var verifier = new AuthenticodeVerifierStub(AuthenticodeStatus.Valid);
-        var installer = new ApplicationUpdateInstaller(
-            client,
-            launcher,
-            directory.Path,
-            verifier);
+        var installer = new ApplicationUpdateInstaller(client, launcher, directory.Path);
 
         InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(
             () => installer.InstallAsync(CreateRelease("1.2.0")));
 
         Assert.Contains("SHA-256", exception.Message);
-        Assert.Null(launcher.LaunchedPath);
-        Assert.Equal(0, verifier.VerifyCount);
-        Assert.Empty(Directory.EnumerateFiles(directory.Path));
-    }
-
-    [Theory]
-    [InlineData((int)AuthenticodeStatus.Invalid, "Update.InvalidInstallerSignature")]
-    [InlineData((int)AuthenticodeStatus.NotSigned, "Update.InvalidInstallerSignature")]
-    [InlineData((int)AuthenticodeStatus.UntrustedPublisher, "Update.UntrustedPublisher")]
-    public async Task InstallAsync_RejectsSignedReleaseWithoutTrustedPublisher(int status, string messageKey)
-    {
-        using var directory = new TemporaryDirectory();
-        byte[] installerBytes = [1, 2, 3, 4];
-        using var client = CreateClient(installerBytes, signed: true);
-        var launcher = new FileLauncherStub();
-        var installer = new ApplicationUpdateInstaller(
-            client,
-            launcher,
-            directory.Path,
-            new AuthenticodeVerifierStub((AuthenticodeStatus)status));
-
-        InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(
-            () => installer.InstallAsync(CreateRelease("1.2.0")));
-
-        Assert.Equal(CryptoBook.Infrastructure.LocalizationManager.GetString(messageKey), exception.Message);
-        Assert.Null(launcher.LaunchedPath);
-        Assert.Empty(Directory.EnumerateFiles(directory.Path));
-    }
-
-    [Fact]
-    public async Task InstallAsync_AllowsSignedReleaseWithValidAuthenticodeSignature()
-    {
-        using var directory = new TemporaryDirectory();
-        byte[] installerBytes = [1, 2, 3, 4];
-        using var client = CreateClient(installerBytes, signed: true);
-        var launcher = new FileLauncherStub();
-        var installer = new ApplicationUpdateInstaller(
-            client,
-            launcher,
-            directory.Path,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
-
-        await installer.InstallAsync(CreateRelease("1.2.0"));
-
-        Assert.NotNull(launcher.LaunchedPath);
-    }
-
-    [Fact]
-    public async Task InstallAsync_RejectsUnsignedRelease()
-    {
-        using var directory = new TemporaryDirectory();
-        byte[] installerBytes = [1, 2, 3, 4];
-        using var client = CreateClient(installerBytes, signed: false);
-        var launcher = new FileLauncherStub();
-        var installer = new ApplicationUpdateInstaller(
-            client,
-            launcher,
-            directory.Path,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
-
-        InvalidDataException exception = await Assert.ThrowsAsync<InvalidDataException>(
-            () => installer.InstallAsync(CreateRelease("1.2.0")));
-
-        Assert.Equal(CryptoBook.Infrastructure.LocalizationManager.GetString("Update.UnsignedRelease"), exception.Message);
         Assert.Null(launcher.LaunchedPath);
         Assert.Empty(Directory.EnumerateFiles(directory.Path));
     }
@@ -198,8 +124,7 @@ public sealed class ApplicationUpdateInstallerTests
         var installer = new ApplicationUpdateInstaller(
             client,
             launcher,
-            directory.Path,
-            new AuthenticodeVerifierStub(AuthenticodeStatus.Valid));
+            directory.Path);
         ApplicationRelease release = CreateRelease("1.2.0") with
         {
             Sha256ChecksumsUri = new Uri(
@@ -225,8 +150,7 @@ public sealed class ApplicationUpdateInstallerTests
             DateTimeOffset.UtcNow)
         {
             InstallerUri = AssetUri(version, $"CryptoBook-Setup-{version}.exe"),
-            Sha256ChecksumsUri = AssetUri(version, "SHA256SUMS.txt"),
-            SigningStatusUri = AssetUri(version, "SIGNING-STATUS.txt")
+            Sha256ChecksumsUri = AssetUri(version, "SHA256SUMS.txt")
         };
     }
 
@@ -236,15 +160,11 @@ public sealed class ApplicationUpdateInstallerTests
     private static HttpClient CreateClient(
         byte[] installerBytes,
         string? checksum = null,
-        bool signed = true,
         bool unknownInstallerLength = false)
     {
         checksum ??= Convert.ToHexString(SHA256.HashData(installerBytes));
         string manifest =
             $"{checksum}  artifacts\\CryptoBook-Setup-1.2.0.exe\r\n";
-        string signingStatus = signed
-            ? "CryptoBook binaries in this release are signed with Authenticode."
-            : "CryptoBook binaries in this release are not digitally signed.";
         return new HttpClient(new StubHttpMessageHandler(request =>
         {
             string fileName = request.RequestUri is null
@@ -256,13 +176,10 @@ public sealed class ApplicationUpdateInstallerTests
                     manifest,
                     Encoding.UTF8,
                     "text/plain"),
-                "SIGNING-STATUS.txt" => new StringContent(
-                    signingStatus,
-                    Encoding.UTF8,
-                    "text/plain"),
-                _ when unknownInstallerLength => new UnknownLengthContent(
+                "CryptoBook-Setup-1.2.0.exe" when unknownInstallerLength => new UnknownLengthContent(
                     installerBytes),
-                _ => new ByteArrayContent(installerBytes)
+                "CryptoBook-Setup-1.2.0.exe" => new ByteArrayContent(installerBytes),
+                _ => throw new InvalidOperationException($"Unexpected release asset: {fileName}")
             };
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -305,18 +222,6 @@ public sealed class ApplicationUpdateInstallerTests
             HttpRequestMessage request,
             CancellationToken cancellationToken) =>
             Task.FromResult(responseFactory(request));
-    }
-
-    private sealed class AuthenticodeVerifierStub(AuthenticodeStatus status):
-        IAuthenticodeVerifier
-    {
-        public int VerifyCount { get; private set; }
-
-        public AuthenticodeStatus Verify(string filePath)
-        {
-            VerifyCount++;
-            return status;
-        }
     }
 
     private sealed class UnknownLengthContent(byte[] content): HttpContent
