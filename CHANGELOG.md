@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.6.1 - 2026-12-09
+
+- Restored in-app installation of unsigned updates with SHA-256 verification against the manifest from the same GitHub release. Update manually once from 1.1.5.9 or 1.1.6.0.
+- File Explorer scrolls the selected archive into view even when its tree item is initially off-screen.
+- Archive operations use the 7-Zip exit result if 7-Zip closes its input before reading the password.
+
+Full comparison: [v1.1.6.0...v1.1.6.1](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.6.0...v1.1.6.1)
+
 ## 1.1.6.0 - 2026-12-08
 
 - Double-click a photo or video in the media player to enter borderless full screen. Double-click again or press Esc to restore the previous window size and position.
