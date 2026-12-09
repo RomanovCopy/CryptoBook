@@ -99,6 +99,9 @@ public sealed class ArchiveExplorerWindowTests
             Assert.DoesNotContain(sourceParent.Children, item => ReferenceEquals(item, archiveDirectory));
             Assert.Single(sourceParent.Children.OfType<IFileItem>(), file => file.FullPath == archive);
             var tree = Assert.IsType<TreeView>(window.FindName("treeView"));
+            // Navigation updates the model before WPF realizes the archive row in the virtualized tree.
+            await UntilAsync(() => ReferenceEquals(tree.SelectedItem, archiveDirectory),
+                "The opened archive was not selected in the folder tree.");
             Assert.Same(archiveDirectory, tree.SelectedItem);
             var archiveTreeItem = Assert.Single(Descendants<TreeViewItem>(tree), node => ReferenceEquals(node.DataContext, archiveDirectory));
             Assert.Same(sourceParent, Assert.IsType<TreeViewItem>(ItemsControl.ItemsControlFromItemContainer(archiveTreeItem)).DataContext);
@@ -121,7 +124,8 @@ public sealed class ArchiveExplorerWindowTests
             Assert.False(vm.CanUseFlatView);
             var inner = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem).Children.OfType<IContainerSystemItem>().Single();
             vm.ListViewItemDoubleClickCommand.Execute(inner);
-            await UntilAsync(() => vm.CurrentPath == inner.FullPath);
+            await UntilAsync(() => vm.CurrentPath == inner.FullPath && ReferenceEquals(tree.SelectedItem, inner),
+                "The archive folder was not opened and selected in the folder tree.");
             var selectedTreeItem = Assert.Single(Descendants<TreeViewItem>(tree), node => ReferenceEquals(node.DataContext, inner));
             var selectedLabel = Descendants<TextBlock>(selectedTreeItem).First(text => text.Text == inner.Name);
             var selectedOrigin = selectedLabel.TransformToAncestor(tree).Transform(new Point(0, 0));
@@ -400,12 +404,12 @@ public sealed class ArchiveExplorerWindowTests
         }
     }
 
-    private static async Task UntilAsync(Func<bool> condition)
+    private static async Task UntilAsync(Func<bool> condition, string timeoutMessage = "Explorer operation timed out.")
     {
         var watch = Stopwatch.StartNew();
         while(!condition())
         {
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "Explorer operation timed out.");
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), timeoutMessage);
             await Task.Delay(25);
         }
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
