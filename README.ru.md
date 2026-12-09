@@ -3,7 +3,7 @@
 [English](README.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Версия](https://img.shields.io/badge/version-1.1.6.0-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.0)
+[![Версия](https://img.shields.io/badge/version-1.1.6.1-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.1)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -54,14 +54,13 @@ CryptoBook объединяет форматированный текстовы�
 Скриншоты показывают дневник путешествия с иллюстрацией и фоном страницы.
 [Описание съёмки и примеры документов](docs/screenshots/README.md).
 
-## Новое в 1.1.6.0
+## Новое в 1.1.6.1
 
-- Двойной щелчок по фото или видео в медиаплеере включает полноэкранный режим без рамок. Повторный двойной щелчок или Esc возвращает прежний размер и положение окна.
-- Автосохранение повторяет замену снимка восстановления, если Windows временно блокирует доступ к файлу.
-- При неожиданном завершении процесса локального ИИ в журнал записываются код завершения и параметры запуска. Запросы и содержимое документов в журнал не попадают.
-- В документации о происхождении FFmpeg указан точный снимок исходников с патчами Flyleaf, использованный для встроенных библиотек.
+- Встроенная установка неподписанных обновлений снова работает. Перед запуском установщика CryptoBook сверяет его SHA‑256 с `SHA256SUMS.txt` из того же выпуска на GitHub.
+- Проводник прокручивает дерево к выбранному архиву, даже если его строка изначально находится за пределами видимой области.
+- Если 7-Zip завершается до чтения пароля, CryptoBook использует результат 7-Zip и показывает ошибку только при сбое операции с архивом.
 
-Подробнее — в [описании релиза](docs/releases/v1.1.6.0.md) и [истории изменений](CHANGELOG.md).
+Подробнее — в [описании релиза](docs/releases/v1.1.6.1.md) и [истории изменений](CHANGELOG.md).
 
 ## Основные возможности
 
@@ -165,25 +164,28 @@ Argon2id и AES-256-GCM; снимки обычных документов — Wi
 
 ## Скачать и запустить
 
-CryptoBook 1.1.6.0 от 8 декабря 2026 года: [страница релиза](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.0).
+[Страница релиза CryptoBook 1.1.6.1](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.1)
 
 | Файл | Назначение |
 | --- | --- |
-| [Установщик Windows x64](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.0/CryptoBook-Setup-1.1.6.0.exe) | Установка или обновление CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.0/CryptoBook-win-x64.zip) | Распакуйте в отдельную папку и запустите `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.0/SHA256SUMS.txt) | Проверка загруженных файлов |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.0/SIGNING-STATUS.txt) | Заявленный статус цифровой подписи |
+| [Установщик Windows x64](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/CryptoBook-Setup-1.1.6.1.exe) | Установка или обновление CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/CryptoBook-win-x64.zip) | Распакуйте в отдельную папку и запустите `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/SHA256SUMS.txt) | Проверка загруженных файлов |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/SIGNING-STATUS.txt) | Заявленный статус цифровой подписи |
 
-Установщик и приложение версии 1.1.6.0 **не подписаны цифровой подписью**. Перед запуском
+Установщик и приложение версии 1.1.6.1 **не подписаны цифровой подписью**. Перед запуском
 сравните SHA-256 загруженного файла с соответствующей записью в `SHA256SUMS.txt`, например:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.6.0.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.6.1.exe -Algorithm SHA256
 ```
 
+Если у вас CryptoBook 1.1.5.9 или 1.1.6.0, один раз запустите установщик 1.1.6.1 вручную,
+чтобы восстановить встроенные обновления. Для обновления portable распакуйте новый ZIP в отдельную папку.
+
 В релиз также входят архив лицензий, архив происхождения FFmpeg/Flyleaf, файл зафиксированных
-зависимостей и SPDX SBOM. Изменения описаны в [релизе](docs/releases/v1.1.6.0.md) и
-[CHANGELOG.md](CHANGELOG.md). Этот неподписанный релиз устанавливается вручную через установщик или portable ZIP.
+зависимостей и SPDX SBOM. См. [описание релиза](docs/releases/v1.1.6.1.md) и
+[историю изменений](CHANGELOG.md).
 
 Portable хранит настройки, пути недавних/закреплённых файлов и восстановление в профиле Windows;
 папка с exe не является полной резервной копией. Встроенное обновление запускает установщик
@@ -210,14 +212,14 @@ dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c R
 Для self-contained x64-сборки и установщика требуется Inno Setup 6:
 
 ```powershell
-./installer/Build-Installer.ps1 -Version 1.1.6.0
+./installer/Build-Installer.ps1 -Version 1.1.6.1
 ```
 
 `Run-ReleaseTests.ps1` выполняет все тесты в четырнадцати отдельных процессах: интеграция AI, жизненный цикл AI,
 поиск в документе, отмена worker, окно группового переименования, окна архивных операций и проводника, окно редактора изображений, справка, размещение изображений, связи окон, предпросмотр закладок, меню «Открыть с помощью» в проводнике и остальные тесты. Это исключает взаимное влияние глобального состояния
-WPF-приложения. Результаты проверки кандидата 1.1.6.0 приведены в [описании релиза](docs/releases/v1.1.6.0.md).
+WPF-приложения. Результаты проверки кандидата 1.1.6.1 приведены в [описании релиза](docs/releases/v1.1.6.1.md).
 TRX-отчёты сохраняются в `artifacts/TestResults`, установщик — в
-`artifacts/CryptoBook-Setup-1.1.6.0.exe`.
+`artifacts/CryptoBook-Setup-1.1.6.1.exe`.
 
 В проекте используются xUnit и STA-тесты для WPF. Предупреждения компилятора и обнаруженные
 NuGet-уязвимости считаются ошибками.
@@ -252,7 +254,7 @@ GitHub Actions восстанавливает зафиксированные з�
 Публичная публикация выполняется отдельно после одобрения кандидата и успешного CI;
 одобренный локальный установщик сохраняется.
 
-Релиз 1.1.6.0 содержит восемь файлов: установщик, portable ZIP, архив лицензий, архив
+Релиз 1.1.6.1 содержит восемь файлов: установщик, portable ZIP, архив лицензий, архив
 происхождения FFmpeg, файл зафиксированных зависимостей, SPDX SBOM, статус подписи и список SHA-256.
 
 Подробности выпуска описаны в [docs/PRODUCTION.md](docs/PRODUCTION.md).
