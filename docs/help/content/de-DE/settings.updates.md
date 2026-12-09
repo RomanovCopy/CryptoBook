@@ -17,7 +17,7 @@ Ohne neuere Version erscheint **Sie haben die neueste Version von CryptoBook.**.
 
 - **Später** blendet die aktuelle Meldung aus, ohne eine übersprungene Version zu speichern.
 - **Version überspringen** speichert genau diese Nummer und unterdrückt sie bei Hintergrundprüfungen. Eine andere neue Version wird nicht blockiert.
-- **Herunterladen und installieren** lädt das Installationsprogramm und prüft die Dateiadressen, SHA-256 und Authenticode. Das Installationsprogramm und die laufende CryptoBook-Version benötigen vertrauenswürdige Signaturen mit demselben Herausgeberschlüssel. Bei einer unsignierten Installation oder einem Schlüsselwechsel ist eine manuelle Installation über die Veröffentlichungsseite erforderlich. Nach der Prüfung startet der Installer mit erhöhten Rechten. Fehlt bei einer älteren Quelle das Installationsprogramm, kann der Befehl die Veröffentlichungsseite öffnen.
+- **Herunterladen und installieren** lädt das Installationsprogramm von GitHub und vergleicht seine SHA-256-Prüfsumme mit `SHA256SUMS.txt` derselben Veröffentlichung. Nach der Prüfung startet das Installationsprogramm mit erhöhten Rechten. Fehlt das Installationsprogramm oder die Prüfsummendatei, öffnet der Befehl die Veröffentlichungsseite.
 
 Das integrierte Update verwendet auch im portablen Betrieb ein Installationsprogramm. Für ZIP-Updates folgen Sie der Installationsanleitung. Downloads nutzen den temporären Windows-Ordner; Abbruch oder Fehler stoppen den Vorgang und entfernen die unvollständige `.download`-Datei. Nach dem Start des separaten Installationsprogramms erfolgt ein Abbruch in dessen Fenster. Starten Sie nach erfolgreicher Installation CryptoBook und prüfen Sie Version, Einstellungen und Dokumente.
 

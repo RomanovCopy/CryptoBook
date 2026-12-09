@@ -54,12 +54,10 @@ lock, SPDX SBOM, signing-status file, and checksum manifest.
 Unsigned releases are permitted while no production certificate is available.
 Users must verify the published SHA-256 checksums before running them.
 
-The built-in updater requires the installer, `SHA256SUMS.txt`, and
-`SIGNING-STATUS.txt`. It verifies the SHA-256 and the trusted Authenticode
-signatures of the installer and the running CryptoBook executable before
-launch. Both signatures must use the same publisher public key. An unsigned
-installation or a publisher key rotation requires a manual installation to
-establish trust in the new executable.
+The built-in updater requires the installer and `SHA256SUMS.txt` from the same
+GitHub release. It verifies the installer's SHA-256 before launch. The published
+builds of CryptoBook 1.1.5.9 and 1.1.6.0 require a one-time manual installation
+of a newer version to restore in-app updates.
 
 Never put signing certificates, passwords, document contents, recovery files,
 or user crash logs in the repository or CI artifacts.

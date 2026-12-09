@@ -21,35 +21,95 @@ namespace CryptoBook.Behaviors;
 /// </summary>
 public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
 {
+    public static readonly DependencyProperty SelectedDirectoryProperty = DependencyProperty.Register(
+        nameof(SelectedDirectory), typeof(IContainerSystemItem), typeof(FileExplorerTreeInteractionBehavior),
+        new PropertyMetadata(null, (owner, _) => ((FileExplorerTreeInteractionBehavior)owner).RevealSelectedArchive()));
+
+    public IContainerSystemItem? SelectedDirectory
+    {
+        get => (IContainerSystemItem?)GetValue(SelectedDirectoryProperty);
+        set => SetValue(SelectedDirectoryProperty, value);
+    }
+
     private bool adjustingArchiveVisibility;
     protected override void OnAttached()
     {
         base.OnAttached();
         AssociatedObject.PreviewMouseLeftButtonDown +=
             PreviewMouseLeftButtonDown;
+        AssociatedObject.Loaded += TreeLoaded;
         AssociatedObject.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
             new RequestBringIntoViewEventHandler(BringArchiveHeaderIntoView), handledEventsToo: true);
-        AssociatedObject.AddHandler(TreeViewItem.SelectedEvent, new RoutedEventHandler(ArchiveFolderSelected), handledEventsToo: true);
+        RevealSelectedArchive();
     }
 
     protected override void OnDetaching()
     {
         AssociatedObject.PreviewMouseLeftButtonDown -=
             PreviewMouseLeftButtonDown;
+        AssociatedObject.Loaded -= TreeLoaded;
         AssociatedObject.RemoveHandler(FrameworkElement.RequestBringIntoViewEvent,
             new RequestBringIntoViewEventHandler(BringArchiveHeaderIntoView));
-        AssociatedObject.RemoveHandler(TreeViewItem.SelectedEvent, new RoutedEventHandler(ArchiveFolderSelected));
         base.OnDetaching();
     }
 
-    private void ArchiveFolderSelected(object sender, RoutedEventArgs args)
+    private void TreeLoaded(object sender, RoutedEventArgs args) => RevealSelectedArchive();
+
+    private async void RevealSelectedArchive()
     {
-        if(args.OriginalSource is not TreeViewItem item || item.DataContext is not ISystemItem data ||
-           !ArchiveStorageProvider.IsArchive(data.Location)) return;
-        item.Dispatcher.BeginInvoke(() =>
+        if(AssociatedObject is not { IsLoaded: true } tree || SelectedDirectory is not { } target ||
+           !ArchiveStorageProvider.IsArchive(target.Location)) return;
+
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        // A selected archive can be outside the viewport, with no TreeViewItem to raise Selected yet.
+        var path = new Stack<ISystemItem>();
+        for(ISystemItem? node = target; node is not null; node = node.Parent)
+            path.Push(node);
+
+        ItemsControl owner = tree;
+        foreach(ISystemItem node in path)
         {
-            if(AssociatedObject is not null && item.IsLoaded && item.IsSelected) item.BringIntoView();
-        }, DispatcherPriority.Loaded);
+            if(!IsStillSelected(tree, target)) return;
+            if(owner is TreeViewItem branch && !branch.IsExpanded)
+                branch.SetCurrentValue(TreeViewItem.IsExpandedProperty, true);
+
+            if(owner.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem container)
+            {
+                int index = owner.Items.IndexOf(node);
+                if(index < 0) return;
+
+                owner.ApplyTemplate();
+                var presenter = FindItemsPresenter(owner);
+                presenter?.ApplyTemplate();
+                if(presenter is not null && VisualTreeHelper.GetChildrenCount(presenter) > 0 &&
+                   VisualTreeHelper.GetChild(presenter, 0) is VirtualizingPanel panel)
+                {
+                    panel.BringIndexIntoViewPublic(index);
+                    // Finish realizing this level before touching its virtualized child panel.
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                }
+
+                if(!IsStillSelected(tree, target) ||
+                   owner.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem realized) return;
+                container = realized;
+            }
+            owner = container;
+        }
+        ((TreeViewItem)owner).BringIntoView();
+    }
+
+    private bool IsStillSelected(WpfTreeView tree, IContainerSystemItem target) =>
+        ReferenceEquals(AssociatedObject, tree) && tree.IsLoaded && ReferenceEquals(SelectedDirectory, target);
+
+    private static ItemsPresenter? FindItemsPresenter(DependencyObject parent)
+    {
+        for(int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
+            if(child is ItemsPresenter presenter) return presenter;
+            if(child is not ItemsControl && FindItemsPresenter(child) is { } descendant) return descendant;
+        }
+        return null;
     }
 
     private void BringArchiveHeaderIntoView(object sender, RequestBringIntoViewEventArgs args)

@@ -12,7 +12,7 @@ namespace CryptoBook.Tests;
 public sealed class GitHubReleaseSourceTests
 {
     [Fact]
-    public async Task GetLatestAsync_MapsStableGitHubRelease()
+    public async Task GetLatestAsync_MapsStableReleaseWithoutSigningStatus()
     {
         const string json = """
             {
@@ -35,10 +35,6 @@ public sealed class GitHubReleaseSourceTests
                 {
                   "name": "SHA256SUMS.txt",
                   "browser_download_url": "https://github.com/RomanovCopy/CryptoBook/releases/download/v1.2.0/SHA256SUMS.txt"
-                },
-                {
-                  "name": "SIGNING-STATUS.txt",
-                  "browser_download_url": "https://github.com/RomanovCopy/CryptoBook/releases/download/v1.2.0/SIGNING-STATUS.txt"
                 }
               ]
             }
@@ -70,9 +66,6 @@ public sealed class GitHubReleaseSourceTests
             "https://github.com/RomanovCopy/CryptoBook/releases/download/v1.2.0/SHA256SUMS.txt",
             release.Sha256ChecksumsUri?.AbsoluteUri);
         Assert.Equal(
-            "https://github.com/RomanovCopy/CryptoBook/releases/download/v1.2.0/SIGNING-STATUS.txt",
-            release.SigningStatusUri?.AbsoluteUri);
-        Assert.Equal(
             "https://api.github.com/repos/RomanovCopy/CryptoBook/releases/latest",
             handler.LastRequestUri?.AbsoluteUri);
         Assert.Contains(
@@ -81,7 +74,7 @@ public sealed class GitHubReleaseSourceTests
     }
 
     [Fact]
-    public async Task GetLatestAsync_DoesNotOfferAutomaticInstallWithoutVerificationAssets()
+    public async Task GetLatestAsync_DoesNotOfferAutomaticInstallWithoutChecksums()
     {
         const string json = """
             {

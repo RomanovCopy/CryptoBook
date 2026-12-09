@@ -1610,7 +1610,4 @@ Dateien: {1}</value>
   <data name="Explorer.Folders" xml:space="preserve"><value>Ordner</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Alle Knoten einklappen</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Die vorhandene Sicherung muss eine reguläre Datei sein.</value></data>
-  <data name="Update.UnsignedRelease" xml:space="preserve"><value>Diese Veröffentlichung ist unsigniert. Das integrierte Update erfordert ein signiertes Installationsprogramm.</value></data>
-  <data name="Update.UntrustedPublisher" xml:space="preserve"><value>Der Herausgeberschlüssel des Installationsprogramms stimmt nicht mit dem geprüften Schlüssel der installierten CryptoBook-Version überein.</value></data>
-  <data name="Update.InvalidInstallerSignature" xml:space="preserve"><value>Das Installationsprogramm hat keine gültige Authenticode-Signatur.</value></data>
 </root>
