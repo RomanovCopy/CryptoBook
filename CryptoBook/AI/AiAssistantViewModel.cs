@@ -15,7 +15,9 @@ public sealed class AiChatMessage(string role, string text, IReadOnlyList<AiAtta
     private string content = text;
     private string reasoning = string.Empty;
     private bool isSelected;
+    private bool isEditing;
     public string Role { get; } = role;
+    public bool IsQuestion => Role == "user";
     public string RoleLabel => LocalizationManager.GetString(Role == "user" ? "AI.You" : "AI.Assistant");
     public string Content
     {
@@ -24,6 +26,7 @@ public sealed class AiChatMessage(string role, string text, IReadOnlyList<AiAtta
     }
     public bool HasContent => !string.IsNullOrWhiteSpace(Content);
     public bool IsSelected { get => isSelected; set => SetProperty(ref isSelected, value); }
+    public bool IsEditing { get => isEditing; internal set => SetProperty(ref isEditing, value); }
     public string Reasoning
     {
         get => reasoning;
@@ -53,19 +56,22 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
     private readonly IAiAttachmentService attachmentService;
     private readonly IAiAttachmentPicker attachmentPicker;
     private readonly ITextClipboardService textClipboard;
+    private readonly IMessageService messageService;
     private CancellationTokenSource? attachmentCancellation;
     private CancellationTokenSource? cancellation;
     private Task activeOperation = Task.CompletedTask;
     private bool isPreloading;
     private bool selectLatestResponse = true, updatingSelection;
     private bool isOpen, isBusy, isAttaching, disposed;
+    private bool isConfirmingHistoryChange;
     private long operationVersion;
-    private string prompt = string.Empty, status = string.Empty;
+    private AiChatMessage? editingQuestion;
+    private string prompt = string.Empty, editedPrompt = string.Empty, status = string.Empty;
 
     public AiAssistantViewModel(AiSettingsStore store, IAiInferenceService inference,
         AiEditorContext editor, AiSettingsWindowService settingsWindow, IKeyResetService keyReset,
         Dispatcher dispatcher, IAiAttachmentService attachmentService, IAiAttachmentPicker attachmentPicker,
-        ITextClipboardService textClipboard, IUriNavigationService uriNavigation)
+        ITextClipboardService textClipboard, IUriNavigationService uriNavigation, IMessageService messageService)
     {
         this.store = store; this.inference = inference; this.editor = editor;
         previousConfiguration = store.Current;
@@ -73,10 +79,16 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         this.attachmentService = attachmentService ?? throw new ArgumentNullException(nameof(attachmentService));
         this.attachmentPicker = attachmentPicker ?? throw new ArgumentNullException(nameof(attachmentPicker));
         this.textClipboard = textClipboard ?? throw new ArgumentNullException(nameof(textClipboard));
+        this.messageService = messageService ?? throw new ArgumentNullException(nameof(messageService));
         ArgumentNullException.ThrowIfNull(uriNavigation);
         Runtime = new(inference);
         Send = new AsyncRelayCommand((_, token) => activeOperation = SendAsync(token), _ =>
-            Enabled && !IsBusy && !isAttaching && (!string.IsNullOrWhiteSpace(Prompt) || HasAttachments) && !IsLocked);
+            Enabled && IsComposingNewQuestion && !IsBusy && !isAttaching && !isConfirmingHistoryChange &&
+            (!string.IsNullOrWhiteSpace(Prompt) || HasAttachments) && !IsLocked);
+        EditQuestion = new RelayCommand(value => BeginQuestionEdit((AiChatMessage)value!), CanChooseQuestion);
+        CancelQuestionEdit = new RelayCommand(_ => CancelEditingQuestion(), _ => IsEditingQuestion && !isConfirmingHistoryChange);
+        SendEditedQuestion = new AsyncRelayCommand((_, token) => SubmitQuestionEditAsync(token), _ => CanSubmitQuestionEdit);
+        DeleteFromQuestion = new AsyncRelayCommand((value, token) => DeleteFromQuestionAsync((AiChatMessage)value!, token), CanChooseQuestion);
         Stop = new RelayCommand(_ => StopGeneration(), _ => IsBusy && cancellation is { IsCancellationRequested: false });
         Toggle = new RelayCommand(_ => IsOpen = !IsOpen);
         OpenPanel = new RelayCommand(_ => IsOpen = true);
@@ -88,8 +100,10 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         AttachPaths = new AsyncRelayCommand((value, token) => AttachPathsAsync((string[])value!, token),
             value => value is string[] { Length: > 0 } && CanAttach);
         AttachDocument = new RelayCommand(_ => AttachCurrentDocument(), _ => CanAttach);
-        RemoveAttachment = new RelayCommand(file => { if(file is AiAttachment attachment) Attachments.Remove(attachment); }, _ => !IsBusy && !isAttaching);
-        ClearChat = new AsyncRelayCommand((_, token) => activeOperation = ClearChatAsync(token), _ => !IsBusy && !inference.IsBusy);
+        RemoveAttachment = new RelayCommand(file => { if(file is AiAttachment attachment) PendingAttachments.Remove(attachment); },
+            _ => !IsBusy && !isAttaching && !isConfirmingHistoryChange);
+        ClearChat = new AsyncRelayCommand((_, token) => activeOperation = ClearChatAsync(token),
+            _ => !IsBusy && !inference.IsBusy && !isConfirmingHistoryChange);
         Insert = new RelayCommand(_ => Apply(false), _ => CanApply && editor.CanInsert);
         Replace = new RelayCommand(_ => Apply(true), _ => CanApply && editor.CanReplace);
         Copy = new RelayCommand(_ => CopyResponse(), _ => CanApply);
@@ -117,6 +131,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         keyReset.StateChanged += OnKeyStateChanged;
         LocalizationManager.CultureChanged += OnCultureChanged;
         Attachments.CollectionChanged += OnAttachmentsChanged;
+        EditedAttachments.CollectionChanged += OnAttachmentsChanged;
         UpdateContextBudget();
     }
 
@@ -154,6 +169,8 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
     public string ContextSummary => LocalizationManager.Format(contextIsEstimate ? "AI.ContextEstimate" : "AI.ContextUsage",
         remainingTokens, contextLength, replyTokenLimit);
     public ObservableCollection<AiAttachment> Attachments { get; } = [];
+    public ObservableCollection<AiAttachment> EditedAttachments { get; } = [];
+    private ObservableCollection<AiAttachment> PendingAttachments => IsEditingQuestion ? EditedAttachments : Attachments;
     public void BindWorkspace(IPageNavigationService navigation) => editor.BindWorkspace(navigation);
     public bool IsOpen
     {
@@ -183,14 +200,33 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         get => prompt;
         set { SetProperty(ref prompt, value); contextDirty = true; OnPropertyChanged(nameof(SendUnavailableReason)); Send.RaiseCanExecuteChanged(); }
     }
+    public string EditedPrompt
+    {
+        get => editedPrompt;
+        set
+        {
+            if(!SetProperty(ref editedPrompt, value)) return;
+            contextDirty = true;
+            SendEditedQuestion.RaiseCanExecuteChanged();
+        }
+    }
     public string Status { get => status; private set => SetProperty(ref status, value); }
     public string SendUnavailableReason => !Enabled ? LocalizationManager.GetString("AI.DisabledHint")
         : IsLocked ? LocalizationManager.GetString("AI.SendLocked")
         : IsBusy ? LocalizationManager.GetString("AI.SendBusy")
         : isAttaching ? LocalizationManager.GetString("AI.SendAttaching")
-        : string.IsNullOrWhiteSpace(Prompt) && !HasAttachments ? LocalizationManager.GetString("AI.SendEmpty") : string.Empty;
+        : IsComposingNewQuestion && string.IsNullOrWhiteSpace(Prompt) && !HasAttachments
+            ? LocalizationManager.GetString("AI.SendEmpty") : string.Empty;
     public bool HasAttachments => Attachments.Count > 0;
-    public bool CanAttach => !disposed && !IsBusy && !isAttaching && !IsLocked && Attachments.Count < AiAttachmentService.MaxFiles;
+    public bool HasEditedAttachments => EditedAttachments.Count > 0;
+    public bool IsEditingQuestion => editingQuestion is not null;
+    public bool IsComposingNewQuestion => !IsEditingQuestion;
+    private bool CanModifyHistory => !disposed && !IsBusy && !inference.IsBusy && !isAttaching && !IsLocked && !isConfirmingHistoryChange;
+    public bool CanOpenQuestionActions => IsComposingNewQuestion && CanModifyHistory;
+    private bool CanSubmitQuestionEdit => Enabled && CanModifyHistory && editingQuestion is { } question &&
+        Messages.Contains(question) && (!string.IsNullOrWhiteSpace(EditedPrompt) || HasEditedAttachments);
+    public bool CanAttach => !disposed && !IsBusy && !isAttaching && !IsLocked && !isConfirmingHistoryChange &&
+        PendingAttachments.Count < AiAttachmentService.MaxFiles;
     public string InsertUnavailableReason => IsBusy ? LocalizationManager.GetString("AI.SendBusy")
         : IsLocked ? LocalizationManager.GetString("AI.SendLocked")
         : !CanApply ? LocalizationManager.GetString("AI.ApplyNeedsMessages")
@@ -203,6 +239,10 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
     public string MessageSelectionSummary => LocalizationManager.Format("AI.SelectedMessages", SelectedMessageCount);
     private bool CanApply => CanSelectMessages && SelectedMessageCount > 0;
     public AsyncRelayCommand Send { get; }
+    public ICommand EditQuestion { get; }
+    public ICommand CancelQuestionEdit { get; }
+    public AsyncRelayCommand SendEditedQuestion { get; }
+    public AsyncRelayCommand DeleteFromQuestion { get; }
     public ICommand Stop { get; }
     public ICommand Toggle { get; }
     public ICommand OpenPanel { get; }
@@ -270,6 +310,11 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
     private async Task ClearChatAsync(CancellationToken token)
     {
         Clear();
+        await ResetHistoryContextAsync(token);
+    }
+
+    private async Task ResetHistoryContextAsync(CancellationToken token)
+    {
         using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
         cancellation = requestCancellation;
         IsBusy = true;
@@ -277,6 +322,94 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         catch(OperationCanceledException) { }
         catch(Exception error) { if(!disposed) Status = ErrorText(error); }
         finally { cancellation = null; IsBusy = false; }
+    }
+
+    private bool CanChooseQuestion(object? value) => CanOpenQuestionActions &&
+        value is AiChatMessage { IsQuestion: true } question && Messages.Contains(question);
+
+    private void BeginQuestionEdit(AiChatMessage question)
+    {
+        if(!CanChooseQuestion(question)) return;
+        AttachFiles.Cancel();
+        editingQuestion = question;
+        EditedPrompt = question.Content;
+        foreach(var file in question.Attachments) EditedAttachments.Add(file);
+        question.IsEditing = true;
+        OnPropertyChanged(nameof(IsEditingQuestion), nameof(IsComposingNewQuestion));
+        Refresh();
+    }
+
+    private void CancelEditingQuestion()
+    {
+        if(isConfirmingHistoryChange || !IsEditingQuestion) return;
+        CancelAttachmentReads();
+        EndQuestionEdit();
+        Refresh();
+    }
+
+    private void EndQuestionEdit()
+    {
+        if(editingQuestion is not { } question) return;
+        editingQuestion = null;
+        question.IsEditing = false;
+        EditedPrompt = string.Empty;
+        EditedAttachments.Clear();
+        OnPropertyChanged(nameof(IsEditingQuestion), nameof(IsComposingNewQuestion));
+    }
+
+    private async Task SubmitQuestionEditAsync(CancellationToken token)
+    {
+        if(!CanSubmitQuestionEdit || editingQuestion is not { } question) return;
+        int index = Messages.IndexOf(question);
+        if(index + 1 < Messages.Count && !await ConfirmHistoryChangeAsync(index + 1, true, token)) return;
+        if(CanSubmitQuestionEdit && ReferenceEquals(editingQuestion, question))
+            await (activeOperation = SendAsync(token, question));
+    }
+
+    private async Task DeleteFromQuestionAsync(AiChatMessage question, CancellationToken token)
+    {
+        if(!CanChooseQuestion(question)) return;
+        int index = Messages.IndexOf(question);
+        if(!await ConfirmHistoryChangeAsync(index, false, token) || !CanChooseQuestion(question)) return;
+        TrimHistory(index);
+        SelectLatestAnswer();
+        UpdateContextBudget();
+        await (activeOperation = ResetHistoryContextAsync(token));
+    }
+
+    private async Task<bool> ConfirmHistoryChangeAsync(int firstRemoved, bool editing, CancellationToken token)
+    {
+        int questions = Messages.Skip(firstRemoved).Count(message => message.IsQuestion);
+        int answers = Messages.Count - firstRemoved - questions;
+        long version = operationVersion;
+        isConfirmingHistoryChange = true;
+        Refresh();
+        try
+        {
+            Guid dialog = await messageService.ShowMessage(
+                LocalizationManager.GetString(editing ? "AI.EditQuestion" : "AI.DeleteFromQuestion"),
+                LocalizationManager.Format(editing ? "AI.EditQuestionWarning" : "AI.DeleteQuestionWarning", questions, answers),
+                isCanceled: true);
+            return messageService.ShowConfirmation(dialog) && !token.IsCancellationRequested && version == operationVersion;
+        }
+        catch(Exception error)
+        {
+            if(!disposed && version == operationVersion) Status = ErrorText(error);
+            return false;
+        }
+        finally
+        {
+            isConfirmingHistoryChange = false;
+            if(!disposed) Refresh();
+        }
+    }
+
+    private void TrimHistory(int keep)
+    {
+        operationVersion++;
+        tokenUsage = null; requestEstimate = 0; contextCorrection = 0;
+        for(int index = Messages.Count - 1; index >= keep; index--) Messages.RemoveAt(index);
+        Status = string.Empty;
     }
 
     private void AttachCurrentDocument()
@@ -287,7 +420,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
             if(target is null || string.IsNullOrWhiteSpace(target.DocumentText)) throw new AiException("AI.NoDocument");
             if(!CanAttach) return;
             string name = System.IO.Path.HasExtension(target.Name) ? target.Name : target.Name + ".txt";
-            Attachments.Add(AiAttachmentService.Document(name, target.DocumentText));
+            PendingAttachments.Add(AiAttachmentService.Document(name, target.DocumentText));
             Status = string.Empty;
         }
         catch(Exception error) { Status = ErrorText(error); }
@@ -311,7 +444,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
 
     private void OnAttachmentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        OnPropertyChanged(nameof(HasAttachments));
+        OnPropertyChanged(nameof(HasAttachments), nameof(HasEditedAttachments));
         Refresh();
     }
 
@@ -319,6 +452,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
     {
         if(!CanAttach) return;
         long version = operationVersion;
+        var target = PendingAttachments;
         using var readCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         attachmentCancellation = readCancellation;
         isAttaching = true; Refresh();
@@ -326,11 +460,11 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         {
             foreach(string path in paths)
             {
-                if(Attachments.Count >= AiAttachmentService.MaxFiles) throw new AiException("AI.AttachmentLimit");
+                if(target.Count >= AiAttachmentService.MaxFiles) throw new AiException("AI.AttachmentLimit");
                 var file = await attachmentService.ReadAsync(path, readCancellation.Token);
                 readCancellation.Token.ThrowIfCancellationRequested();
-                if(disposed || IsLocked || version != operationVersion) return;
-                Attachments.Add(file);
+                if(disposed || IsLocked || version != operationVersion || !ReferenceEquals(target, PendingAttachments)) return;
+                target.Add(file);
             }
             Status = string.Empty;
         }
@@ -339,28 +473,47 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         finally { attachmentCancellation = null; isAttaching = false; Refresh(); }
     }
 
-    private async Task SendAsync(CancellationToken commandToken)
+    private IEnumerable<AiTurn> GetConversation(int count) => Messages.Take(count)
+        .Where(message => message.Role != "assistant" || message.HasContent)
+        .Select(message => new AiTurn(message.Role, message.Content, message.Attachments));
+
+    private async Task SendAsync(CancellationToken commandToken, AiChatMessage? revisedQuestion = null)
     {
-        if(IsBusy || isAttaching || IsLocked || !Enabled) return;
-        string input = Prompt.Trim();
-        if(input.Length == 0 && HasAttachments) input = LocalizationManager.GetString("AI.DefaultFilePrompt");
-        var files = Attachments.ToArray();
+        if(commandToken.IsCancellationRequested || IsBusy || isAttaching || IsLocked || !Enabled) return;
+        int historyCount = revisedQuestion is null ? Messages.Count : Messages.IndexOf(revisedQuestion);
+        if(historyCount < 0) return;
+        string input = (revisedQuestion is null ? Prompt : EditedPrompt).Trim();
+        var files = PendingAttachments.ToArray();
+        if(input.Length == 0)
+        {
+            if(files.Length == 0) return;
+            input = LocalizationManager.GetString("AI.DefaultFilePrompt");
+        }
         var settings = store.Current.SelectedModel;
+        var conversation = GetConversation(historyCount).ToList();
+        conversation.Add(new("user", input, files));
+        bool hasImages = conversation.Any(turn => turn.Attachments?.Any(file => file.IsImage) == true);
         try
         {
             settings.Validate();
-            if(files.Any(file => file.IsImage) || Messages.Any(message => message.Attachments.Any(file => file.IsImage)))
-                _ = AiVisionProjector.Find(store.Current.SelectedModelPath);
+            if(hasImages) _ = AiVisionProjector.Find(store.Current.SelectedModelPath);
+            if(revisedQuestion is not null) AiWorkerProtocol.ValidateConversation(settings, conversation);
         }
         catch(Exception e) { Status = ErrorText(e); return; }
-        Attachments.Clear();
-        Prompt = string.Empty;
-        var conversation = Messages.Where(m => m.Role != "assistant" || !string.IsNullOrWhiteSpace(m.Content))
-            .Select(m => new AiTurn(m.Role, m.Content, m.Attachments)).ToList();
-        conversation.Add(new("user", input, files));
+        if(revisedQuestion is null)
+        {
+            Attachments.Clear();
+            Prompt = string.Empty;
+        }
+        else
+        {
+            CancelAttachmentReads();
+            EndQuestionEdit();
+            TrimHistory(historyCount);
+        }
         requestEstimate = AiContextBudget.Estimate(settings, conversation);
         tokenUsage = null;
-        Messages.Add(new("user", input, files));
+        Messages.Add(new("user", input, files) { IsSelected = revisedQuestion?.IsSelected == true });
         var answer = new AiChatMessage("assistant", string.Empty);
         Messages.Add(answer);
         using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(commandToken);
@@ -374,7 +527,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         Status = LocalizationManager.GetString("AI.Loading");
         try
         {
-            bool hasImages = conversation.Any(turn => turn.Attachments?.Any(file => file.IsImage) == true);
+            if(revisedQuestion is not null) await inference.ResetContextAsync(requestCancellation.Token);
             var progress = new Progress<float>(value =>
             {
                 if(!requestCancellation.IsCancellationRequested && !disposed && version == operationVersion)
@@ -442,11 +595,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
             }
             cancellation = null;
             if(string.IsNullOrWhiteSpace(answer.Content) && !answer.HasReasoning) Messages.Remove(answer);
-            if(selectLatestResponse)
-            {
-                var latest = Messages.LastOrDefault(message => message.Role == "assistant" && message.HasContent);
-                SetMessageSelection(message => ReferenceEquals(message, latest), true);
-            }
+            SelectLatestAnswer();
             IsBusy = false;
         }
     }
@@ -491,6 +640,13 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         RefreshMessageSelection();
     }
 
+    private void SelectLatestAnswer()
+    {
+        if(!selectLatestResponse) return;
+        var latest = Messages.LastOrDefault(message => message.Role == "assistant" && message.HasContent);
+        SetMessageSelection(message => ReferenceEquals(message, latest), true);
+    }
+
     private void RefreshMessageSelection()
     {
         OnPropertyChanged(nameof(CanSelectMessages), nameof(SelectedMessageCount), nameof(MessageSelectionSummary),
@@ -504,23 +660,32 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         operationVersion++;
         tokenUsage = null; requestEstimate = 0; contextCorrection = 0;
         Messages.Clear(); selectLatestResponse = true;
-        AttachFiles.Cancel();
-        AttachPaths.Cancel();
-        attachmentCancellation?.Cancel();
+        CancelAttachmentReads();
+        EndQuestionEdit();
         Prompt = string.Empty; Attachments.Clear(); Status = string.Empty; Refresh();
         UpdateContextBudget();
     }
+
+    private void CancelAttachmentReads()
+    {
+        AttachFiles.Cancel();
+        AttachPaths.Cancel();
+        attachmentCancellation?.Cancel();
+    }
+
     private void Refresh()
     {
         Runtime.RefreshModelStatus();
         contextDirty = true;
         OnPropertyChanged(nameof(IsModelLoaded), nameof(CanAttach), nameof(CanChangePromptTemplate), nameof(SendUnavailableReason),
-            nameof(InsertUnavailableReason), nameof(ReplaceUnavailableReason));
+            nameof(InsertUnavailableReason), nameof(ReplaceUnavailableReason), nameof(CanOpenQuestionActions));
         Send?.RaiseCanExecuteChanged();
+        SendEditedQuestion?.RaiseCanExecuteChanged();
+        DeleteFromQuestion?.RaiseCanExecuteChanged();
         AttachFiles?.RaiseCanExecuteChanged();
         AttachPaths?.RaiseCanExecuteChanged();
         ClearChat?.RaiseCanExecuteChanged();
-        foreach(ICommand command in new[] { Stop, AttachDocument, RemoveAttachment })
+        foreach(ICommand command in new[] { Stop, AttachDocument, RemoveAttachment, EditQuestion, CancelQuestionEdit })
             (command as RelayCommand)?.RaiseCanExecuteChanged();
         RefreshMessageSelection();
     }
@@ -637,8 +802,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
     }
     private void OnRuntimeChanged(object? sender, EventArgs e) => _ = dispatcher.InvokeAsync(() =>
     {
-        contextDirty = true;
-        OnPropertyChanged(nameof(CanChangePromptTemplate));
+        if(!disposed) Refresh();
     });
     private void OnTokenUsage(AiTokenUsage usage, long version, CancellationToken requestToken)
     {
@@ -664,12 +828,12 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         else if(!contextIsEstimate) remainingTokens = tokenUsage!.RemainingTokens;
         else
         {
-            var turns = Messages.Where(message => message.Role != "assistant" || !string.IsNullOrWhiteSpace(message.Content))
-                .Select(message => new AiTurn(message.Role, message.Content, message.Attachments));
-            string draft = string.IsNullOrWhiteSpace(Prompt) && HasAttachments
-                ? LocalizationManager.GetString("AI.DefaultFilePrompt") : Prompt.Trim();
-            if(!IsBusy) turns = turns.Append(new AiTurn("user", draft, Attachments.ToArray()));
-            long used = (long)AiContextBudget.Estimate(settings, turns) + contextCorrection;
+            int editingIndex = editingQuestion is null ? -1 : Messages.IndexOf(editingQuestion);
+            var turns = GetConversation(editingIndex < 0 ? Messages.Count : editingIndex);
+            string draft = (IsEditingQuestion ? EditedPrompt : Prompt).Trim();
+            if(draft.Length == 0 && PendingAttachments.Count > 0) draft = LocalizationManager.GetString("AI.DefaultFilePrompt");
+            if(!IsBusy) turns = turns.Append(new AiTurn("user", draft, PendingAttachments.ToArray()));
+            long used = (long)AiContextBudget.Estimate(settings, turns) + (editingIndex < 0 ? contextCorrection : 0);
             remainingTokens = (int)Math.Clamp(contextLength - used - 1, 0, contextLength);
         }
         replyTokenLimit = IsBusy && tokenUsage is not null
@@ -692,6 +856,7 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         if(inference is IAiRuntimeStatusSource runtimeSource) runtimeSource.RuntimeChanged -= OnRuntimeChanged;
         Messages.CollectionChanged -= OnMessagesChanged;
         Attachments.CollectionChanged -= OnAttachmentsChanged;
+        EditedAttachments.CollectionChanged -= OnAttachmentsChanged;
         foreach(var message in observedMessages) message.PropertyChanged -= OnMessageChanged;
         observedMessages.Clear();
         store.Changed -= OnSettingsChanged;

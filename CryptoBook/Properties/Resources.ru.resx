@@ -1610,4 +1610,10 @@
   <data name="Explorer.Folders" xml:space="preserve"><value>Папки</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Свернуть все узлы</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Существующая резервная копия должна быть обычным файлом.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Действия с вопросом</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Изменить вопрос</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Изменить и отправить</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Удалить с этого вопроса</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Сообщения после этого вопроса будут удалены. Вопросы — {0}, ответы — {1}. Отправить исправленный вопрос?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Удалить этот вопрос и всю переписку после него? Вопросы — {0}, ответы — {1}.</value></data>
 </root>

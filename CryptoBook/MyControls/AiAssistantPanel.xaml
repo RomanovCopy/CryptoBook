@@ -49,6 +49,45 @@
                 </Grid>
             </Border>
         </DataTemplate>
+        <DataTemplate x:Key="RemovableAttachmentCard">
+            <Grid Margin="0,0,0,6">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AttachmentCard}"/>
+                <Button Grid.Column="1" Style="{StaticResource ChatIconButton}" Command="{Binding DataContext.RemoveAttachment, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding}" Margin="5,0,0,0" VerticalAlignment="Top"
+                        ToolTip="{Binding [AI.RemoveAttachment], Source={StaticResource Res}}" AutomationProperties.Name="{Binding [AI.RemoveAttachment], Source={StaticResource Res}}">
+                    <Path Data="{StaticResource Icon.Close}" Style="{StaticResource ChatToolbarIcon}"/>
+                </Button>
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="QuestionEditorTemplate">
+            <StackPanel>
+                <TextBox x:Name="EditedQuestionBox" Style="{StaticResource ChatText}" Text="{Binding EditedPrompt, UpdateSourceTrigger=PropertyChanged}"
+                         AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="170" VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="{Binding [AI.EditQuestion], Source={StaticResource Res}}" Loaded="FocusQuestionEditor">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Modifiers="Control" Command="{Binding SendEditedQuestion}"/>
+                        <KeyBinding Key="Escape" Command="{Binding CancelQuestionEdit}"/>
+                    </TextBox.InputBindings>
+                </TextBox>
+                <ScrollViewer MaxHeight="156" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0"
+                              Visibility="{Binding HasEditedAttachments, Converter={StaticResource BoolVisibility}}">
+                    <ItemsControl ItemsSource="{Binding EditedAttachments}" ItemTemplate="{StaticResource RemovableAttachmentCard}"/>
+                </ScrollViewer>
+                <WrapPanel Margin="0,6,0,0">
+                    <Button Style="{StaticResource ChatIconButton}" Command="{Binding AttachFiles}"
+                            ToolTip="{Binding [AI.AttachFiles], Source={StaticResource Res}}" AutomationProperties.Name="{Binding [AI.AttachFiles], Source={StaticResource Res}}">
+                        <Path Data="{StaticResource Icon.Attach}" Style="{StaticResource ChatToolbarIcon}"/>
+                    </Button>
+                    <Button Style="{StaticResource ChatIconButton}" Command="{Binding AttachDocument}"
+                            ToolTip="{Binding [AI.AttachDocument], Source={StaticResource Res}}" AutomationProperties.Name="{Binding [AI.AttachDocument], Source={StaticResource Res}}">
+                        <Path Data="{StaticResource Icon.AttachDocument}" Style="{StaticResource ChatToolbarIcon}"/>
+                    </Button>
+                    <Button Margin="4,0" Padding="6,3" Content="{Binding [AI.SendEditedQuestion], Source={StaticResource Res}}" Command="{Binding SendEditedQuestion}"/>
+                    <Button Margin="4,0" Padding="6,3" Content="{Binding [Common.Cancel], Source={StaticResource Res}}" Command="{Binding CancelQuestionEdit}"/>
+                </WrapPanel>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
     <UserControl.Style>
         <Style TargetType="UserControl">
@@ -150,17 +189,49 @@
                                         </MultiDataTrigger.Conditions><Setter Property="TextElement.Foreground" Value="{Binding DataContext.Appearance.AssistantColor, RelativeSource={RelativeSource AncestorType=UserControl}}"/></MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style></StackPanel.Style>
-                                <CheckBox x:Name="SelectMessageCheckBox" Content="{Binding RoleLabel}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                          Foreground="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=StackPanel}}" FontWeight="SemiBold" Margin="0,0,0,5"
-                                          ToolTip="{Binding [AI.SelectMessage], Source={StaticResource Res}}" AutomationProperties.HelpText="{Binding [AI.SelectMessage], Source={StaticResource Res}}">
-                                    <CheckBox.Style><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-                                        <Setter Property="IsEnabled" Value="False"/>
-                                        <Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions>
-                                            <Condition Binding="{Binding HasContent}" Value="True"/>
-                                            <Condition Binding="{Binding DataContext.CanSelectMessages, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True"/>
-                                        </MultiDataTrigger.Conditions><Setter Property="IsEnabled" Value="True"/></MultiDataTrigger></Style.Triggers>
-                                    </Style></CheckBox.Style>
-                                </CheckBox>
+                                <DockPanel Margin="0,0,0,5">
+                                    <Button x:Name="QuestionActionsButton" DockPanel.Dock="Right" Style="{StaticResource ChatIconButton}"
+                                            Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            Visibility="{Binding IsQuestion, Converter={StaticResource BoolVisibility}}"
+                                            IsEnabled="{Binding DataContext.CanOpenQuestionActions, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            ToolTip="{Binding [AI.QuestionActions], Source={StaticResource Res}}"
+                                            AutomationProperties.Name="{Binding [AI.QuestionActions], Source={StaticResource Res}}" Click="OpenQuestionActions">
+                                        <Button.ContextMenu>
+                                            <ContextMenu Placement="Bottom" Style="{StaticResource RichTextContextMenuStyle}"
+                                                         DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                                <ContextMenu.Resources>
+                                                    <Style TargetType="MenuItem" BasedOn="{StaticResource RichTextContextMenuItemStyle}"/>
+                                                </ContextMenu.Resources>
+                                                <MenuItem Header="{Binding [AI.EditQuestion], Source={StaticResource Res}}" Command="{Binding EditQuestion}"
+                                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                                                    <MenuItem.Icon>
+                                                        <Path Data="{StaticResource Icon.EditMode}" Style="{StaticResource EditorToolbarIconStyle}" Width="14" Height="14"
+                                                              Stroke="{DynamicResource CurrentInputForeground}"/>
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="{Binding [AI.DeleteFromQuestion], Source={StaticResource Res}}" Command="{Binding DeleteFromQuestion}"
+                                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                                                    <MenuItem.Icon>
+                                                        <Path Data="{StaticResource Icon.Delete}" Style="{StaticResource EditorToolbarIconStyle}" Width="14" Height="14"
+                                                              Stroke="{DynamicResource CurrentInputForeground}"/>
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                        <TextBlock Text="⋯" FontSize="18"/>
+                                    </Button>
+                                    <CheckBox x:Name="SelectMessageCheckBox" VerticalAlignment="Center" Content="{Binding RoleLabel}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              Foreground="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=StackPanel}}" FontWeight="SemiBold"
+                                              ToolTip="{Binding [AI.SelectMessage], Source={StaticResource Res}}" AutomationProperties.HelpText="{Binding [AI.SelectMessage], Source={StaticResource Res}}">
+                                        <CheckBox.Style><Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                            <Setter Property="IsEnabled" Value="False"/>
+                                            <Style.Triggers><MultiDataTrigger><MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding HasContent}" Value="True"/>
+                                                <Condition Binding="{Binding DataContext.CanSelectMessages, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True"/>
+                                            </MultiDataTrigger.Conditions><Setter Property="IsEnabled" Value="True"/></MultiDataTrigger></Style.Triggers>
+                                        </Style></CheckBox.Style>
+                                    </CheckBox>
+                                </DockPanel>
                                 <Border BorderThickness="1" BorderBrush="{DynamicResource CurrentBorderColor}" Background="{DynamicResource CurrentInputBackground}" CornerRadius="6" Padding="8" Margin="0,3,0,8" Visibility="{Binding HasReasoning, Converter={StaticResource BoolVisibility}}">
                                     <Expander x:Name="ReasoningExpander" Header="{Binding [AI.ReasoningDetails], Source={StaticResource Res}}" Foreground="{DynamicResource CurrentMutedForeground}" IsExpanded="False">
                                         <TextBox Style="{StaticResource ChatText}" Text="{Binding Reasoning, Mode=OneWay}" IsReadOnly="True" IsReadOnlyCaretVisible="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource CurrentMutedForeground}" Padding="0" Margin="0,8,0,0" MaxHeight="220" VerticalScrollBarVisibility="Auto"/>
@@ -176,11 +247,26 @@
                                              behaviors:AiChatMarkdownBehavior.CodeFontFamily="{Binding DataContext.Appearance.CodeFontFamily, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                              behaviors:AiChatMarkdownBehavior.CodeColor="{Binding DataContext.Appearance.CodeColor, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                              behaviors:AiChatMarkdownBehavior.CopyCodeCommand="{Binding DataContext.CopyCode, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                             behaviors:HyperlinkCommandBehavior.Command="{Binding DataContext.OpenHyperlink, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                             behaviors:HyperlinkCommandBehavior.Command="{Binding DataContext.OpenHyperlink, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                    <RichTextBox.Style><Style TargetType="RichTextBox" BasedOn="{StaticResource {x:Type RichTextBox}}">
+                                        <Style.Triggers><DataTrigger Binding="{Binding IsEditing}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                                    </Style></RichTextBox.Style>
+                                </RichTextBox>
                                 <ItemsControl ItemsSource="{Binding Attachments}" ItemTemplate="{StaticResource AttachmentCard}" Margin="0,8,0,0">
-                                    <ItemsControl.Style><Style TargetType="ItemsControl"><Style.Triggers><Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></ItemsControl.Style>
+                                    <ItemsControl.Style><Style TargetType="ItemsControl"><Style.Triggers>
+                                        <Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                        <DataTrigger Binding="{Binding IsEditing}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                    </Style.Triggers></Style></ItemsControl.Style>
                                     <ItemsControl.ItemContainerStyle><Style TargetType="ContentPresenter"><Setter Property="Margin" Value="0,0,0,6"/></Style></ItemsControl.ItemContainerStyle>
                                 </ItemsControl>
+                                <ContentControl x:Name="QuestionEditor" Content="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                Visibility="{Binding IsEditing, Converter={StaticResource BoolVisibility}}">
+                                    <ContentControl.Style><Style TargetType="ContentControl">
+                                        <Style.Triggers><DataTrigger Binding="{Binding IsEditing}" Value="True">
+                                            <Setter Property="ContentTemplate" Value="{StaticResource QuestionEditorTemplate}"/>
+                                        </DataTrigger></Style.Triggers>
+                                    </Style></ContentControl.Style>
+                                </ContentControl>
                             </StackPanel>
                         </Border>
                     </DataTemplate></ItemsControl.ItemTemplate>
@@ -224,21 +310,13 @@
                         </Button>
                     </StackPanel>
                 </WrapPanel>
-                <ScrollViewer MaxHeight="156" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,8" Visibility="{Binding HasAttachments, Converter={StaticResource BoolVisibility}}">
-                    <ItemsControl ItemsSource="{Binding Attachments}"><ItemsControl.ItemTemplate><DataTemplate>
-                        <Grid Margin="0,0,0,6">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource AttachmentCard}"/>
-                            <Button Grid.Column="1" Style="{StaticResource ChatIconButton}" Command="{Binding DataContext.RemoveAttachment, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                    CommandParameter="{Binding}" Margin="5,0,0,0" VerticalAlignment="Top"
-                                    ToolTip="{Binding [AI.RemoveAttachment], Source={StaticResource Res}}" AutomationProperties.Name="{Binding [AI.RemoveAttachment], Source={StaticResource Res}}">
-                                <Path Data="{StaticResource Icon.Close}" Style="{StaticResource ChatToolbarIcon}"/>
-                            </Button>
-                        </Grid>
-                    </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                <ScrollViewer MaxHeight="156" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,8"
+                              IsEnabled="{Binding IsComposingNewQuestion}" Visibility="{Binding HasAttachments, Converter={StaticResource BoolVisibility}}">
+                    <ItemsControl ItemsSource="{Binding Attachments}" ItemTemplate="{StaticResource RemovableAttachmentCard}"/>
                 </ScrollViewer>
             </StackPanel>
-            <Border Grid.Row="4" Background="{DynamicResource CurrentInputBackground}" BorderThickness="1" CornerRadius="6" Margin="0,3,0,8">
+            <Border Grid.Row="4" Background="{DynamicResource CurrentInputBackground}" BorderThickness="1" CornerRadius="6" Margin="0,3,0,8"
+                    IsEnabled="{Binding IsComposingNewQuestion}">
                 <Border.Style><Style TargetType="Border">
                     <Setter Property="BorderBrush" Value="{DynamicResource CurrentBorderColor}"/>
                     <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True">

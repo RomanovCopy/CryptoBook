@@ -1610,4 +1610,10 @@ Files: {1}</value>
   <data name="Explorer.Folders" xml:space="preserve"><value>Folders</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Collapse all nodes</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>The existing backup is not a regular file.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Question actions</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Edit question</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Edit and send</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Delete from this question</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>The messages after this question will be deleted (questions: {0}, answers: {1}). Send the edited question?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Delete this question and all messages after it (questions: {0}, answers: {1})?</value></data>
 </root>

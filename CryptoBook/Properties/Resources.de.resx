@@ -1610,4 +1610,10 @@ Dateien: {1}</value>
   <data name="Explorer.Folders" xml:space="preserve"><value>Ordner</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Alle Knoten einklappen</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Die vorhandene Sicherung muss eine reguläre Datei sein.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Frageaktionen</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Frage bearbeiten</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Bearbeiten und senden</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Ab dieser Frage löschen</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Die Nachrichten nach dieser Frage werden gelöscht ({0} Fragen, {1} Antworten). Bearbeitete Frage senden?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Diese Frage und alle folgenden Nachrichten löschen ({0} Fragen, {1} Antworten)?</value></data>
 </root>
