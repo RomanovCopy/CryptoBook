@@ -31,15 +31,12 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
         set => SetValue(SelectedDirectoryProperty, value);
     }
 
-    private bool adjustingArchiveVisibility;
     protected override void OnAttached()
     {
         base.OnAttached();
         AssociatedObject.PreviewMouseLeftButtonDown +=
             PreviewMouseLeftButtonDown;
         AssociatedObject.Loaded += TreeLoaded;
-        AssociatedObject.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
-            new RequestBringIntoViewEventHandler(BringArchiveHeaderIntoView), handledEventsToo: true);
         RevealSelectedArchive();
     }
 
@@ -48,8 +45,6 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
         AssociatedObject.PreviewMouseLeftButtonDown -=
             PreviewMouseLeftButtonDown;
         AssociatedObject.Loaded -= TreeLoaded;
-        AssociatedObject.RemoveHandler(FrameworkElement.RequestBringIntoViewEvent,
-            new RequestBringIntoViewEventHandler(BringArchiveHeaderIntoView));
         base.OnDetaching();
     }
 
@@ -95,7 +90,14 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
             }
             owner = container;
         }
-        ((TreeViewItem)owner).BringIntoView();
+        if(owner is not TreeViewItem item) return;
+        if(item.Template?.FindName("Row", item) is FrameworkElement row && row.ActualHeight > 0)
+        {
+            // An expanded item also contains its descendants. Reveal only the header's left edge.
+            double width = Math.Max(1, tree.ActualWidth - SystemParameters.VerticalScrollBarWidth);
+            row.BringIntoView(new Rect(0, 0, Math.Min(row.ActualWidth, width), row.ActualHeight));
+        }
+        else item.BringIntoView();
     }
 
     private bool IsStillSelected(WpfTreeView tree, IContainerSystemItem target) =>
@@ -110,24 +112,6 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
             if(child is not ItemsControl && FindItemsPresenter(child) is { } descendant) return descendant;
         }
         return null;
-    }
-
-    private void BringArchiveHeaderIntoView(object sender, RequestBringIntoViewEventArgs args)
-    {
-        if(adjustingArchiveVisibility || args.TargetObject is not TreeViewItem item ||
-           item.DataContext is not ISystemItem data || !ArchiveStorageProvider.IsArchive(data.Location) ||
-           item.Template?.FindName("Row", item) is not FrameworkElement row || row.ActualHeight <= 0)
-            return;
-        // Expanded items include their descendants and can be wider than the pane.
-        // Scroll to the start of this row rather than the far edge of that whole subtree.
-        args.Handled = true;
-        adjustingArchiveVisibility = true;
-        try
-        {
-            double width = Math.Max(1, AssociatedObject.ActualWidth - SystemParameters.VerticalScrollBarWidth);
-            row.BringIntoView(new Rect(0, 0, Math.Min(row.ActualWidth, width), row.ActualHeight));
-        }
-        finally { adjustingArchiveVisibility = false; }
     }
 
     private void PreviewMouseLeftButtonDown(

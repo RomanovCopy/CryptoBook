@@ -20,14 +20,14 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class BatchRenameWindowTests
 {
     [WpfFact]
-    public async Task VisibleCompiledWindow_PreviewsRenamesAndUndoes_InBothThemes()
+    public Task VisibleCompiledWindow_PreviewsRenamesAndUndoes_InBothThemes() => WpfTestApplication.RunAsync(async app =>
     {
         using var directory = new BatchRenameTests.TestDirectory();
         string a = directory.File("Первый.txt", "A"), b = directory.File("Второй.txt", "B");
-        var app = System.Windows.Application.Current ?? new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         foreach(string resource in new[] { "WindowStyles", "ControlStyles", "ButtonStyles", "ComboBoxStyles", "ThemedControls" })
@@ -129,7 +129,7 @@ public sealed class BatchRenameWindowTests
             Assert.Empty(listener.Errors);
         }
         finally { PresentationTraceSources.DataBindingSource.Listeners.Remove(listener); }
-    }
+    });
 
     private static void VerifyMaskButtons(BatchRenameWindow window, BatchRenameViewModel vm)
     {

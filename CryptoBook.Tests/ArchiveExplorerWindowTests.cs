@@ -13,6 +13,7 @@ using CryptoBook.Views;
 
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -23,10 +24,13 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class ArchiveExplorerWindowTests
 {
+    private ExceptionDispatchInfo? dispatcherFailure;
+
     [WpfFact]
-    public async Task VisibleExplorer_BrowsesPreviewsCopiesAndNavigates_AndPromptsForPassword()
+    public Task VisibleExplorer_BrowsesPreviewsCopiesAndNavigates_AndPromptsForPassword() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
         using var directory = new ArchiveTestDirectory();
@@ -41,7 +45,6 @@ public sealed class ArchiveExplorerWindowTests
         await service.CreateAsync([folder], archive, ArchiveFormat.Zip);
         string protectedArchive = Path.Combine(directory.Path, "Защищённый.7z");
         await service.CreateAsync([folder], protectedArchive, ArchiveFormat.SevenZip, "Пароль 🔐");
-        var app = Application.Current ?? new Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         app.Resources["CurrentMargin"] = new Thickness(10, 2, 10, 2);
@@ -76,6 +79,7 @@ public sealed class ArchiveExplorerWindowTests
         var model = scope.Resolve<IFileExplorerModel>();
         var light = new ResourceDictionary { Source = new Uri("/CryptoBook;component/Themes/LightTheme.xaml", UriKind.Relative) };
         app.Resources.MergedDictionaries.Add(light);
+        window.Dispatcher.UnhandledException += RecordDispatcherFailure;
         try
         {
             window.Width = 1120;
@@ -397,22 +401,35 @@ public sealed class ArchiveExplorerWindowTests
         }
         finally
         {
-            window.Close();
-            app.Resources.MergedDictionaries.Remove(light);
-            PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
-            LocalizationManager.SelectCulture("en-US");
+            try
+            {
+                window.Close();
+                app.Resources.MergedDictionaries.Remove(light);
+                PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
+                LocalizationManager.SelectCulture("en-US");
+            }
+            finally { window.Dispatcher.UnhandledException -= RecordDispatcherFailure; }
         }
+        dispatcherFailure?.Throw();
+    });
+
+    private void RecordDispatcherFailure(object sender, DispatcherUnhandledExceptionEventArgs args)
+    {
+        dispatcherFailure ??= ExceptionDispatchInfo.Capture(args.Exception);
+        args.Handled = true;
     }
 
-    private static async Task UntilAsync(Func<bool> condition, string timeoutMessage = "Explorer operation timed out.")
+    private async Task UntilAsync(Func<bool> condition, string timeoutMessage = "Explorer operation timed out.")
     {
         var watch = Stopwatch.StartNew();
         while(!condition())
         {
+            dispatcherFailure?.Throw();
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), timeoutMessage);
             await Task.Delay(25);
         }
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        dispatcherFailure?.Throw();
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T: DependencyObject

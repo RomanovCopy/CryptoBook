@@ -32,9 +32,8 @@ public sealed class DocumentTemplateDialogTests
     public DocumentTemplateDialogTests() => MemorySettingsProvider.Install();
 
     [WpfFact]
-    public async Task NewDialog_SelectsDefaultAndCreatesChosenTemplateUsingBindings()
+    public Task NewDialog_SelectsDefaultAndCreatesChosenTemplateUsingBindings() => WpfTestApplication.RunAsync(async app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         string directory = Path.Combine(Path.GetTempPath(), "CryptoBook.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -91,12 +90,11 @@ public sealed class DocumentTemplateDialogTests
             // Удаляется только созданный этим тестом каталог с уникальным именем.
             Directory.Delete(directory, recursive: true);
         }
-    }
+    });
 
     [WpfFact]
-    public void SettingsSecuritySelector_NeverDisablesSharedTimerAndPersistsAfterReopening()
+    public Task SettingsSecuritySelector_NeverDisablesSharedTimerAndPersistsAfterReopening() => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         int previousMinutes = Properties.Settings.Default.KeyResetTimeoutMinutes;
         UserControl? settings = null;
@@ -139,12 +137,11 @@ public sealed class DocumentTemplateDialogTests
             Properties.Settings.Default.KeyResetTimeoutMinutes = previousMinutes;
             Properties.Settings.Default.Save();
         }
-    }
+    });
 
     [WpfFact]
-    public void SettingsSelector_PersistsTemplateAndReflectsItInNextNewDialog()
+    public Task SettingsSelector_PersistsTemplateAndReflectsItInNextNewDialog() => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         try
         {
@@ -168,7 +165,7 @@ public sealed class DocumentTemplateDialogTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     private static void FlowDocumentAssertions(System.Windows.Documents.FlowDocument document, DocumentTemplate template)
     {
@@ -180,9 +177,8 @@ public sealed class DocumentTemplateDialogTests
     [WpfTheory]
     [InlineData(StartupScreen.Start, DocumentTemplate.EmptyId)]
     [InlineData(StartupScreen.Editor, "meeting")]
-    public void SettingsLanguageChange_UpdatesSelectedLabelsWithoutChangingPreferences(StartupScreen screen, string templateId)
+    public Task SettingsLanguageChange_UpdatesSelectedLabelsWithoutChangingPreferences(StartupScreen screen, string templateId) => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         CultureInfo previousCulture = CultureInfo.CurrentCulture;
         CultureInfo previousUiCulture = CultureInfo.CurrentUICulture;
@@ -266,7 +262,7 @@ public sealed class DocumentTemplateDialogTests
             CultureInfo.DefaultThreadCurrentCulture = previousDefaultCulture;
             CultureInfo.DefaultThreadCurrentUICulture = previousDefaultUiCulture;
         }
-    }
+    });
 
     private static string GetSelectedLabel(ComboBox selector)
     {

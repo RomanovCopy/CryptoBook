@@ -14,13 +14,12 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class HelpTests
 {
     private static async Task CheckImageKeyboardLayer()
     {
         MemorySettingsProvider.Install();
-        var app = System.Windows.Application.Current ?? new System.Windows.Application();
-        app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         using var model = new HelpWindowViewModel(new HelpContentService(new MemorySource()), new MemoryPreferences());
         var grid = new Grid();
         var search = new System.Windows.Controls.TextBox();
@@ -152,10 +151,9 @@ public sealed class HelpTests
     }
 
     [WpfFact]
-    public async Task PackagedTranslations_History_Search_CultureAndRendererPolicies_WorkTogether()
+    public Task PackagedTranslations_History_Search_CultureAndRendererPolicies_WorkTogether() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
-        var app = System.Windows.Application.Current ?? new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         LocalizationManager.SelectCulture("en-US");
         await CheckImageKeyboardLayer();
@@ -198,7 +196,7 @@ public sealed class HelpTests
         Assert.DoesNotContain(userDocument.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines), i => i is Hyperlink);
         Assert.Contains("topic", new TextRange(userDocument.ContentStart, userDocument.ContentEnd).Text);
         LocalizationManager.SelectCulture("en-US");
-    }
+    });
 
     private sealed class MemoryPreferences : IHelpPreferences
     {

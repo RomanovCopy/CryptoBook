@@ -33,6 +33,7 @@ public sealed class WindowsRecycleBinTests
                 deleted = await service.RecycleBatchAsync([folder]);
                 Assert.False(deleted.Success);
                 Assert.Equal(0, deleted.CompletedCount);
+                Assert.Empty(deleted.RecycleFallbackPaths);
                 Assert.True(deleted.Failure?.ErrorMessage?.Contains("0x80270027", StringComparison.OrdinalIgnoreCase) == true,
                     deleted.Failure?.ErrorMessage);
                 Assert.Equal("disposable", File.ReadAllText(file));
@@ -79,6 +80,7 @@ public sealed class WindowsRecycleBinTests
                 deleted = await service.RecycleBatchAsync([folder.FullName]);
                 Assert.False(deleted.Success);
                 Assert.Equal(0, deleted.CompletedCount);
+                Assert.Empty(deleted.RecycleFallbackPaths);
                 Assert.True(deleted.Failure?.ErrorMessage?.Contains("0x80270021", StringComparison.OrdinalIgnoreCase) == true,
                     deleted.Failure?.ErrorMessage);
                 Assert.Equal("disposable", File.ReadAllText(file));

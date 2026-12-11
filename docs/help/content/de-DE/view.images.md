@@ -4,7 +4,7 @@ Der Mediaplayer öffnet ein Bild in einem eigenen Fenster. Drehen, Zoomen und Ve
 
 ## Vorbereitung
 
-> **Gelöscht wird die Originaldatei, auch die verschlüsselte .cbook/.cbox selbst, nicht eine entschlüsselte Kopie.** Zuerst prüft der Player ihre Größe und den freien Papierkorbplatz. Bei ausreichend Platz fragt er nach dem Verschieben in den Papierkorb. Fehlt der Papierkorb oder reicht der Platz nicht, bietet er endgültiges Löschen an und wartet auf eine gesonderte Zustimmung. Vor der Bestätigung wird nichts gelöscht.
+> **Gelöscht wird die Originaldatei, auch die verschlüsselte .cbook/.cbox selbst, nicht eine entschlüsselte Kopie.** Der Player fragt vor dem Verschieben in den Windows-Papierkorb nach einer Bestätigung. Ist der Papierkorb nicht verfügbar, reicht der Platz nicht aus oder lässt sich der freie Platz nicht ermitteln, fragt der Player nach einer Bestätigung für das endgültige Löschen.
 
 Verwenden Sie eine lokale Datei oder eine lokale Kopie vom Gerät. Die Dekodierung hängt von Windows ab.
 
@@ -45,7 +45,7 @@ Wählen Sie in der Löschabfrage **Abbrechen**, um das Original zu behalten. Das
 
 Kein Nachbarbild: Prüfen Sie Katalog und Dateireihenfolge. Versuchen Sie bei Dekodierungsfehlern ein unterstütztes Format. PDF und Video verwenden andere Anzeigewege.
 
-Kann das Papierkorblimit nicht ermittelt werden, wird der Vorgang mit einer Meldung beendet. Eine abgelehnte Bestätigung oder ein Fehler vor dem Löschen erhält Originaldatei und aktuelles Bild. War das Löschen beim Abbruch bereits erfolgreich, wechselt der Player zum nächsten Bild; ein Abbruch stellt eine bereits gelöschte Datei nicht automatisch wieder her.
+Kann Windows die Datei nicht in den Papierkorb verschieben, bietet der Player das endgültige Löschen an. Eine abgelehnte Bestätigung oder ein Fehler vor dem Löschen erhält Originaldatei und aktuelles Bild. Wurde die Datei beim Abbruch bereits gelöscht, wechselt der Player zum nächsten Bild.
 
 ## Verwandte Themen
 
