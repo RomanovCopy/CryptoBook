@@ -104,8 +104,9 @@ public sealed class ArchiveExplorerWindowTests
             Assert.Single(sourceParent.Children.OfType<IFileItem>(), file => file.FullPath == archive);
             var tree = Assert.IsType<TreeView>(window.FindName("treeView"));
             // WPF can update selection before the virtualized row is laid out in the viewport.
-            await UntilAsync(() => HasVisibleTreeSelection(tree, archiveDirectory, sourceParent),
-                "The opened archive was not selected and visible under its parent in the folder tree.");
+            await UntilAsync(() => TreeSelectionIssue(tree, archiveDirectory, sourceParent) is null,
+                "The opened archive was not selected and visible under its parent in the folder tree.",
+                () => TreeSelectionIssue(tree, archiveDirectory, sourceParent));
             using(var otherScope = container.BeginLifetimeScope(builder =>
                 builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()))))
             {
@@ -121,8 +122,9 @@ public sealed class ArchiveExplorerWindowTests
             Assert.False(vm.CanUseFlatView);
             var inner = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem).Children.OfType<IContainerSystemItem>().Single();
             vm.ListViewItemDoubleClickCommand.Execute(inner);
-            await UntilAsync(() => vm.CurrentPath == inner.FullPath && HasVisibleTreeSelection(tree, inner, archiveDirectory),
-                "The archive folder was not opened, selected and visible in the folder tree.");
+            await UntilAsync(() => vm.CurrentPath == inner.FullPath && TreeSelectionIssue(tree, inner, archiveDirectory) is null,
+                "The archive folder was not opened, selected and visible in the folder tree.",
+                () => TreeSelectionIssue(tree, inner, archiveDirectory));
             var file = inner.Children.OfType<IFileItem>().Single(file => file.Name == "Текст");
             vm.SelectedListItem = file;
             vm.SelectedItemsSnapshot = [file];
@@ -407,30 +409,60 @@ public sealed class ArchiveExplorerWindowTests
         args.Handled = true;
     }
 
-    private async Task UntilAsync(Func<bool> condition, string timeoutMessage = "Explorer operation timed out.")
+    private async Task UntilAsync(Func<bool> condition, string timeoutMessage = "Explorer operation timed out.",
+        Func<string?>? explainTimeout = null)
     {
         var watch = Stopwatch.StartNew();
         while(!condition())
         {
             dispatcherFailure?.Throw();
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), timeoutMessage);
+            if(watch.Elapsed >= TimeSpan.FromSeconds(30))
+                Assert.Fail($"{timeoutMessage} {explainTimeout?.Invoke()}");
             await Task.Delay(25);
         }
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         dispatcherFailure?.Throw();
     }
 
-    private static bool HasVisibleTreeSelection(TreeView tree, IContainerSystemItem item, IContainerSystemItem parent)
+    private static string? TreeSelectionIssue(TreeView tree, IContainerSystemItem item, IContainerSystemItem parent)
     {
-        if(!ReferenceEquals(tree.SelectedItem, item)) return false;
+        if(!ReferenceEquals(tree.SelectedItem, item))
+        {
+            return $"Selected: {(tree.SelectedItem as ISystemItem)?.FullPath ?? "(none)"}. " +
+                $"Model selected: {item.IsSelected}. {DescribeRealizedTreePath(tree, item)}";
+        }
         var row = Descendants<TreeViewItem>(tree).SingleOrDefault(node => ReferenceEquals(node.DataContext, item));
-        if(row is null || ItemsControl.ItemsControlFromItemContainer(row) is not TreeViewItem parentRow ||
-           !ReferenceEquals(parentRow.DataContext, parent)) return false;
+        if(row is null) return "The selected item has no rendered row.";
+        if(ItemsControl.ItemsControlFromItemContainer(row) is not TreeViewItem parentRow ||
+           !ReferenceEquals(parentRow.DataContext, parent)) return "The rendered row is under a different parent.";
         var label = Descendants<TextBlock>(row).FirstOrDefault(text => text.Text == item.Name);
-        if(label is not { IsVisible: true, IsArrangeValid: true }) return false;
+        if(label is not { IsVisible: true, IsArrangeValid: true })
+            return $"Label present: {label is not null}. Visible: {label?.IsVisible}. Arranged: {label?.IsArrangeValid}.";
         var origin = label.TransformToAncestor(tree).Transform(new Point(0, 0));
         return origin.X >= 0 && origin.X <= tree.ActualWidth - 20 &&
-               origin.Y >= 0 && origin.Y <= tree.ActualHeight - 20;
+               origin.Y >= 0 && origin.Y <= tree.ActualHeight - 20
+            ? null : $"Label origin: {origin}. Tree size: {tree.ActualWidth} x {tree.ActualHeight}.";
+    }
+
+    private static string DescribeRealizedTreePath(TreeView tree, ISystemItem target)
+    {
+        var path = new Stack<ISystemItem>();
+        for(ISystemItem? item = target; item is not null; item = item.Parent)
+            path.Push(item);
+        ItemsControl owner = tree;
+        var states = new List<string>();
+        foreach(var item in path)
+        {
+            int index = owner.Items.IndexOf(item);
+            if(owner.ItemContainerGenerator.ContainerFromItem(item) is not TreeViewItem row)
+            {
+                states.Add($"{item.FullPath} missing at index {index} of {owner.Items.Count}");
+                break;
+            }
+            states.Add($"{item.FullPath} at index {index}, expanded {row.IsExpanded}, selected {row.IsSelected}");
+            owner = row;
+        }
+        return string.Join(" > ", states);
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T: DependencyObject
