@@ -1,7 +1,7 @@
 # Third-party notices
 
 CryptoBook uses the third-party components listed below. This notice is based
-on the dependency locks and bundled archive engine for CryptoBook 1.1.6.1 and was updated on 2026-12-09. A package's own license
+on the dependency locks and bundled archive engine for CryptoBook 1.1.6.2 and was updated on 2026-12-12. A package's own license
 and notices control if this summary differs
 from them. CryptoBook does not claim ownership of third-party software.
 

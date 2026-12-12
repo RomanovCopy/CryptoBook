@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6.2 - 2026-12-12
+
+- The local AI chat can edit and resend earlier questions, including attachments, or delete a question and all later messages after confirmation.
+- File Explorer and the media viewer can delete files from removable drives after confirmation. If the Recycle Bin stops accepting items during an operation, the permanent-deletion prompt applies only to the remaining items.
+- File Explorer preserves folder tree rows when mounting or closing archives and scrolls the selected archive's header into view.
+- Expanded regression coverage for file deletion and folder navigation, and made WPF test setup more consistent.
+
+Full comparison: [v1.1.6.1...v1.1.6.2](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.6.1...v1.1.6.2)
+
 ## 1.1.6.1 - 2026-12-09
 
 - Restored in-app installation of unsigned updates with SHA-256 verification against the manifest from the same GitHub release. Update manually once from 1.1.5.9 or 1.1.6.0.
