@@ -92,6 +92,15 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
 
             if(owner.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem container)
             {
+                if(owner is TreeViewItem parent)
+                {
+                    // A realized parent can still be outside the viewport in WPF's cache.
+                    // Anchor the scroll there before asking its child panel to realize a row.
+                    BringHeaderIntoView(tree, parent);
+                    tree.UpdateLayout();
+                    if(!IsStillSelected(tree, target) || !tree.IsAncestorOf(parent)) return null;
+                }
+
                 int index = owner.Items.IndexOf(node);
                 if(index < 0) return null;
 
@@ -104,7 +113,10 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
                     panel.BringIndexIntoViewPublic(index);
                     // Keep the new row in view before layout can recycle it.
                     if(owner.ItemContainerGenerator.ContainerFromItem(node) is TreeViewItem generated)
+                    {
                         BringHeaderIntoView(tree, generated);
+                        tree.UpdateLayout();
+                    }
                     // Finish realizing this level before touching its virtualized child panel.
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 }
