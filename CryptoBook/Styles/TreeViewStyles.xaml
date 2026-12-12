@@ -115,7 +115,7 @@
                                 CornerRadius="{StaticResource Tv_ItemCorner}"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
-                            <ContentPresenter x:Name="HeaderHost"
+                            <ContentPresenter x:Name="PART_Header"
                                               ContentSource="Header"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}"

@@ -12,19 +12,19 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class FileOperationCoordinatorTests
 {
     [WpfFact]
-    public void Startup_ResolvesCoordinatorAndFileExplorerModel()
+    public Task Startup_ResolvesCoordinatorAndFileExplorerModel() => WpfTestApplication.RunAsync(app =>
     {
-        var app = Application.Current ?? new Application();
         using IContainer container = new Startup().ConfigureServices(app);
         using ILifetimeScope scope = container.BeginLifetimeScope();
 
         Assert.NotNull(scope.Resolve<IFileOperationCoordinator>());
         Assert.NotNull(scope.Resolve<IFileConflictResolver>());
         Assert.NotNull(scope.Resolve<IFileExplorerModel>());
-    }
+    });
 
     [Fact]
     public async Task TransferAsync_AggregatesProgressByTotalFileSize()

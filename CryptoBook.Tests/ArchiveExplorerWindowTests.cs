@@ -13,6 +13,7 @@ using CryptoBook.Views;
 
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -23,10 +24,13 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class ArchiveExplorerWindowTests
 {
+    private ExceptionDispatchInfo? dispatcherFailure;
+
     [WpfFact]
-    public async Task VisibleExplorer_BrowsesPreviewsCopiesAndNavigates_AndPromptsForPassword()
+    public Task VisibleExplorer_BrowsesPreviewsCopiesAndNavigates_AndPromptsForPassword() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
         using var directory = new ArchiveTestDirectory();
@@ -41,7 +45,6 @@ public sealed class ArchiveExplorerWindowTests
         await service.CreateAsync([folder], archive, ArchiveFormat.Zip);
         string protectedArchive = Path.Combine(directory.Path, "Защищённый.7z");
         await service.CreateAsync([folder], protectedArchive, ArchiveFormat.SevenZip, "Пароль 🔐");
-        var app = Application.Current ?? new Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         app.Resources["CurrentMargin"] = new Thickness(10, 2, 10, 2);
@@ -76,6 +79,7 @@ public sealed class ArchiveExplorerWindowTests
         var model = scope.Resolve<IFileExplorerModel>();
         var light = new ResourceDictionary { Source = new Uri("/CryptoBook;component/Themes/LightTheme.xaml", UriKind.Relative) };
         app.Resources.MergedDictionaries.Add(light);
+        window.Dispatcher.UnhandledException += RecordDispatcherFailure;
         try
         {
             window.Width = 1120;
@@ -99,13 +103,9 @@ public sealed class ArchiveExplorerWindowTests
             Assert.DoesNotContain(sourceParent.Children, item => ReferenceEquals(item, archiveDirectory));
             Assert.Single(sourceParent.Children.OfType<IFileItem>(), file => file.FullPath == archive);
             var tree = Assert.IsType<TreeView>(window.FindName("treeView"));
-            Assert.Same(archiveDirectory, tree.SelectedItem);
-            var archiveTreeItem = Assert.Single(Descendants<TreeViewItem>(tree), node => ReferenceEquals(node.DataContext, archiveDirectory));
-            Assert.Same(sourceParent, Assert.IsType<TreeViewItem>(ItemsControl.ItemsControlFromItemContainer(archiveTreeItem)).DataContext);
-            var archiveLabel = Descendants<TextBlock>(archiveTreeItem).First(text => text.Text == archiveDirectory.Name);
-            var labelOrigin = archiveLabel.TransformToAncestor(tree).Transform(new Point(0, 0));
-            Assert.InRange(labelOrigin.X, 0, tree.ActualWidth - 20);
-            Assert.InRange(labelOrigin.Y, 0, tree.ActualHeight - 20);
+            // WPF can update selection before the virtualized row is laid out in the viewport.
+            await UntilAsync(() => HasVisibleTreeSelection(tree, archiveDirectory, sourceParent),
+                "The opened archive was not selected and visible under its parent in the folder tree.");
             using(var otherScope = container.BeginLifetimeScope(builder =>
                 builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()))))
             {
@@ -121,12 +121,8 @@ public sealed class ArchiveExplorerWindowTests
             Assert.False(vm.CanUseFlatView);
             var inner = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem).Children.OfType<IContainerSystemItem>().Single();
             vm.ListViewItemDoubleClickCommand.Execute(inner);
-            await UntilAsync(() => vm.CurrentPath == inner.FullPath);
-            var selectedTreeItem = Assert.Single(Descendants<TreeViewItem>(tree), node => ReferenceEquals(node.DataContext, inner));
-            var selectedLabel = Descendants<TextBlock>(selectedTreeItem).First(text => text.Text == inner.Name);
-            var selectedOrigin = selectedLabel.TransformToAncestor(tree).Transform(new Point(0, 0));
-            Assert.InRange(selectedOrigin.X, 0, tree.ActualWidth - 20);
-            Assert.InRange(selectedOrigin.Y, 0, tree.ActualHeight - 20);
+            await UntilAsync(() => vm.CurrentPath == inner.FullPath && HasVisibleTreeSelection(tree, inner, archiveDirectory),
+                "The archive folder was not opened, selected and visible in the folder tree.");
             var file = inner.Children.OfType<IFileItem>().Single(file => file.Name == "Текст");
             vm.SelectedListItem = file;
             vm.SelectedItemsSnapshot = [file];
@@ -393,22 +389,48 @@ public sealed class ArchiveExplorerWindowTests
         }
         finally
         {
-            window.Close();
-            app.Resources.MergedDictionaries.Remove(light);
-            PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
-            LocalizationManager.SelectCulture("en-US");
+            try
+            {
+                window.Close();
+                app.Resources.MergedDictionaries.Remove(light);
+                PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
+                LocalizationManager.SelectCulture("en-US");
+            }
+            finally { window.Dispatcher.UnhandledException -= RecordDispatcherFailure; }
         }
+        dispatcherFailure?.Throw();
+    });
+
+    private void RecordDispatcherFailure(object sender, DispatcherUnhandledExceptionEventArgs args)
+    {
+        dispatcherFailure ??= ExceptionDispatchInfo.Capture(args.Exception);
+        args.Handled = true;
     }
 
-    private static async Task UntilAsync(Func<bool> condition)
+    private async Task UntilAsync(Func<bool> condition, string timeoutMessage = "Explorer operation timed out.")
     {
         var watch = Stopwatch.StartNew();
         while(!condition())
         {
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "Explorer operation timed out.");
+            dispatcherFailure?.Throw();
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), timeoutMessage);
             await Task.Delay(25);
         }
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        dispatcherFailure?.Throw();
+    }
+
+    private static bool HasVisibleTreeSelection(TreeView tree, IContainerSystemItem item, IContainerSystemItem parent)
+    {
+        if(!ReferenceEquals(tree.SelectedItem, item)) return false;
+        var row = Descendants<TreeViewItem>(tree).SingleOrDefault(node => ReferenceEquals(node.DataContext, item));
+        if(row is null || ItemsControl.ItemsControlFromItemContainer(row) is not TreeViewItem parentRow ||
+           !ReferenceEquals(parentRow.DataContext, parent)) return false;
+        var label = Descendants<TextBlock>(row).FirstOrDefault(text => text.Text == item.Name);
+        if(label is not { IsVisible: true, IsArrangeValid: true }) return false;
+        var origin = label.TransformToAncestor(tree).Transform(new Point(0, 0));
+        return origin.X >= 0 && origin.X <= tree.ActualWidth - 20 &&
+               origin.Y >= 0 && origin.Y <= tree.ActualHeight - 20;
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T: DependencyObject

@@ -21,10 +21,9 @@ namespace CryptoBook.Tests;
 public sealed class WindowRelationshipTests
 {
     [WpfFact]
-    public async Task OwnedWindows_StayLinkedAndWaitForProgressBeforeClosing()
+    public Task OwnedWindows_StayLinkedAndWaitForProgressBeforeClosing() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
-        var app = System.Windows.Application.Current ?? new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         var builder = new ContainerBuilder();
@@ -139,7 +138,7 @@ public sealed class WindowRelationshipTests
             windows.CloseWindow(mainId);
             await Dispatcher.Yield(DispatcherPriority.ContextIdle);
         }
-    }
+    });
 
     private sealed class TestWindow : Window
     {

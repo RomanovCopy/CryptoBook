@@ -12,12 +12,12 @@ using Xunit;
 
 namespace CryptoBook.Tests
 {
+    [Collection("Settings UI")]
     public sealed class TitleBarNavigationTests
     {
-        [StaFact]
-        public void MultiplePageNavigation_ImmediatelyRefreshesTitleBarCommands()
+        [WpfFact]
+        public Task MultiplePageNavigation_ImmediatelyRefreshesTitleBarCommands() => WpfTestApplication.RunAsync(_ =>
         {
-            _ = Application.Current ?? new Application();
             var builder = new ContainerBuilder();
             builder.RegisterType<TestPage>();
             builder.RegisterInstance(new Registry()).As<IPageRegistry>();
@@ -58,7 +58,7 @@ namespace CryptoBook.Tests
             viewModel.ButtonForward_Click.Execute(null);
 
             Assert.Equal("WorkspaceSearch", navigation.CurrentKey);
-        }
+        });
 
         private sealed class Registry: IPageRegistry
         {

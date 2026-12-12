@@ -16,12 +16,12 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class DocumentStructureTests
 {
     [WpfFact]
-    public void Startup_ResolvesDocumentStructureForHomeScope()
+    public Task Startup_ResolvesDocumentStructureForHomeScope() => WpfTestApplication.RunAsync(app =>
     {
-        var app = Application.Current ?? new Application();
         using IContainer container = new Startup().ConfigureServices(app);
         using ILifetimeScope scope = container.BeginLifetimeScope();
 
@@ -56,7 +56,7 @@ public sealed class DocumentStructureTests
         Assert.True(bookmarks.IsBookmarkCreationEnabled);
         Assert.True(bookmarks.IsLinkInsertionEnabled);
         Assert.True(manager.IsLinkInsertionEnabled);
-    }
+    });
 
     [WpfFact]
     public void CompactTree_ContainsStructureAndPromotesAnchoredBlocks()

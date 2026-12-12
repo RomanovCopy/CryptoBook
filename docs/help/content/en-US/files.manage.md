@@ -21,11 +21,13 @@ After success, refresh and check the full path. Single renaming updates the matc
 
 ## Delete
 
-Select local objects and choose **Delete**. The app first totals the entire selection and compares it with the available Recycle Bin quota on each volume. If it fits, confirm recycling. If the entire selection does not fit or there is no Recycle Bin, a separate warning offers to permanently delete **all selected objects**. Nothing is deleted before confirmation; **Cancel** leaves the entire selection in place. If the quota cannot be determined, the operation stops with a message. The app does not itself empty old items from the bin.
+Select local items and choose **Delete**. If the Windows Recycle Bin can hold the entire selection, confirm moving the items there. If the bin is unavailable, has too little space, or its available space cannot be verified, the app offers to permanently delete **all selected local items**. If the bin stops accepting items during the operation, a new prompt applies only to the remaining items. Cancel to leave those items in place. Items already moved stay in the bin.
+
+Files and folders on removable drives, including USB flash drives and memory cards, are permanently deleted after confirmation.
 
 To return them, open the Windows **Recycle Bin**, select the objects and choose **Restore**. They return to their original folders. Canceling a running multi-item deletion or encountering an error may leave some objects in the bin and others in place. Return completed items using the Recycle Bin. Emptying the bin or permanently deleting items from it removes this normal recovery option.
 
-Android and other remote sources retain a separate permanent-deletion warning. In a mixed selection, local objects enter the bin while remote objects follow device rules.
+Android and other remote sources show a separate permanent-deletion warning. In a mixed selection, local objects follow the rules above and remote objects follow device rules.
 
 ## Recover interrupted operations
 

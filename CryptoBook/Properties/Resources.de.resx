@@ -1398,7 +1398,7 @@ RAM-Spitze: {5} MB; GPU-Speicher: {6} MB.
   <data name="File.CannotOpenForWriting" xml:space="preserve"><value>Datei kann nicht zum Schreiben geöffnet werden: {0}</value></data>
   <data name="Document.FileInUse" xml:space="preserve"><value>Die Datei wird verwendet und kann nicht beschrieben werden. Geben Sie die Datei frei und speichern Sie erneut.</value></data>
   <data name="File.InvalidName" xml:space="preserve"><value>Geben Sie einen gültigen Dateinamen ohne Pfadtrennzeichen, reservierte Namen oder abschließende Punkte bzw. Leerzeichen ein.</value></data>
-  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Ausgewählte Objekte löschen? Lokale Dateien und Ordner werden in den Windows-Papierkorb verschoben. Stellen Sie sie dort wieder her. Ist dies nicht möglich, wird der Vorgang mit einem Fehler beendet, ohne die Objekte endgültig zu löschen.</value></data>
+  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Ausgewählte Objekte löschen? Lokale Dateien und Ordner werden in den Windows-Papierkorb verschoben. Sie können sie dort wiederherstellen.</value></data>
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Vorgänge wiederherstellen</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Unterbrochene lokale Übertragungen und Umbenennungen anhand der Protokolle in diesem Ordner wiederherstellen? Belegte Namen werden nicht überschrieben. Kürzlich gelöschte Dateien stellen Sie im Windows-Papierkorb wieder her.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Wiederherstellung abgeschlossen. Vorhandene Dateien wurden nicht überschrieben.</value></data>
@@ -1430,8 +1430,9 @@ RAM-Spitze: {5} MB; GPU-Speicher: {6} MB.
   <data name="Recovery.RestoreCrash.Description" xml:space="preserve"><value>Eine gespeicherte Notfallkopie ungespeicherter Arbeit öffnen</value></data>
   <data name="Recovery.RestoreLock" xml:space="preserve"><value>Momentaufnahme nach Schlüsselreset wiederherstellen</value></data>
   <data name="Recovery.RestoreLock.Description" xml:space="preserve"><value>Geschützte Arbeit mit dem ursprünglichen Schlüssel wiederherstellen</value></data>
-  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>Der freie Speicherplatz im Papierkorb konnte nicht ermittelt werden. Es wurde nichts gelöscht. Prüfen Sie die Papierkorbeinstellungen und versuchen Sie es erneut.</value></data>
-  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Der Papierkorb ist nicht verfügbar oder bietet nicht genug Platz für die gesamte Auswahl. ALLE ausgewählten Objekte ({0}) endgültig löschen? Sie können nicht aus dem Papierkorb wiederhergestellt werden. Bisher wurde nichts gelöscht.&#10;&#10;{1}</value></data>
+  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>{0}: Der freie Speicherplatz im Papierkorb konnte nicht ermittelt werden.</value></data>
+  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Es konnte nicht bestätigt werden, dass der Papierkorb die gesamte Auswahl aufnehmen kann. ALLE ausgewählten Objekte ({0}) endgültig löschen? Sie können nicht aus dem Papierkorb wiederhergestellt werden. Bisher wurde nichts gelöscht.&#10;&#10;{1}</value></data>
+  <data name="Explorer.PermanentDeleteRemainingWarning" xml:space="preserve"><value>Windows kann die übrigen Objekte nicht in den Papierkorb verschieben. Diese Objekte ({0}) endgültig löschen? Bereits im Papierkorb: {1}. Nur die dorthin verschobenen Objekte lassen sich aus dem Papierkorb wiederherstellen.</value></data>
   <data name="Explorer.RecycleSpaceLine" xml:space="preserve"><value>{0}: ausgewählt — {1:N2} MiB; im Papierkorb verfügbar — {2:N2} MiB.</value></data>
   <data name="Explorer.DeletingPermanently" xml:space="preserve"><value>Endgültiges Löschen…</value></data>
   <data name="Explorer.PermanentDeleteFailed" xml:space="preserve"><value>Ein Objekt konnte nicht endgültig gelöscht werden. Bereits gelöschte Objekte können nicht aus dem Papierkorb wiederhergestellt werden.</value></data>
@@ -1610,4 +1611,10 @@ Dateien: {1}</value>
   <data name="Explorer.Folders" xml:space="preserve"><value>Ordner</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Alle Knoten einklappen</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Die vorhandene Sicherung muss eine reguläre Datei sein.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Frageaktionen</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Frage bearbeiten</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Bearbeiten und senden</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Ab dieser Frage löschen</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Die Nachrichten nach dieser Frage werden gelöscht ({0} Fragen, {1} Antworten). Bearbeitete Frage senden?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Diese Frage und alle folgenden Nachrichten löschen ({0} Fragen, {1} Antworten)?</value></data>
 </root>

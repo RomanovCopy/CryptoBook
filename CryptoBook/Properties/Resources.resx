@@ -1400,7 +1400,7 @@ Peak RAM: {5} MB; GPU memory: {6} MB.
   <data name="File.CannotOpenForWriting" xml:space="preserve"><value>Cannot open file for writing: {0}</value></data>
   <data name="Document.FileInUse" xml:space="preserve"><value>The file is in use and cannot be written. Release the file and try saving again.</value></data>
   <data name="File.InvalidName" xml:space="preserve"><value>Enter a valid file name without path separators, reserved names, or a trailing dot or space.</value></data>
-  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Delete the selected items? Local files and folders will be moved to the Windows Recycle Bin. Restore them from the Recycle Bin. If recycling is unavailable, the operation fails instead of permanently deleting them.</value></data>
+  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Delete the selected items? Local files and folders will be moved to the Windows Recycle Bin. You can restore them from there.</value></data>
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Restore operations</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Restore interrupted local transfers and renames recorded in this folder? Existing names will not be overwritten. Restore newly deleted files from the Windows Recycle Bin.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Recovery finished. Existing files were not overwritten.</value></data>
@@ -1432,8 +1432,9 @@ Peak RAM: {5} MB; GPU memory: {6} MB.
   <data name="Recovery.RestoreCrash.Description" xml:space="preserve"><value>Open a saved crash copy of unsaved work</value></data>
   <data name="Recovery.RestoreLock" xml:space="preserve"><value>Restore snapshot after key reset</value></data>
   <data name="Recovery.RestoreLock.Description" xml:space="preserve"><value>Restore protected work using its original key</value></data>
-  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>Could not determine the available Recycle Bin capacity. No items were deleted. Check the Recycle Bin settings and try again.</value></data>
-  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>The Recycle Bin is unavailable or cannot hold the entire selection. Permanently delete ALL selected items ({0})? They cannot be restored from the Recycle Bin. Nothing has been deleted yet.&#10;&#10;{1}</value></data>
+  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>{0}: could not determine the available Recycle Bin space.</value></data>
+  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Could not verify that the Recycle Bin can hold the entire selection. Permanently delete ALL selected items ({0})? They cannot be restored from the Recycle Bin. Nothing has been deleted yet.&#10;&#10;{1}</value></data>
+  <data name="Explorer.PermanentDeleteRemainingWarning" xml:space="preserve"><value>Windows cannot move the remaining items to the Recycle Bin. Permanently delete these items ({0})? Items already moved to the Recycle Bin: {1}. Only items in the Recycle Bin can be restored from there.</value></data>
   <data name="Explorer.RecycleSpaceLine" xml:space="preserve"><value>{0}: selected — {1:N2} MiB; available in Recycle Bin — {2:N2} MiB.</value></data>
   <data name="Explorer.DeletingPermanently" xml:space="preserve"><value>Permanently deleting…</value></data>
   <data name="Explorer.PermanentDeleteFailed" xml:space="preserve"><value>Could not permanently delete an item. Items already deleted cannot be restored from the Recycle Bin.</value></data>
@@ -1610,4 +1611,10 @@ Files: {1}</value>
   <data name="Explorer.Folders" xml:space="preserve"><value>Folders</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Collapse all nodes</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>The existing backup is not a regular file.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Question actions</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Edit question</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Edit and send</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Delete from this question</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>The messages after this question will be deleted (questions: {0}, answers: {1}). Send the edited question?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Delete this question and all messages after it (questions: {0}, answers: {1})?</value></data>
 </root>

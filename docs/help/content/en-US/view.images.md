@@ -4,7 +4,7 @@ The media player opens an image in a separate window. Rotation, zoom and panning
 
 ## Before you start
 
-> **Deletion targets the original file, including the encrypted .cbook/.cbox itself, not a decrypted copy.** The player first checks its size and available Recycle Bin capacity. If it fits, it asks to recycle the file. If the bin is missing or space is insufficient, it offers permanent deletion and waits for separate consent. Nothing is deleted before confirmation.
+> **Deletion targets the original file, including the encrypted .cbook/.cbox itself, not a decrypted copy.** The player asks for confirmation before moving the file to the Windows Recycle Bin. If the bin is unavailable, has too little space, or its available space cannot be verified, the player asks for confirmation before permanently deleting the file.
 
 Use a local file or a local copy from a device. Decoding support depends on Windows.
 
@@ -45,7 +45,7 @@ Choose **Cancel** in the deletion prompt to keep the original. Closing the playe
 
 No adjacent image: check the chosen catalog and file order. For decoding errors try a supported format. PDF and video use different viewing paths.
 
-If the bin limit cannot be determined, the operation stops with a message. Declining confirmation or an error before deletion preserves the original and the current image. If deletion has already succeeded when cancellation arrives, the player advances to the next image; cancellation does not automatically restore an already deleted file.
+If Windows cannot move the file to the Recycle Bin, the player offers to delete it permanently. Declining confirmation or an error before deletion preserves the original and the current image. If the file has already been deleted when you cancel, the player advances to the next image.
 
 ## Related topics
 

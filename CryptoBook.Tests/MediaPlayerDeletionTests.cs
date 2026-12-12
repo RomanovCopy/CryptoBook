@@ -91,15 +91,15 @@ public sealed class MediaPlayerDeletionTests
         Assert.True(Assert.Single(fixture.Preparation.Sources).Disposed);
     }
 
-    public static IEnumerable<object[]> PermanentDeletionCases =>
+    public static IEnumerable<object?[]> PermanentDeletionCases =>
         from extension in new[] { ".jpg", ".cbook", ".cbox" }
-        from capacity in new long[] { 0, 100 }
+        from capacity in new long?[] { null, 0, 100 }
         from consent in new[] { false, true }
-        select new object[] { extension, capacity, consent };
+        select new object?[] { extension, capacity, consent };
 
     [WpfTheory]
     [MemberData(nameof(PermanentDeletionCases))]
-    public async Task FullOrMissingBinRequiresConsentBeforeDeletingOriginal(string extension, long capacity, bool consent)
+    public async Task UnavailableBinRequiresConsentBeforeDeletingOriginal(string extension, long? capacity, bool consent)
     {
         using var fixture = new PlayerFixture(extension, imageCount: 2);
         fixture.Bin.Plan = new([new("D:\\", 100, capacity, 90)]);
@@ -118,21 +118,6 @@ public sealed class MediaPlayerDeletionTests
         Assert.Equal(consent ? new[] { fixture.Paths[0] } : Array.Empty<string>(), fixture.Bin.Paths);
         Assert.Equal(consent ? PreparedSource.PlaybackPathFor(fixture.Paths[1]) : originalView, fixture.Image.CurrentImagePath);
         Assert.Equal(consent, fixture.Preparation.Sources[0].Disposed);
-    }
-
-    [WpfFact]
-    public async Task UnknownBinCapacityKeepsOriginalAndViewer()
-    {
-        using var fixture = new PlayerFixture(".cbook", imageCount: 2);
-        fixture.Bin.Plan = new([new("D:\\", 100, null, 0)]);
-        string? originalView = fixture.Image.CurrentImagePath;
-        await fixture.Model.DeleteCurrentImageAsync();
-        Assert.Equal(["plan", "error"], fixture.Events);
-        Assert.Empty(fixture.Bin.Paths);
-        Assert.True(File.Exists(fixture.Paths[0]));
-        Assert.Equal(originalView, fixture.Image.CurrentImagePath);
-        Assert.False(fixture.Preparation.Sources[0].Disposed);
-        Assert.Equal(LocalizationManager.GetString("Explorer.RecycleSpaceUnknown"), Assert.Single(fixture.Messages.Shown).Text);
     }
 
     [WpfTheory]

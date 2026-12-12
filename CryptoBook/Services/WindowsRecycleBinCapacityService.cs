@@ -43,7 +43,8 @@ internal static class WindowsRecycleBinCapacityService
             volumes[mount.Id] = (mount.Path, checked(previous.Bytes + size));
         }
 
-        return new(volumes.Select(volume => ReadSpace(volume.Key, volume.Value.Path, volume.Value.Bytes)).ToArray());
+        return new(volumes.Select(volume => ReadSpace(volume.Key, volume.Value.Path, volume.Value.Bytes,
+            GetDriveType(volume.Value.Path))).ToArray());
     }
 
     private static long GetSize(FileSystemInfo item, CancellationToken token)
@@ -63,12 +64,13 @@ internal static class WindowsRecycleBinCapacityService
         return size;
     }
 
-    private static RecycleBinVolumeSpace ReadSpace(string volumeId, string mount, long required)
+    internal static RecycleBinVolumeSpace ReadSpace(string volumeId, string mount, long required, DriveType driveType)
     {
+        if(driveType is DriveType.Removable or DriveType.Network)
+            return new(mount, required, 0, 0);
+
         try
         {
-            if(new DriveInfo(mount).DriveType == DriveType.Network)
-                return new(mount, required, 0, 0);
             using RegistryKey? policy = Registry.CurrentUser.OpenSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer");
             bool disabled = policy?.GetValue("NoRecycleFiles") is int noRecycle && noRecycle != 0;
@@ -91,7 +93,7 @@ internal static class WindowsRecycleBinCapacityService
         }
         catch(Exception exception) when(exception is IOException or UnauthorizedAccessException or SecurityException or ArgumentException)
         {
-            // Unknown is not treated as empty/unlimited: no deletion can start.
+            // Without a verified quota, the caller can offer permanent deletion with confirmation.
             return new(mount, required, null, 0);
         }
     }
@@ -102,7 +104,7 @@ internal static class WindowsRecycleBinCapacityService
         if(policyPercent is int percent && percent is >= 0 and <= 100)
             return (long)((decimal)volumeBytes * percent / 100);
         // Windows stores this per-volume limit in MiB. Missing/default settings
-        // are not guessed; an unknown quota must not authorize deletion.
+        // do not establish that the selection fits.
         return maxMegabytes is int megabytes && megabytes >= 0 ? (long)megabytes * 1024 * 1024 : null;
     }
 
@@ -117,4 +119,7 @@ internal static class WindowsRecycleBinCapacityService
     [DllImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetVolumeNameForVolumeMountPoint(string mount, StringBuilder volumeName, int length);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetDriveTypeW", CharSet = CharSet.Unicode)]
+    private static extern DriveType GetDriveType(string root);
 }
