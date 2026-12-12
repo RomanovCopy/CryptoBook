@@ -14,9 +14,14 @@ namespace CryptoBook.Services;
 public sealed partial class ArchiveService: IArchiveService
 {
     private readonly SevenZipArchiveEngine engine;
+    internal ArchiveWorkspace Workspaces { get; }
 
     public ArchiveService() : this(new SevenZipArchiveEngine()) { }
-    internal ArchiveService(SevenZipArchiveEngine engine) => this.engine = engine;
+    internal ArchiveService(SevenZipArchiveEngine engine, ArchiveWorkspace? workspaces = null)
+    {
+        this.engine = engine;
+        Workspaces = workspaces ?? new ArchiveWorkspace();
+    }
 
     public Task<ArchiveOperationResult> CreateAsync(IReadOnlyList<string> sources, string outputPath,
         ArchiveFormat format, string? password = null, IProgressReporter? progress = null,
@@ -190,7 +195,7 @@ public sealed partial class ArchiveService: IArchiveService
                 for(string? parent = Path.GetDirectoryName(entry.RelativePath); !string.IsNullOrEmpty(parent);
                     parent = Path.GetDirectoryName(parent)) parents.Add(parent);
             Entry[] leaves = entries.Where(entry => !entry.IsDirectory || !parents.Contains(entry.RelativePath)).ToArray();
-            string workspace = ArchiveWorkspace.CreateTransient("archive-selection");
+            string workspace = Workspaces.CreateTransient("archive-selection");
             string selection = Path.Combine(workspace, "selection.txt");
             try
             {

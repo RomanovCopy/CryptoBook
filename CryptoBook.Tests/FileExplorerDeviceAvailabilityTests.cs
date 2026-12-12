@@ -13,6 +13,27 @@ namespace CryptoBook.Tests;
 
 public sealed class FileExplorerDeviceAvailabilityTests
 {
+    [WpfFact]
+    public async Task RepeatedNavigation_ReusesLoadedAncestorsAndRefreshesMissingChildren()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.OpenAsync("/Download/Reports");
+        IDriveItem root = Assert.Single(explorer.Manager.WritableDrives);
+        var download = Assert.Single(root.DirectoryChildren);
+        Assert.True(root.IsLoaded);
+        Assert.True(download.IsLoaded);
+
+        explorer.Bridge.BrowsedPaths.Clear();
+        await explorer.OpenAsync("/Download/Reports");
+        Assert.Equal(["/Download/Reports"], explorer.Bridge.BrowsedPaths);
+
+        explorer.Bridge.Entries[("phone", "/Download/New")] = new("/Download/New", "New", true, 0, null);
+        explorer.Bridge.BrowsedPaths.Clear();
+        await explorer.OpenAsync("/Download/New");
+        Assert.Equal(["/Download", "/Download/New"], explorer.Bridge.BrowsedPaths);
+        Assert.Same(download, explorer.Model.SelectedItem!.Parent);
+    }
+
     [WpfTheory]
     [InlineData("/")]
     [InlineData("/Download")]
@@ -114,6 +135,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
         private readonly string previousDirectory = CryptoBook.Properties.Settings.Default.LastDirectory_FileExplorer;
         private bool closed;
         public List<WpdDeviceInfo> Devices { get; } = [new("phone", "Phone")];
+        public WpdStorageProviderTests.BridgeStub Bridge { get; }
         public DriveManagerService Manager { get; }
         public FileExplorerModel Model { get; }
         public FileExplorerViewModel ViewModel { get; }
@@ -122,11 +144,11 @@ public sealed class FileExplorerDeviceAvailabilityTests
         {
             var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
             var factory = new ItemFactory(dispatcher);
-            var bridge = new WpdStorageProviderTests.BridgeStub { Devices = Devices };
-            bridge.Entries[("phone", "/Download")] = new("/Download", "Download", true, 0, null);
-            bridge.Entries[("phone", "/Download/Reports")] = new("/Download/Reports", "Reports", true, 0, null);
-            bridge.Entries[("phone", "/Download/note.txt")] = new("/Download/note.txt", "note.txt", false, 3, null);
-            var provider = new WpdStorageProvider(bridge);
+            Bridge = new WpdStorageProviderTests.BridgeStub { Devices = Devices };
+            Bridge.Entries[("phone", "/Download")] = new("/Download", "Download", true, 0, null);
+            Bridge.Entries[("phone", "/Download/Reports")] = new("/Download/Reports", "Reports", true, 0, null);
+            Bridge.Entries[("phone", "/Download/note.txt")] = new("/Download/note.txt", "note.txt", false, 3, null);
+            var provider = new WpdStorageProvider(Bridge);
             var storage = new StorageFacade([new LocalStorageProvider(), provider]);
             monitoring = new DriveMonitoringService(factory, () => []);
             Manager = new DriveManagerService(monitoring, dispatcher, storage, factory);

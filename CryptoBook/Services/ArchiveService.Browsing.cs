@@ -57,7 +57,7 @@ public sealed partial class ArchiveService
     internal async Task ReadEntryAsync(ArchiveReadSession session, Entry entry, Stream destination,
         CancellationToken token)
     {
-        string workspace = ArchiveWorkspace.CreateTransient("archive-selection");
+        string workspace = Workspaces.CreateTransient("archive-selection");
         string selection = Path.Combine(workspace, "selection.txt");
         bool sizeMismatch = false;
         try

@@ -7,14 +7,16 @@ using System.Text.RegularExpressions;
 namespace CryptoBook.Services;
 
 /// <summary>Plaintext may exist here only for the duration of an explicit archive operation.</summary>
-internal static class ArchiveWorkspace
+internal sealed class ArchiveWorkspace(string? root = null)
 {
-    internal static string CreateTransient(string purpose)
+    internal string Root { get; } = root ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CryptoBook", "ArchiveWork");
+
+    internal string CreateTransient(string purpose)
     {
-        string parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CryptoBook", "ArchiveWork");
-        ArchivePathPolicy.EnsureNoLinks(parent);
-        Directory.CreateDirectory(parent);
-        foreach(string directory in Directory.EnumerateDirectories(parent, ".cryptobook-archive-*"))
+        ArchivePathPolicy.EnsureNoLinks(Root);
+        Directory.CreateDirectory(Root);
+        foreach(string directory in Directory.EnumerateDirectories(Root, ".cryptobook-archive-*"))
         {
             var match = Regex.Match(Path.GetFileName(directory), @"^\.cryptobook-archive-[a-z-]+-(\d+)-[a-f0-9]{32}$");
             if(!match.Success || !int.TryParse(match.Groups[1].Value, out int processId)) continue;
@@ -25,7 +27,7 @@ internal static class ArchiveWorkspace
             catch(Exception exception) when(exception is IOException or UnauthorizedAccessException)
             { throw new IOException(Infrastructure.LocalizationManager.Format("Archive.CleanupFailed", directory), exception); }
         }
-        return Create(parent, purpose);
+        return Create(Root, purpose);
     }
 
     internal static string Create(string parent, string purpose)

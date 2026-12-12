@@ -424,9 +424,13 @@ public sealed class ArchiveServiceTests
 
 internal sealed class ArchiveTestDirectory: IDisposable
 {
-    public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cryptobook-archives-" + Guid.NewGuid().ToString("N"));
-    public ArchiveTestDirectory() => Directory.CreateDirectory(Path);
-    public ArchiveService CreateService() => new(new SevenZipArchiveEngine(System.IO.Path.Combine(Path, "engine")));
+    // Explorer enumerates each ancestor. Keep the number of siblings independent of the user's TEMP contents.
+    public string Path { get; } = Directory.CreateDirectory(System.IO.Path.Combine(
+        AppContext.BaseDirectory, "archive-tests", Guid.NewGuid().ToString("N"))).FullName;
+
+    public ArchiveService CreateService() => new(
+        new SevenZipArchiveEngine(System.IO.Path.Combine(Path, "engine")),
+        new ArchiveWorkspace(System.IO.Path.Combine(Path, "work")));
     public void Dispose() => RetryAsync(() =>
     {
         if(Directory.Exists(Path)) Directory.Delete(Path, recursive: true);
@@ -437,9 +441,12 @@ internal sealed class ArchiveTestDirectory: IDisposable
     {
         for(int attempt = 0; ; attempt++)
         {
-            try { await action(); return; }
+            try { await action().ConfigureAwait(false); return; }
             catch(Exception exception) when(attempt < 20 && exception is IOException or UnauthorizedAccessException)
-            { await Task.Delay(50); }
+            {
+                // Dispose can be waiting synchronously on the WPF dispatcher.
+                await Task.Delay(50).ConfigureAwait(false);
+            }
         }
     }
 }
