@@ -12,6 +12,12 @@ Der Chat befindet sich im rechten KI-Bereich. Fragen, Antworten und gesendete An
 
 Die Antwort erscheint fortlaufend. Liefert das Modell gesonderte Überlegungen, können Sie **Überlegungen des Modells** aufklappen; sie bleiben vom Antworttext getrennt. Lesen Sie bei einer leeren Antwort die Statusmeldung. Die Einstellungen für Überlegungen hängen vom Modell ab.
 
+## Eine Frage bearbeiten oder löschen
+
+Öffnen Sie neben Ihrer Frage das Menü **⋯** und wählen Sie **Frage bearbeiten**. Ändern Sie den Text oder die Anhänge und wählen Sie **Bearbeiten und senden**. Folgen weitere Nachrichten, zeigt die Bestätigung, wie viele Fragen und Antworten gelöscht werden. Nach der Bestätigung antwortet das Modell erneut und berücksichtigt den Gesprächsverlauf bis zur bearbeiteten Frage.
+
+**Ab dieser Frage löschen** entfernt die ausgewählte Frage, ihre Anhänge und alle folgenden Nachrichten. Bestätigen Sie den Löschvorgang im Dialog. Wählen Sie im Frageneditor **Abbrechen**, um Ihre Änderungen zu verwerfen. Der Entwurf für eine neue Nachricht wird separat geführt.
+
 ## Auswählen und kopieren
 
 Markieren Sie die Kästchen neben **Sie** und **KI-Assistent**. Sie können Fragen, Antworten oder mehrere Nachrichten auswählen. Bis zur manuellen Änderung wird automatisch die letzte nicht leere Antwort ausgewählt; manuelle Markierungen bleiben bei der nächsten Anfrage erhalten.

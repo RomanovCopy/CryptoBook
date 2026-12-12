@@ -23,13 +23,13 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class ImageEditWindowTests
 {
     [WpfFact]
-    public async Task CompiledEditorBindsAndSavesInBothThemesAndPlayerOpensSavedResult()
+    public Task CompiledEditorBindsAndSavesInBothThemesAndPlayerOpensSavedResult() => WpfTestApplication.RunAsync(async app =>
     {
         using var directory = new ImageEditingServiceTests.TestDirectory();
-        var app = System.Windows.Application.Current ?? new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         foreach(string resource in new[] { "WindowStyles", "ControlStyles", "ButtonStyles", "ComboBoxStyles", "ThemedControls" })
@@ -185,7 +185,7 @@ public sealed class ImageEditWindowTests
             PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
             AppDomain.CurrentDomain.FirstChanceException -= RecordPreviewCancellation;
         }
-    }
+    });
 
     private static async Task VerifyPlayerCommandAsync(IWindowManager windows,
         ImageEditViewModelTests.FakePicker picker, string directory, BitmapSource source)

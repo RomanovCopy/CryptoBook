@@ -11,8 +11,7 @@ namespace CryptoBook.Services;
 
 /// <summary>Owns native local paths; the coordinator only routes provider locations.</summary>
 internal sealed class LocalFileOperationService(IFileManagerService fileManager, IStorageFacade storage,
-    IRecycleBinService recycleBin,
-    Func<RecycleBinDeletionPlan, IReadOnlyList<string>, CancellationToken, Task<bool>>? confirmDeletion = null)
+    IRecycleBinService recycleBin, IMessageService? messageService)
 {
     private readonly IFileManagerService _fileManager = fileManager;
     private readonly IStorageFacade _storage = storage;
@@ -98,33 +97,66 @@ internal sealed class LocalFileOperationService(IFileManagerService fileManager,
     internal async Task<FileOperationBatchResult> DeleteAsync(string[] sources, IProgressReporter progress,
         CancellationToken token, Func<IReadOnlyList<string>, CancellationToken, Task>? prepareDeletionAsync = null)
     {
+        FileOperationBatchResult? recycled = null;
         try
         {
-            string[] paths = sources.Select(path => _storage.Resolve(path).OpaqueId).ToArray();
+            IReadOnlyList<string> paths = sources.Select(path => _storage.Resolve(path).OpaqueId).ToArray();
             RecycleBinDeletionPlan plan = await recycleBin.PlanDeletionAsync(paths, token);
-            if(!plan.IsKnown)
-                return new([FileOperationResult.Fail(LocalizationManager.GetString("Explorer.RecycleSpaceUnknown"))], 0, 0, false, false);
-            token.ThrowIfCancellationRequested();
-            bool confirmed = confirmDeletion is null ? plan.Fits
-                : await confirmDeletion(plan, paths, token);
-            if(!confirmed) return new([], 0, 0, true, false);
+            string message = plan.Fits
+                ? LocalizationManager.GetString("Explorer.RecoverableDeleteWarning")
+                : LocalizationManager.Format("Explorer.PermanentDeleteWholeSelectionWarning", paths.Count,
+                    string.Join(Environment.NewLine, plan.Volumes.Select(volume => volume.AvailableBytes is long available
+                        ? LocalizationManager.Format("Explorer.RecycleSpaceLine", volume.VolumePath,
+                            volume.RequiredBytes / 1048576.0, available / 1048576.0)
+                        : LocalizationManager.Format("Explorer.RecycleSpaceUnknown", volume.VolumePath))));
+            if(!await ConfirmDeletionAsync(paths, message, permanent: !plan.Fits, token))
+                return new([], 0, 0, true, false);
             token.ThrowIfCancellationRequested();
             if(prepareDeletionAsync is not null) await prepareDeletionAsync(paths, token);
             token.ThrowIfCancellationRequested();
-            if(!plan.Fits)
+            if(plan.Fits)
             {
-                progress.Report(null, LocalizationManager.GetString("Explorer.DeletingPermanently"));
-                return await recycleBin.DeletePermanentlyAsync(paths, progress, token);
+                progress.Report(null, LocalizationManager.GetString("Explorer.Deleting"));
+                FileOperationBatchResult result = await recycleBin.RecycleBatchAsync(paths, progress, token);
+                if(result.Canceled || result.RecycleFallbackPaths.Count == 0 || messageService is null)
+                    return result;
+
+                recycled = result;
+                paths = result.RecycleFallbackPaths;
+                message = LocalizationManager.Format("Explorer.PermanentDeleteRemainingWarning", paths.Count, result.CompletedCount);
+                if(!await ConfirmDeletionAsync(paths, message, permanent: true, token))
+                    return CombineDeletionResults(recycled, new([], 0, 0, true, false));
             }
-            progress.Report(null, LocalizationManager.GetString("Explorer.Deleting"));
-            return await recycleBin.RecycleBatchAsync(paths, progress, token);
+
+            token.ThrowIfCancellationRequested();
+            progress.Report(null, LocalizationManager.GetString("Explorer.DeletingPermanently"));
+            return CombineDeletionResults(recycled, await recycleBin.DeletePermanentlyAsync(paths, progress, token));
         }
-        catch(OperationCanceledException) { return new([], 0, 0, true, false); }
+        catch(OperationCanceledException) { return CombineDeletionResults(recycled, new([], 0, 0, true, false)); }
         catch(Exception e)
         {
-            return new([FileOperationResult.Fail(e.Message)], 0, 0, false, false);
+            return CombineDeletionResults(recycled, new([FileOperationResult.Fail(e.Message)], 0, 0, false, false));
         }
     }
+
+    private async Task<bool> ConfirmDeletionAsync(IReadOnlyList<string> paths, string message, bool permanent, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if(messageService is null) return !permanent;
+        if(paths.Count == 1)
+            message += Environment.NewLine + Environment.NewLine + paths[0];
+        Guid id = await messageService.ShowMessage(LocalizationManager.GetString(
+            permanent ? "Explorer.PermanentDeleteTitle" : "Common.Delete"), message, true);
+        token.ThrowIfCancellationRequested();
+        return messageService.ShowConfirmation(id);
+    }
+
+    private static FileOperationBatchResult CombineDeletionResults(FileOperationBatchResult? recycled, FileOperationBatchResult result) =>
+        recycled is null ? result : new(
+            recycled.Results.Where(item => item.Success).Concat(result.Results).ToArray(),
+            recycled.CompletedCount + result.CompletedCount, recycled.SkippedCount + result.SkippedCount,
+            result.Canceled, recycled.HasPartialChanges || result.HasPartialChanges)
+        { PermanentlyDeletedCount = result.PermanentlyDeletedCount };
 
     internal static async Task VerifyCopyAsync(string source, string destination, CancellationToken token)
     {

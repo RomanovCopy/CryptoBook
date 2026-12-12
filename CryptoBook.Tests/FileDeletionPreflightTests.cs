@@ -54,15 +54,58 @@ public sealed class FileDeletionPreflightTests
                 LocalizationManager.Format("Explorer.RecycleSpaceLine", "D:\\", 60 / 1048576.0, 0.0)).Split('\n')[0], fixture.Messages.Message);
     }
 
-    [Fact]
-    public async Task UnknownCapacityDoesNotPromptOrDelete()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnknownCapacityRequiresPermanentDeletionConsent(bool consent)
     {
         using var fixture = new Fixture();
-        fixture.Bin.Plan = new([new("D:\\", 60, null, 0)]);
+        fixture.Bin.Plan = new([new("D:\\", 60, null, 0), new("E:\\", 10, 100, 0)]);
+        fixture.Messages.Consent = consent;
+
         FileOperationBatchResult result = await fixture.Coordinator.DeleteAsync(fixture.Paths);
-        Assert.False(result.Success);
-        Assert.Equal(["plan"], fixture.Events);
-        Assert.All(fixture.Paths, path => Assert.True(File.Exists(path)));
+
+        Assert.Equal(consent ? new[] { "plan", "prompt", "answer", "permanent-batch" }
+            : ["plan", "prompt", "answer"], fixture.Events);
+        Assert.Equal(LocalizationManager.GetString("Explorer.PermanentDeleteTitle"), Assert.Single(fixture.Messages.Titles));
+        Assert.Contains(LocalizationManager.Format("Explorer.RecycleSpaceUnknown", "D:\\"), fixture.Messages.Message);
+        Assert.Contains(LocalizationManager.Format("Explorer.RecycleSpaceLine", "E:\\", 10 / 1048576.0, 100 / 1048576.0),
+            fixture.Messages.Message);
+        Assert.Equal(!consent, result.Canceled);
+        Assert.Equal(consent ? fixture.Paths.Length : 0, result.PermanentlyDeletedCount);
+        Assert.All(fixture.Paths, path => Assert.Equal(!consent, File.Exists(path)));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    public async Task BinFailureRequiresSeparateConsentToDeleteUnrecycledItems(int recycledCount, bool consent)
+    {
+        using var fixture = new Fixture();
+        fixture.Bin.RecycleFailureAfter = recycledCount;
+        fixture.Messages.AfterAnswer = () => fixture.Messages.Consent = consent;
+        int preparations = 0;
+
+        FileOperationBatchResult result = await fixture.Coordinator.DeleteAsync(fixture.Paths,
+            prepareLocalDeletionAsync: (_, _) => { preparations++; return Task.CompletedTask; });
+
+        Assert.Equal(consent ? new[] { "plan", "prompt", "answer", "recycle-failed", "prompt", "answer", "permanent-batch" }
+            : ["plan", "prompt", "answer", "recycle-failed", "prompt", "answer"], fixture.Events);
+        Assert.Equal([LocalizationManager.GetString("Common.Delete"), LocalizationManager.GetString("Explorer.PermanentDeleteTitle")],
+            fixture.Messages.Titles);
+        string[] remaining = fixture.Paths[recycledCount..];
+        Assert.Equal(LocalizationManager.Format("Explorer.PermanentDeleteRemainingWarning", remaining.Length, recycledCount),
+            fixture.Messages.Message);
+        Assert.Equal(1, preparations);
+        Assert.Equal(!consent, result.Canceled);
+        Assert.Null(result.Failure);
+        Assert.Equal(consent ? fixture.Paths.Length : recycledCount, result.CompletedCount);
+        Assert.Equal(consent ? remaining.Length : 0, result.PermanentlyDeletedCount);
+        Assert.Equal(consent ? remaining : [], fixture.Bin.DeletedPaths);
+        Assert.All(fixture.Paths[..recycledCount], path => Assert.True(File.Exists(path + ".recycled")));
+        Assert.All(remaining, path => Assert.Equal(!consent, File.Exists(path)));
     }
 
     [Fact]
@@ -112,6 +155,23 @@ public sealed class FileDeletionPreflightTests
         Assert.Equal(30, Assert.Single(plan.Volumes).RequiredBytes);
         Assert.True(File.Exists(first));
         Assert.True(File.Exists(nested));
+    }
+
+    [Theory]
+    [InlineData(DriveType.Removable, 0)]
+    [InlineData(DriveType.Removable, 24)]
+    [InlineData(DriveType.Network, 24)]
+    public void RemovableAndNetworkVolumesHaveNoRecycleBin(DriveType driveType, long requiredBytes)
+    {
+        const string mount = @"Z:\";
+        RecycleBinVolumeSpace space = WindowsRecycleBinCapacityService.ReadSpace(mount, mount, requiredBytes, driveType);
+        var plan = new RecycleBinDeletionPlan([space]);
+
+        Assert.Equal(mount, space.VolumePath);
+        Assert.Equal(requiredBytes, space.RequiredBytes);
+        Assert.Equal(0L, space.AvailableBytes);
+        Assert.True(plan.IsKnown);
+        Assert.False(plan.Fits);
     }
 
     [Fact]
@@ -185,15 +245,23 @@ public sealed class FileDeletionPreflightTests
     {
         public bool Consent { get; set; } = true;
         public string Message { get; private set; } = "";
+        public List<string> Titles { get; } = [];
         public Action? AfterAnswer { get; set; }
         public Task<Guid> ShowMessage(string title, string message, bool isCanceled = false)
         {
-            Assert.All(paths, path => Assert.True(File.Exists(path)));
+            if(Titles.Count == 0) Assert.All(paths, path => Assert.True(File.Exists(path)));
             Assert.True(isCanceled);
+            Titles.Add(title);
             events.Add("prompt"); Message = message;
             return Task.FromResult(Guid.NewGuid());
         }
-        public bool ShowConfirmation(Guid id) { events.Add("answer"); AfterAnswer?.Invoke(); return Consent; }
+        public bool ShowConfirmation(Guid id)
+        {
+            events.Add("answer");
+            bool consent = Consent;
+            AfterAnswer?.Invoke();
+            return consent;
+        }
         public void CloseDialog(Guid id) { }
     }
 
@@ -202,6 +270,7 @@ public sealed class FileDeletionPreflightTests
         public RecycleBinDeletionPlan Plan { get; set; } = new([]);
         public string[] PlannedPaths { get; private set; } = [];
         public string[] DeletedPaths { get; private set; } = [];
+        public int? RecycleFailureAfter { get; set; }
         public Task<RecycleBinDeletionPlan> PlanDeletionAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
         {
             events.Add("plan"); PlannedPaths = paths.ToArray();
@@ -209,7 +278,22 @@ public sealed class FileDeletionPreflightTests
             return Task.FromResult(Plan);
         }
         public Task<FileOperationResult> RecycleAsync(string path, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Per-file recycling must not be used.");
-        public Task<FileOperationBatchResult> RecycleBatchAsync(IReadOnlyList<string> paths, IProgressReporter? progress = null, CancellationToken cancellationToken = default) => Delete(paths, false);
+        public Task<FileOperationBatchResult> RecycleBatchAsync(IReadOnlyList<string> paths, IProgressReporter? progress = null, CancellationToken cancellationToken = default)
+        {
+            if(RecycleFailureAfter is not int count) return Delete(paths, false);
+
+            events.Add("recycle-failed");
+            var results = new List<FileOperationResult>();
+            foreach(string path in paths.Take(count))
+            {
+                string recycledPath = path + ".recycled";
+                File.Move(path, recycledPath);
+                results.Add(FileOperationResult.Ok(recycledPath));
+            }
+            results.Add(FileOperationResult.Fail("Recycle Bin unavailable"));
+            return Task.FromResult(new FileOperationBatchResult(results, count, 0, false, count > 0)
+                { RecycleFallbackPaths = paths.Skip(count).ToArray() });
+        }
         public Task<FileOperationBatchResult> DeletePermanentlyAsync(IReadOnlyList<string> paths, IProgressReporter? progress = null, CancellationToken cancellationToken = default) => Delete(paths, true);
         private Task<FileOperationBatchResult> Delete(IReadOnlyList<string> paths, bool permanent)
         {

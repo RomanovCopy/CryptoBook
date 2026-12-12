@@ -31,15 +31,12 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
         set => SetValue(SelectedDirectoryProperty, value);
     }
 
-    private bool adjustingArchiveVisibility;
     protected override void OnAttached()
     {
         base.OnAttached();
         AssociatedObject.PreviewMouseLeftButtonDown +=
             PreviewMouseLeftButtonDown;
         AssociatedObject.Loaded += TreeLoaded;
-        AssociatedObject.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
-            new RequestBringIntoViewEventHandler(BringArchiveHeaderIntoView), handledEventsToo: true);
         RevealSelectedArchive();
     }
 
@@ -48,8 +45,6 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
         AssociatedObject.PreviewMouseLeftButtonDown -=
             PreviewMouseLeftButtonDown;
         AssociatedObject.Loaded -= TreeLoaded;
-        AssociatedObject.RemoveHandler(FrameworkElement.RequestBringIntoViewEvent,
-            new RequestBringIntoViewEventHandler(BringArchiveHeaderIntoView));
         base.OnDetaching();
     }
 
@@ -60,23 +55,54 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
         if(AssociatedObject is not { IsLoaded: true } tree || SelectedDirectory is not { } target ||
            !ArchiveStorageProvider.IsArchive(target.Location)) return;
 
-        await Dispatcher.Yield(DispatcherPriority.Background);
         // A selected archive can be outside the viewport, with no TreeViewItem to raise Selected yet.
         var path = new Stack<ISystemItem>();
         for(ISystemItem? node = target; node is not null; node = node.Parent)
             path.Push(node);
 
+        for(int attempt = 0; attempt < 3 && IsStillSelected(tree, target); attempt++)
+        {
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            TreeViewItem? item = await RealizeArchivePathAsync(tree, target, path);
+            if(item is null) continue;
+
+            BringHeaderIntoView(tree, item);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            if(ReferenceEquals(tree.SelectedItem, target) &&
+               item.Template?.FindName("Row", item) is FrameworkElement { IsVisible: true } row &&
+               tree.IsAncestorOf(row))
+            {
+                var origin = row.TranslatePoint(default, tree);
+                if(origin.X >= 0 && origin.X < tree.ActualWidth &&
+                   origin.Y >= 0 && origin.Y + row.ActualHeight <= tree.ActualHeight)
+                    return;
+            }
+        }
+    }
+
+    private async Task<TreeViewItem?> RealizeArchivePathAsync(
+        WpfTreeView tree, IContainerSystemItem target, Stack<ISystemItem> path)
+    {
         ItemsControl owner = tree;
         foreach(ISystemItem node in path)
         {
-            if(!IsStillSelected(tree, target)) return;
+            if(!IsStillSelected(tree, target)) return null;
             if(owner is TreeViewItem branch && !branch.IsExpanded)
                 branch.SetCurrentValue(TreeViewItem.IsExpandedProperty, true);
 
             if(owner.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem container)
             {
+                if(owner is TreeViewItem parent)
+                {
+                    // A realized parent can still be outside the viewport in WPF's cache.
+                    // Anchor the scroll there before asking its child panel to realize a row.
+                    BringHeaderIntoView(tree, parent);
+                    tree.UpdateLayout();
+                    if(!IsStillSelected(tree, target) || !tree.IsAncestorOf(parent)) return null;
+                }
+
                 int index = owner.Items.IndexOf(node);
-                if(index < 0) return;
+                if(index < 0) return null;
 
                 owner.ApplyTemplate();
                 var presenter = FindItemsPresenter(owner);
@@ -85,17 +111,34 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
                    VisualTreeHelper.GetChild(presenter, 0) is VirtualizingPanel panel)
                 {
                     panel.BringIndexIntoViewPublic(index);
+                    // Keep the new row in view before layout can recycle it.
+                    if(owner.ItemContainerGenerator.ContainerFromItem(node) is TreeViewItem generated)
+                    {
+                        BringHeaderIntoView(tree, generated);
+                        tree.UpdateLayout();
+                    }
                     // Finish realizing this level before touching its virtualized child panel.
-                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 }
 
                 if(!IsStillSelected(tree, target) ||
-                   owner.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem realized) return;
+                   owner.ItemContainerGenerator.ContainerFromItem(node) is not TreeViewItem realized) return null;
                 container = realized;
             }
             owner = container;
         }
-        ((TreeViewItem)owner).BringIntoView();
+        return owner as TreeViewItem;
+    }
+
+    private static void BringHeaderIntoView(WpfTreeView tree, TreeViewItem item)
+    {
+        if(item.Template?.FindName("Row", item) is FrameworkElement row && row.ActualHeight > 0)
+        {
+            // An expanded item also contains its descendants. Reveal only the header's left edge.
+            double width = Math.Max(1, tree.ActualWidth - SystemParameters.VerticalScrollBarWidth);
+            row.BringIntoView(new Rect(0, 0, Math.Min(row.ActualWidth, width), row.ActualHeight));
+        }
+        else item.BringIntoView();
     }
 
     private bool IsStillSelected(WpfTreeView tree, IContainerSystemItem target) =>
@@ -110,24 +153,6 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
             if(child is not ItemsControl && FindItemsPresenter(child) is { } descendant) return descendant;
         }
         return null;
-    }
-
-    private void BringArchiveHeaderIntoView(object sender, RequestBringIntoViewEventArgs args)
-    {
-        if(adjustingArchiveVisibility || args.TargetObject is not TreeViewItem item ||
-           item.DataContext is not ISystemItem data || !ArchiveStorageProvider.IsArchive(data.Location) ||
-           item.Template?.FindName("Row", item) is not FrameworkElement row || row.ActualHeight <= 0)
-            return;
-        // Expanded items include their descendants and can be wider than the pane.
-        // Scroll to the start of this row rather than the far edge of that whole subtree.
-        args.Handled = true;
-        adjustingArchiveVisibility = true;
-        try
-        {
-            double width = Math.Max(1, AssociatedObject.ActualWidth - SystemParameters.VerticalScrollBarWidth);
-            row.BringIntoView(new Rect(0, 0, Math.Min(row.ActualWidth, width), row.ActualHeight));
-        }
-        finally { adjustingArchiveVisibility = false; }
     }
 
     private void PreviewMouseLeftButtonDown(

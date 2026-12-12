@@ -60,4 +60,5 @@
     <StreamGeometry x:Key="Icon.Send">M3,3 L22,12 L3,21 L7,12 Z M7,12 L22,12</StreamGeometry>
     <StreamGeometry x:Key="Icon.Stop">M5,5 L19,5 L19,19 L5,19 Z</StreamGeometry>
     <StreamGeometry x:Key="Icon.Close">M5,5 L19,19 M19,5 L5,19</StreamGeometry>
+    <StreamGeometry x:Key="Icon.Delete">M4,6 L20,6 M9,6 L9,3 L15,3 L15,6 M6,6 L7,21 L17,21 L18,6 M10,9 L10,17 M14,9 L14,17</StreamGeometry>
 </ResourceDictionary>

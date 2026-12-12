@@ -2265,7 +2265,7 @@
   <data name="File.CannotOpenForWriting" xml:space="preserve"><value>Не вдалося відкрити файл для запису: {0}</value></data>
   <data name="Document.FileInUse" xml:space="preserve"><value>Файл використовується та недоступний для запису. Звільніть файл і повторіть збереження.</value></data>
   <data name="File.InvalidName" xml:space="preserve"><value>Введіть допустиме ім’я файлу без роздільників шляху, зарезервованих імен, крапки або пробілу в кінці.</value></data>
-  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Видалити вибрані об’єкти? Локальні файли та папки буде переміщено до кошика Windows. Для повернення використовуйте кошик. Якщо переміщення до кошика недоступне, операція завершиться помилкою без незворотного видалення.</value></data>
+  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Видалити вибрані об’єкти? Локальні файли та папки буде переміщено до кошика Windows. Їх можна відновити з кошика.</value></data>
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Відновити операції</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Відновити перервані локальні передавання та перейменування за журналами в цій папці? Зайняті імена не перезаписуються. Нещодавно видалені файли повертаються через кошик Windows.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Відновлення завершено. Наявні файли не перезаписувалися.</value></data>
@@ -2297,8 +2297,9 @@
   <data name="Recovery.RestoreCrash.Description" xml:space="preserve"><value>Відкрити збережену аварійну копію незбереженої роботи</value></data>
   <data name="Recovery.RestoreLock" xml:space="preserve"><value>Відновити знімок після скидання ключа</value></data>
   <data name="Recovery.RestoreLock.Description" xml:space="preserve"><value>Повернути захищену роботу з попереднім ключем</value></data>
-  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>Не вдалося визначити вільний обсяг кошика. Нічого не видалено. Перевірте налаштування кошика та повторіть спробу.</value></data>
-  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Кошик недоступний або весь вибраний набір у нього не вміщується. Видалити ВСІ вибрані об’єкти ({0}) незворотно? Відновити їх із кошика буде неможливо. Поки нічого не видалено.&#10;&#10;{1}</value></data>
+  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>{0}: не вдалося визначити вільне місце в кошику.</value></data>
+  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Не вдалося підтвердити, що кошик може вмістити весь вибраний набір. Видалити ВСІ вибрані об’єкти ({0}) незворотно? Відновити їх із кошика буде неможливо. Поки нічого не видалено.&#10;&#10;{1}</value></data>
+  <data name="Explorer.PermanentDeleteRemainingWarning" xml:space="preserve"><value>Windows не може перемістити решту об’єктів до кошика. Видалити їх незворотно ({0})? Уже переміщено до кошика: {1}. Відновити з кошика можна лише переміщені до нього об’єкти.</value></data>
   <data name="Explorer.RecycleSpaceLine" xml:space="preserve"><value>{0}: вибрано — {1:N2} МіБ; вільно в кошику — {2:N2} МіБ.</value></data>
   <data name="Explorer.DeletingPermanently" xml:space="preserve"><value>Незворотне видалення…</value></data>
   <data name="Explorer.PermanentDeleteFailed" xml:space="preserve"><value>Не вдалося незворотно видалити об’єкт. Уже видалені об’єкти неможливо відновити з кошика.</value></data>
@@ -2477,4 +2478,10 @@
   <data name="Explorer.Folders" xml:space="preserve"><value>Папки</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Згорнути всі вузли</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Наявна резервна копія має бути звичайним файлом.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Дії із запитанням</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Змінити запитання</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Змінити й надіслати</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Видалити із цього запитання</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Повідомлення після цього запитання буде видалено. Запитання — {0}, відповіді — {1}. Надіслати виправлене запитання?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Видалити це запитання й усе листування після нього? Запитання — {0}, відповіді — {1}.</value></data>
 </root>

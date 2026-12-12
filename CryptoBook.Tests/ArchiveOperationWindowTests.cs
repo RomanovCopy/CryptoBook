@@ -21,17 +21,17 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class ArchiveOperationWindowTests
 {
     [WpfFact]
-    public async Task CompiledDialogs_BindInFourLanguagesAndBothThemes_AndRunEncryptedRoundTrip()
+    public Task CompiledDialogs_BindInFourLanguagesAndBothThemes_AndRunEncryptedRoundTrip() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
         using var directory = new ArchiveTestDirectory();
         string sourceFolder = Directory.CreateDirectory(Path.Combine(directory.Path, "Выбранная папка")).FullName;
         string source = Path.Combine(sourceFolder, "Документ.txt");
         await File.WriteAllTextAsync(source, "Тест архива 🔐");
-        var app = System.Windows.Application.Current ?? new System.Windows.Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         foreach(string resource in new[] { "WindowStyles", "ControlStyles", "ButtonStyles", "ComboBoxStyles", "ThemedControls" })
@@ -111,7 +111,7 @@ public sealed class ArchiveOperationWindowTests
             Assert.Empty(listener.Errors);
         }
         finally { PresentationTraceSources.DataBindingSource.Listeners.Remove(listener); }
-    }
+    });
 
     private static void VerifyExplorerCommands(IContainer container, string source)
     {

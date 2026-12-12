@@ -1785,11 +1785,156 @@ public sealed partial class AiIntegrationTests
         finally { if(Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 
+    [WpfFact]
+    public async Task EditQuestion_AfterConfirmationRegeneratesFromRetainedHistoryAndKeepsNewDraft()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "CryptoBook-AI-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var confirmation = new HistoryConfirmationStub();
+            var (vm, _, runtime, _) = CreateAssistant(directory, messageService: confirmation);
+            using(vm)
+            {
+                runtime.CompleteImmediately = true;
+                var retainedFile = AiAttachmentService.Document("retained.txt", "earlier source");
+                var originalFile = AiAttachmentService.Document("original.txt", "source to remove");
+                var draftFile = AiAttachmentService.Document("draft.txt", "source for a future question");
+                vm.Attachments.Add(retainedFile);
+                vm.Prompt = "first question"; runtime.ReplyText = "first answer"; await vm.Send.ExecuteAsync();
+                vm.Attachments.Add(originalFile);
+                vm.Prompt = "second question"; runtime.ReplyText = "second answer"; await vm.Send.ExecuteAsync();
+                vm.Prompt = "third question"; runtime.ReplyText = "third answer"; await vm.Send.ExecuteAsync();
+                var previous = vm.Messages.ToArray();
+                vm.Prompt = "new draft";
+                vm.Attachments.Add(draftFile);
+
+                Assert.False(vm.EditQuestion.CanExecute(previous[1]));
+                vm.EditQuestion.Execute(previous[2]);
+                Assert.True(previous[2].IsEditing);
+                Assert.False(vm.Send.CanExecute(null));
+                Assert.Equal("second question", vm.EditedPrompt);
+                Assert.Same(originalFile, Assert.Single(vm.EditedAttachments));
+                vm.EditedPrompt = "corrected question";
+                vm.RemoveAttachment.Execute(originalFile);
+                string path = Path.Combine(directory, "replacement.txt");
+                File.WriteAllText(path, "replacement source");
+                await vm.AttachPaths.ExecuteAsync(new[] { path });
+                Assert.Equal("replacement source", Assert.Single(vm.EditedAttachments).Text);
+
+                await vm.SendEditedQuestion.ExecuteAsync();
+                Assert.Equal(LocalizationManager.Format("AI.EditQuestionWarning", 1, 2), confirmation.Warning);
+                Assert.Equal(previous, vm.Messages.ToArray());
+                Assert.True(previous[2].IsEditing);
+                Assert.Equal("corrected question", vm.EditedPrompt);
+                Assert.Equal(0, runtime.ResetContextCount);
+
+                confirmation.Accept = true;
+                runtime.ReplyText = "new answer";
+                await vm.SendEditedQuestion.ExecuteAsync();
+                Assert.Same(previous[0], vm.Messages[0]);
+                Assert.Same(previous[1], vm.Messages[1]);
+                Assert.Equal(new[] { "first question", "first answer", "corrected question", "new answer" },
+                    vm.Messages.Select(message => message.Content));
+                Assert.Equal(new[] { "first question", "first answer", "corrected question" }, runtime.LastConversation.Select(turn => turn.Content));
+                Assert.Same(retainedFile, Assert.Single(runtime.LastConversation[0].Attachments!));
+                Assert.Equal("replacement source", Assert.Single(runtime.LastConversation[2].Attachments!).Text);
+                Assert.Equal(1, runtime.ResetContextCount);
+                Assert.Equal("new answer", vm.GetSelectedText());
+                Assert.False(vm.IsEditingQuestion);
+                Assert.Empty(vm.EditedAttachments);
+                Assert.Equal("new draft", vm.Prompt);
+                Assert.Same(draftFile, Assert.Single(vm.Attachments));
+            }
+        }
+        finally { if(Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [WpfFact]
+    public async Task DeleteFromQuestion_ConfirmsSuffixAndResetsContextForTheNextRequest()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "CryptoBook-AI-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var confirmation = new HistoryConfirmationStub();
+            var (vm, _, runtime, _) = CreateAssistant(directory, messageService: confirmation);
+            using(vm)
+            {
+                runtime.CompleteImmediately = true;
+                vm.Prompt = "first question"; runtime.ReplyText = "first answer"; await vm.Send.ExecuteAsync();
+                vm.Prompt = "question without an answer"; runtime.ReplyText = ""; await vm.Send.ExecuteAsync();
+                vm.Attachments.Add(AiAttachmentService.Document("removed.txt", new string('a', 2000)));
+                vm.Prompt = "last question"; runtime.ReplyText = "last answer"; await vm.Send.ExecuteAsync();
+                var previous = vm.Messages.ToArray();
+                vm.Prompt = "follow-up";
+                vm.UpdateContextBudget();
+                int remainingBefore = vm.RemainingTokens;
+
+                await vm.DeleteFromQuestion.ExecuteAsync(previous[2]);
+                Assert.Equal(LocalizationManager.Format("AI.DeleteQuestionWarning", 2, 1), confirmation.Warning);
+                Assert.Equal(previous, vm.Messages.ToArray());
+                Assert.Equal(0, runtime.ResetContextCount);
+
+                confirmation.Accept = true;
+                await vm.DeleteFromQuestion.ExecuteAsync(previous[2]);
+                Assert.Equal(previous[..2], vm.Messages.ToArray());
+                Assert.Equal(1, runtime.ResetContextCount);
+                Assert.Equal("first answer", vm.GetSelectedText());
+                Assert.True(vm.RemainingTokens > remainingBefore);
+                Assert.True(runtime.IsLoaded);
+                await vm.Send.ExecuteAsync();
+                Assert.Equal(new[] { "first question", "first answer", "follow-up" }, runtime.LastConversation.Select(turn => turn.Content));
+                Assert.All(runtime.LastConversation, turn => Assert.Empty(turn.Attachments!));
+            }
+        }
+        finally { if(Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [WpfFact]
+    public async Task EditQuestion_CancelDiscardsChangesAndWorkspaceLockInvalidatesPendingConfirmation()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "CryptoBook-AI-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var confirmation = new HistoryConfirmationStub { Accept = true };
+            var (vm, _, runtime, keyReset) = CreateAssistant(directory, messageService: confirmation);
+            using(vm)
+            {
+                runtime.CompleteImmediately = true;
+                vm.Prompt = "original question"; await vm.Send.ExecuteAsync();
+                var question = vm.Messages[0];
+                vm.EditQuestion.Execute(question);
+                vm.EditedPrompt = "discarded text";
+                vm.CancelQuestionEdit.Execute(null);
+                Assert.False(question.IsEditing);
+                Assert.Equal("original question", question.Content);
+                Assert.Equal(0, confirmation.PromptCount);
+
+                vm.EditQuestion.Execute(question);
+                vm.EditedPrompt = "another version";
+                var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                confirmation.BeforeResult = () => result.Task;
+                var sending = vm.SendEditedQuestion.ExecuteAsync();
+                Assert.Equal(LocalizationManager.Format("AI.EditQuestionWarning", 0, 1), confirmation.Warning);
+                Assert.False(vm.ClearChat.CanExecute(null));
+                keyReset.Reset();
+                await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+                result.SetResult();
+                await sending;
+                Assert.Empty(vm.Messages);
+                Assert.False(vm.IsEditingQuestion);
+                Assert.Empty(vm.EditedPrompt);
+                Assert.Equal(0, runtime.ResetContextCount);
+                Assert.Equal("original question", Assert.Single(runtime.LastConversation).Content);
+            }
+        }
+        finally { if(Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
     private static (AiAssistantViewModel, AiSettingsStore, RuntimeStub, KeyResetStub) CreateAssistant(
         string directory, string? documentText = null, IRichTextBoxService? richTextEditor = null,
         MarkdownDocumentState? markdownState = null, IDocumentSession? documentSession = null, IPageNavigationService? navigation = null,
         IAiAttachmentPicker? attachmentPicker = null, ITextClipboardService? textClipboard = null,
-        IAiAttachmentService? attachmentService = null)
+        IAiAttachmentService? attachmentService = null, IMessageService? messageService = null)
     {
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "model.gguf");
@@ -1810,7 +1955,28 @@ public sealed partial class AiIntegrationTests
         var context = new AiEditorContext(editor, markdown, session, navigation ?? new Navigation());
         return (new AiAssistantViewModel(store, runtime, context, new AiSettingsWindowService(store, runtime), keyReset,
             Dispatcher.CurrentDispatcher, attachmentService ?? new AiAttachmentService([]),
-            attachmentPicker ?? new AttachmentPickerStub(), textClipboard ?? new TextClipboardStub(), new UriNavigation()), store, runtime, keyReset);
+            attachmentPicker ?? new AttachmentPickerStub(), textClipboard ?? new TextClipboardStub(), new UriNavigation(),
+            messageService ?? new HistoryConfirmationStub()), store, runtime, keyReset);
+    }
+
+    private sealed class HistoryConfirmationStub : IMessageService
+    {
+        public bool Accept { get; set; }
+        public string? Warning { get; private set; }
+        public int PromptCount { get; private set; }
+        public Func<Task>? BeforeResult { get; set; }
+
+        public async Task<Guid> ShowMessage(string title, string message, bool isCanceled = false)
+        {
+            Assert.True(isCanceled);
+            Warning = message;
+            PromptCount++;
+            if(BeforeResult is not null) await BeforeResult();
+            return Guid.NewGuid();
+        }
+
+        public bool ShowConfirmation(Guid id) => Accept;
+        public void CloseDialog(Guid id) { }
     }
 
     private sealed class AttachmentPickerStub : IAiAttachmentPicker

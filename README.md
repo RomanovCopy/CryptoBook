@@ -3,7 +3,7 @@
 [Русский](README.ru.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.1.6.1-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.1)
+[![Version](https://img.shields.io/badge/version-1.1.6.2-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.2)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -55,13 +55,13 @@ The [help progress](docs/help/PROGRESS.md) records validation separately from pu
 Screenshots show an illustrated travel journal and a page background. See the
 [capture notes and sample documents](docs/screenshots/README.md).
 
-## New in 1.1.6.1
+## New in 1.1.6.2
 
-- Restored in-app installation of unsigned CryptoBook updates. The updater verifies the installer against `SHA256SUMS.txt` from the same GitHub release before launching it.
-- File Explorer scrolls the selected archive into view even when its tree item is initially off-screen.
-- Archive operations use 7-Zip's result when it exits before reading the password, preserving successful results and reporting actual archive errors.
+- Edit or delete earlier questions in the local AI chat. Resending an edited question generates a fresh answer and asks for confirmation before removing later messages.
+- Delete files and folders from USB flash drives and other removable drives after confirming permanent deletion. If the Recycle Bin stops accepting items during an operation, the next prompt covers only the remaining items.
+- File Explorer preserves folder tree rows when an archive is mounted or closed, so it can keep the selected archive visible while scrolling.
 
-See the [release notes](docs/releases/v1.1.6.1.md) and [changelog](CHANGELOG.md).
+See the [release notes](docs/releases/v1.1.6.2.md) and [changelog](CHANGELOG.md).
 
 ## Main features
 
@@ -173,27 +173,27 @@ The installer is self-contained and does not require a separate .NET Desktop Run
 
 ## Download and run
 
-[CryptoBook 1.1.6.1 release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.1)
+[CryptoBook 1.1.6.2 release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.2)
 
 | File | Purpose |
 | --- | --- |
-| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/CryptoBook-Setup-1.1.6.1.exe) | Install or update CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/SHA256SUMS.txt) | Verify downloaded files |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.1/SIGNING-STATUS.txt) | Check the declared signing status |
+| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/CryptoBook-Setup-1.1.6.2.exe) | Install or update CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/SHA256SUMS.txt) | Verify downloaded files |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/SIGNING-STATUS.txt) | Check the declared signing status |
 
-The 1.1.6.1 installer and application are **not digitally signed**. Before running a download,
+Check the release signing status in `SIGNING-STATUS.txt`. Before running a download,
 compare its SHA-256 with the entry in `SHA256SUMS.txt`, for example:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.6.1.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.6.2.exe -Algorithm SHA256
 ```
 
-If you are using CryptoBook 1.1.5.9 or 1.1.6.0, run the 1.1.6.1 installer manually once
+If you are using CryptoBook 1.1.5.9 or 1.1.6.0, run the 1.1.6.2 installer manually once
 to restore in-app updates. For a portable upgrade, extract the new ZIP into a separate folder.
 
 The release also includes the license archive, FFmpeg/Flyleaf provenance archive, dependency
-lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.6.1.md) and
+lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.6.2.md) and
 [changelog](CHANGELOG.md).
 
 Portable uses the Windows user profile for preferences, recent/pinned paths and recovery;
@@ -218,14 +218,14 @@ dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
 dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c Release --no-restore -- --template-only
 
 # Self-contained single-file x64 build and installer (requires Inno Setup 6)
-./installer/Build-Installer.ps1 -Version 1.1.6.1
+./installer/Build-Installer.ps1 -Version 1.1.6.2
 ```
 
 `Run-ReleaseTests.ps1` runs all tests in fourteen isolated processes: AI integration, AI runtime,
 document search, worker cancellation, the batch rename window, archive operation and explorer windows, image editor window, help, image layout, window relationships, bookmark preview, the File Explorer Open with menu and the remaining tests. This prevents interference from process-wide WPF
-application state. Validation results for the 1.1.6.1 candidate are recorded in [the release notes](docs/releases/v1.1.6.1.md).
+application state. Validation results for the 1.1.6.2 candidate are recorded in [the release notes](docs/releases/v1.1.6.2.md).
 TRX reports are written to `artifacts/TestResults`; the installer is written to
-`artifacts/CryptoBook-Setup-1.1.6.1.exe`.
+`artifacts/CryptoBook-Setup-1.1.6.2.exe`.
 
 The project uses xUnit and STA tests for WPF. Compiler warnings and detected NuGet
 vulnerabilities are treated as errors.
@@ -261,7 +261,7 @@ starts the production workflow, which stores the verified release files as an ar
 Public release publication is a separate step after candidate approval and successful CI;
 the approved local installer is preserved.
 
-Release 1.1.6.1 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
+Release 1.1.6.2 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
 archive, dependency lock, SPDX SBOM, signing status and SHA-256 manifest.
 
 Operational release details are documented in [docs/PRODUCTION.md](docs/PRODUCTION.md).

@@ -183,10 +183,9 @@ public sealed class ThemeSettingsTests
     [InlineData("LightTheme")]
     [InlineData("DarkTheme")]
     [InlineData("SepiaTheme")]
-    public void GridViewColumnHeader_TemplateUsesThemeBrushesAndKeepsResizeGrip(
-        string resourceName)
+    public Task GridViewColumnHeader_TemplateUsesThemeBrushesAndKeepsResizeGrip(
+        string resourceName) => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         ResourceDictionary theme = LoadDictionary(
             $"/CryptoBook;component/Themes/{resourceName}.xaml");
@@ -239,7 +238,7 @@ public sealed class ThemeSettingsTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     [Fact]
     public void FileExplorer_ContextMenusReuseRichTextMenuStyles()
@@ -269,9 +268,8 @@ public sealed class ThemeSettingsTests
     }
 
     [WpfFact]
-    public void ThemedWindowStyle_UsesCanonicalApplicationIcon()
+    public Task ThemedWindowStyle_UsesCanonicalApplicationIcon() => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         ResourceDictionary theme = LoadDictionary(
             "/CryptoBook;component/Themes/DarkTheme.xaml");
@@ -295,7 +293,7 @@ public sealed class ThemeSettingsTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     [Fact]
     public void HyperlinkDialog_WindowSurfaceUsesDynamicThemeResources()
@@ -473,10 +471,9 @@ public sealed class ThemeSettingsTests
     [InlineData("LightTheme")]
     [InlineData("DarkTheme")]
     [InlineData("SepiaTheme")]
-    public void FileExplorerItemTemplates_UseThemeBrushesForEveryState(
-        string resourceName)
+    public Task FileExplorerItemTemplates_UseThemeBrushesForEveryState(
+        string resourceName) => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         ResourceDictionary theme = LoadDictionary(
             $"/CryptoBook;component/Themes/{resourceName}.xaml");
@@ -564,12 +561,11 @@ public sealed class ThemeSettingsTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     [WpfFact]
-    public void ThemeManager_InitializesAndReplacesActiveDictionary()
+    public Task ThemeManager_InitializesAndReplacesActiveDictionary() => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         var previousResources = app.Resources;
         var store = new ThemePreferenceStoreStub(ApplicationTheme.Dark);
         var windowsTheme = new WindowsThemeProviderStub(
@@ -606,12 +602,11 @@ public sealed class ThemeSettingsTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     [WpfFact]
-    public void ThemeManager_KeepsCanonicalWindowIconWhenThemeChanges()
+    public Task ThemeManager_KeepsCanonicalWindowIconWhenThemeChanges() => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         ResourceDictionary previousResources = app.Resources;
         var store = new ThemePreferenceStoreStub(ApplicationTheme.Dark);
         var windowsTheme = new WindowsThemeProviderStub(
@@ -649,12 +644,11 @@ public sealed class ThemeSettingsTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     [WpfFact]
-    public void SystemTheme_UsesWindowsApplicationMode()
+    public Task SystemTheme_UsesWindowsApplicationMode() => WpfTestApplication.RunAsync(app =>
     {
-        Application app = Application.Current ?? new Application();
         var previousResources = app.Resources;
         var store = new ThemePreferenceStoreStub(ApplicationTheme.System);
         var windowsTheme = new WindowsThemeProviderStub(
@@ -686,7 +680,7 @@ public sealed class ThemeSettingsTests
         {
             app.Resources = previousResources;
         }
-    }
+    });
 
     [Fact]
     public void SettingsModel_AppliesSelectedThemeAndClosesThroughManager()
@@ -738,11 +732,10 @@ public sealed class ThemeSettingsTests
     [WpfTheory]
     [InlineData(StartupScreen.Start, false)]
     [InlineData(StartupScreen.Editor, true)]
-    public void StartupScreenPreference_ControlsEmptyHomePresentation(
+    public Task StartupScreenPreference_ControlsEmptyHomePresentation(
         StartupScreen startupScreen,
-        bool expectedShowEditor)
+        bool expectedShowEditor) => WpfTestApplication.RunAsync(app =>
     {
-        var app = Application.Current ?? new Application();
         var store = new StartupScreenPreferenceStoreStub(startupScreen);
         using IContainer container = new Startup().ConfigureServices(
             app,
@@ -758,7 +751,7 @@ public sealed class ThemeSettingsTests
         Assert.Equal(
             startupScreen == StartupScreen.Editor,
             home.StartEditorAtActualSize);
-    }
+    });
 
     [Theory]
     [InlineData("meeting", "meeting")]
@@ -840,9 +833,8 @@ public sealed class ThemeSettingsTests
     }
 
     [WpfFact]
-    public void Startup_ResolvesSettingsModelWithWorkspaceFileOpener()
+    public Task Startup_ResolvesSettingsModelWithWorkspaceFileOpener() => WpfTestApplication.RunAsync(app =>
     {
-        var app = Application.Current ?? new Application();
         using IContainer container = new Startup().ConfigureServices(app);
         using ILifetimeScope scope = container.BeginLifetimeScope();
 
@@ -858,12 +850,11 @@ public sealed class ThemeSettingsTests
         Assert.True(
             fontFormatting.ChooseDocumentBackgroundImageCommand
                 .CanExecute(null));
-    }
+    });
 
     [WpfFact]
-    public async Task Startup_ImageLoaderReadsNormalizedLocalImage()
+    public Task Startup_ImageLoaderReadsNormalizedLocalImage() => WpfTestApplication.RunAsync(async app =>
     {
-        var app = Application.Current ?? new Application();
         using IContainer container = new Startup().ConfigureServices(app);
         using ILifetimeScope scope = container.BeginLifetimeScope();
         string imagePath = FindRepositoryFile(
@@ -880,7 +871,7 @@ public sealed class ThemeSettingsTests
         Assert.True(image.PixelWidth > 0);
         Assert.True(image.PixelHeight > 0);
         Assert.True(image.IsFrozen);
-    }
+    });
 
     [Fact]
     public void SettingsWindowService_ReusesOpenWindow()

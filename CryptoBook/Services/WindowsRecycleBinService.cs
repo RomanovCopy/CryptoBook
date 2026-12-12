@@ -83,20 +83,34 @@ public sealed class WindowsRecycleBinService : IRecycleBinService
             int performed = operation.PerformOperations();
             operation.GetAnyOperationsAborted(out bool aborted);
             var results = new List<FileOperationResult>();
+            bool recycleUnavailable = !permanent && IsRecycleUnavailable(performed);
+            bool otherFailure = false;
             foreach(RecyclingProgressSink sink in sinks)
             {
                 if(sink.Completed) results.Add(FileOperationResult.Ok(sink.RecycledPath));
+                else if(!permanent && (IsRecycleUnavailable(sink.Error) ||
+                    (sink.RefusedPermanentDeletion && (sink.Error >= 0 || IsCancellation(sink.Error)))))
+                {
+                    recycleUnavailable = true;
+                    results.Add(Failure(sink.Error < 0 ? Marshal.GetExceptionForHR(sink.Error)?.Message : null));
+                }
                 else if(sink.Error < 0 && !IsCancellation(sink.Error))
+                {
+                    otherFailure = true;
                     results.Add(Failure(Marshal.GetExceptionForHR(sink.Error)?.Message, permanent));
-                else if(sink.RefusedPermanentDeletion) results.Add(Failure());
+                }
             }
             int actualCompleted = sinks.Count(sink => sink.Completed);
             bool canceled = token.IsCancellationRequested || IsCancellation(performed) ||
-                (aborted && results.All(result => result.Success));
+                (aborted && !recycleUnavailable && results.All(result => result.Success));
             if(!canceled && results.All(result => result.Success) && actualCompleted != paths.Length)
                 results.Add(Failure(performed < 0 ? Marshal.GetExceptionForHR(performed)?.Message : null, permanent));
             return new(results, actualCompleted, 0, canceled, actualCompleted > 0)
-            { PermanentlyDeletedCount = sinks.Count(sink => sink.PermanentlyDeleted) };
+            {
+                PermanentlyDeletedCount = sinks.Count(sink => sink.PermanentlyDeleted),
+                RecycleFallbackPaths = recycleUnavailable && !otherFailure && !canceled
+                    ? paths.Where((_, index) => !sinks[index].Completed).ToArray() : []
+            };
         }
         catch(Exception exception)
         {
@@ -117,6 +131,20 @@ public sealed class WindowsRecycleBinService : IRecycleBinService
 
     private static bool IsCancellation(int result) =>
         result == Cancelled || result == unchecked((int)0x80270000) || result == unchecked((int)0x80270001);
+
+    private static bool IsRecycleUnavailable(int result) => result is NotSupported
+        or unchecked((int)0x80070070) // ERROR_DISK_FULL
+        or unchecked((int)0x80270022) // COPYENGINE_E_ACCESS_DENIED_DEST
+        or unchecked((int)0x80270024) // COPYENGINE_E_PATH_NOT_FOUND_DEST
+        or unchecked((int)0x80270026) // COPYENGINE_E_NET_DISCONNECT_DEST
+        or unchecked((int)0x80270028) // COPYENGINE_E_SHARING_VIOLATION_DEST
+        or unchecked((int)0x80270032) // COPYENGINE_E_DISK_FULL
+        or unchecked((int)0x80270033) // COPYENGINE_E_DISK_FULL_CLEAN
+        or unchecked((int)0x80270035) // COPYENGINE_E_RECYCLE_UNKNOWN_ERROR
+        or unchecked((int)0x80270036) // COPYENGINE_E_RECYCLE_FORCE_NUKE
+        or unchecked((int)0x80270037) // COPYENGINE_E_RECYCLE_SIZE_TOO_BIG
+        or unchecked((int)0x80270038) // COPYENGINE_E_RECYCLE_PATH_TOO_LONG
+        or unchecked((int)0x8027003A); // COPYENGINE_E_RECYCLE_BIN_NOT_FOUND
 
     private static FileOperationResult Failure(string? detail = null, bool permanent = false) => FileOperationResult.Fail(
         LocalizationManager.GetString(permanent ? "Explorer.PermanentDeleteFailed" : "Explorer.RecycleBinFailed") +

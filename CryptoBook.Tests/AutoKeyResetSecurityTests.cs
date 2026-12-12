@@ -23,7 +23,7 @@ public sealed class AutoKeyResetSecurityTests
     [InlineData("Pause")]
     [InlineData("Stop")]
     [InlineData("Unchanged")]
-    public async Task QueuedIdleReset_RechecksCurrentSettingsBeforeClearingKey(string change)
+    public Task QueuedIdleReset_RechecksCurrentSettingsBeforeClearingKey(string change) => WpfTestApplication.RunAsync(async app =>
     {
         using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
         key.SetKey("1234");
@@ -33,7 +33,7 @@ public sealed class AutoKeyResetSecurityTests
         using var service = new AutoKeyResetService(key, snapshot, session,
             DispatchProxy.Create<IRichTextBoxService, UnusedProxy>(), new FileTemplateRegistry([]),
             new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
-            dispatcher, Application.Current ?? new Application());
+            dispatcher, app);
         service.UpdateTimeout(TimeSpan.FromMinutes(1));
         service.Start();
         SetLastActivity(service, DateTimeOffset.UtcNow - TimeSpan.FromMinutes(2));
@@ -56,10 +56,10 @@ public sealed class AutoKeyResetSecurityTests
         Assert.Equal(!shouldReset, key.HasKey);
         Assert.Equal(!shouldReset, session.HasDocument);
         Assert.Equal(shouldReset, snapshot.Exists);
-    }
+    });
 
     [WpfFact]
-    public async Task NeverTimeout_PreservesKeyAfterInactivityButAllowsExplicitReset()
+    public Task NeverTimeout_PreservesKeyAfterInactivityButAllowsExplicitReset() => WpfTestApplication.RunAsync(async app =>
     {
         int previousMinutes = Properties.Settings.Default.KeyResetTimeoutMinutes;
         try
@@ -72,7 +72,7 @@ public sealed class AutoKeyResetSecurityTests
             using var service = new AutoKeyResetService(key, snapshot, session,
                 DispatchProxy.Create<IRichTextBoxService, UnusedProxy>(), new FileTemplateRegistry([]),
                 new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
-                new ImmediateDispatcher(), Application.Current ?? new Application());
+                new ImmediateDispatcher(), app);
             Assert.Equal(TimeSpan.Zero, service.Timeout);
             service.Start();
             service.NotifyActivity();
@@ -92,7 +92,7 @@ public sealed class AutoKeyResetSecurityTests
         {
             Properties.Settings.Default.KeyResetTimeoutMinutes = previousMinutes;
         }
-    }
+    });
 
     private static void SetLastActivity(AutoKeyResetService service, DateTimeOffset time) =>
         typeof(AutoKeyResetService).GetField("lastActivityUtc", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -103,7 +103,7 @@ public sealed class AutoKeyResetSecurityTests
             .Invoke(service, [null]);
 
     [WpfFact]
-    public async Task MixedWorkspace_ResetClosesOnlyEncryptedDocument_RegardlessOfActiveEditor()
+    public Task MixedWorkspace_ResetClosesOnlyEncryptedDocument_RegardlessOfActiveEditor() => WpfTestApplication.RunAsync(async app =>
     {
         foreach(bool encryptedIsMarkdown in new[] { false, true })
         foreach(bool encryptedIsActive in new[] { false, true })
@@ -127,7 +127,7 @@ public sealed class AutoKeyResetSecurityTests
             var snapshot = new SuccessfulSnapshot();
             using var service = new AutoKeyResetService(key, snapshot, session, editor, new FileTemplateRegistry([]),
                 new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
-                new ImmediateDispatcher(), Application.Current ?? new Application());
+                new ImmediateDispatcher(), app);
             Exception? resetFailure = null;
             service.SnapshotFailed += (_, error) => resetFailure = error;
             Assert.True(await service.ResetAsync(), $"markdown={encryptedIsMarkdown}, active={encryptedIsActive}: {resetFailure}");
@@ -145,7 +145,7 @@ public sealed class AutoKeyResetSecurityTests
             else
                 Assert.Equal("ordinary markdown", markdown.Text);
         }
-    }
+    });
 
     public class ParagraphProxy : DispatchProxy
     {
@@ -166,7 +166,7 @@ public sealed class AutoKeyResetSecurityTests
     }
 
     [WpfFact]
-    public async Task PlainDocument_KeyResetDoesNotTouchDocumentOrCreateProtectedSnapshot()
+    public Task PlainDocument_KeyResetDoesNotTouchDocumentOrCreateProtectedSnapshot() => WpfTestApplication.RunAsync(async app =>
     {
         using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
         key.SetKey("1234");
@@ -175,7 +175,7 @@ public sealed class AutoKeyResetSecurityTests
         using var service = new AutoKeyResetService(key, snapshot, session,
             DispatchProxy.Create<IRichTextBoxService, UnusedProxy>(), new FileTemplateRegistry([]),
             new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
-            new ImmediateDispatcher(), Application.Current ?? new Application());
+            new ImmediateDispatcher(), app);
         service.Start();
         Assert.True(await service.ResetAsync());
         Assert.False(key.HasKey);
@@ -183,17 +183,17 @@ public sealed class AutoKeyResetSecurityTests
         Assert.Equal(KeyResetState.Inactive, service.State);
         Assert.False(service.HasRetainedDocument);
         Assert.Equal(0, snapshot.CreateCount);
-    }
+    });
 
     [WpfFact]
-    public void StartupWithPendingSnapshot_AllowsNormalKeyEntryWithoutUnlockingApplication()
+    public Task StartupWithPendingSnapshot_AllowsNormalKeyEntryWithoutUnlockingApplication() => WpfTestApplication.RunAsync(app =>
     {
         using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
         using var service = new AutoKeyResetService(key, new FailingSnapshot { Exists = true },
             new SessionStub { Template = new PlainTextTemplate() },
             DispatchProxy.Create<IRichTextBoxService, UnusedProxy>(), new FileTemplateRegistry([]),
             new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
-            new ImmediateDispatcher(), Application.Current ?? new Application());
+            new ImmediateDispatcher(), app);
         service.Start();
         Assert.False(key.HasKey);
         Assert.False(Behaviors.WorkspaceLockPresentation.IsLocked(service.State, service.HasRetainedDocument));
@@ -203,7 +203,7 @@ public sealed class AutoKeyResetSecurityTests
         Assert.True(request.EnsureKeyAvailable());
         service.NotifyActivity();
         Assert.Equal(KeyResetState.Active, service.State);
-    }
+    });
 
     public class KeyEntryProxy : DispatchProxy
     {
@@ -218,13 +218,12 @@ public sealed class AutoKeyResetSecurityTests
     }
 
     [WpfFact]
-    public async Task SnapshotFailure_RevokesKeyAndKeepsUnsavedDocumentLockedUntilCorrectPassword()
+    public Task SnapshotFailure_RevokesKeyAndKeepsUnsavedDocumentLockedUntilCorrectPassword() => WpfTestApplication.RunAsync(async app =>
     {
         using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
         key.SetKey("1234");
         var session = new SessionStub();
         var snapshot = new FailingSnapshot();
-        var app = Application.Current ?? new Application();
         using var service = new AutoKeyResetService(key, snapshot, session,
             DispatchProxy.Create<IRichTextBoxService, UnusedProxy>(), new FileTemplateRegistry([]),
             new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
@@ -247,10 +246,10 @@ public sealed class AutoKeyResetSecurityTests
         Assert.True(session.HasDocument);
         Assert.False(service.HasRetainedDocument);
         Assert.Equal(0, snapshot.ReadCount);
-    }
+    });
 
     [WpfFact]
-    public async Task CancellationDuringSnapshot_DoesNotReopenWorkspace()
+    public Task CancellationDuringSnapshot_DoesNotReopenWorkspace() => WpfTestApplication.RunAsync(async app =>
     {
         using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
         key.SetKey("old-key");
@@ -259,13 +258,13 @@ public sealed class AutoKeyResetSecurityTests
             new FailingSnapshot { Failure = new OperationCanceledException() }, session,
             DispatchProxy.Create<IRichTextBoxService, UnusedProxy>(), new FileTemplateRegistry([]),
             new Lazy<IWorkspaceFileOpenService>(() => throw new InvalidOperationException()),
-            new ImmediateDispatcher(), Application.Current ?? new Application());
+            new ImmediateDispatcher(), app);
         Assert.False(await service.ResetAsync());
         Assert.Equal(KeyResetState.KeyReset, service.State);
         Assert.False(key.HasKey);
         Assert.True(await service.TryUnlockAsync("old-key".AsMemory()));
         Assert.True(session.HasDocument);
-    }
+    });
 
     private sealed class FailingSnapshot : ILockSnapshotService
     {

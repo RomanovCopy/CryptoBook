@@ -22,6 +22,7 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class MarkdownTests
 {
     [WpfFact]
@@ -411,9 +412,8 @@ public sealed class MarkdownTests
     }
 
     [WpfFact]
-    public void SideMenu_AllowsHomeAndMarkdownNavigationWhileMarkdownIsOpen()
+    public Task SideMenu_AllowsHomeAndMarkdownNavigationWhileMarkdownIsOpen() => WpfTestApplication.RunAsync(app =>
     {
-        var app = Application.Current ?? new Application();
         using Autofac.IContainer container =
             new Startup().ConfigureServices(app);
         var navigation = new NavigationServiceStub("MarkdownEditor");
@@ -455,7 +455,7 @@ public sealed class MarkdownTests
 
         ((IWorkspaceDocumentSession)session).CloseCurrent();
         Assert.False(markdown.Command.CanExecute(null));
-    }
+    });
 
     private static IRichTextBoxService CreateEditor() =>
         new RichTextBoxService(

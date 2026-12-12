@@ -1,11 +1,17 @@
 using CryptoBook.Behaviors;
+using CryptoBook.Converters;
 using CryptoBook.DTO;
+using CryptoBook.Interfaces;
 using CryptoBook.Models;
 
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
@@ -100,6 +106,7 @@ public sealed class FileExplorerTreeViewInteractionTests
 
         item.ApplyTemplate();
         item.UpdateLayout();
+        Assert.IsType<ContentPresenter>(item.Template.FindName("PART_Header", item));
         ItemsPresenter presenter = Assert.IsType<ItemsPresenter>(
             item.Template.FindName("ItemsHost", item));
 
@@ -123,6 +130,36 @@ public sealed class FileExplorerTreeViewInteractionTests
         Assert.Contains(
             "<behaviors:FileExplorerTreeInteractionBehavior SelectedDirectory=\"{Binding SelectedItem}\"/>",
             xaml);
+    }
+
+    [WpfFact]
+    public void MountingAndClosingArchivePreservesExistingTreeItemsSource()
+    {
+        var parent = CreateDirectory(@"C:\Work");
+        var folder = CreateDirectory(@"C:\Work\Subfolder");
+        var archive = CreateDirectory(@"C:\Work\Files.zip");
+        archive.Parent = parent;
+        var physical = new ObservableCollection<IContainerSystemItem> { folder };
+        var converter = new FileExplorerTreeChildrenConverter();
+        object ItemsSource(params IContainerSystemItem[] archives) =>
+            converter.Convert([physical, parent, archives], typeof(object), null!, CultureInfo.InvariantCulture);
+
+        object itemsSource = ItemsSource();
+        var view = CollectionViewSource.GetDefaultView(itemsSource);
+        var actions = new List<NotifyCollectionChangedAction>();
+        view.CollectionChanged += (_, args) => actions.Add(args.Action);
+
+        Assert.Same(itemsSource, ItemsSource(archive));
+        Assert.Equal([folder, archive], view.Cast<IContainerSystemItem>());
+        Assert.Equal([NotifyCollectionChangedAction.Add], actions);
+
+        var anotherFolder = CreateDirectory(@"C:\Work\Another folder");
+        physical.Add(anotherFolder);
+        Assert.Equal([folder, anotherFolder, archive], view.Cast<IContainerSystemItem>());
+        Assert.Same(itemsSource, ItemsSource());
+        Assert.Equal([folder, anotherFolder], view.Cast<IContainerSystemItem>());
+        Assert.Equal([NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Add,
+            NotifyCollectionChangedAction.Remove], actions);
     }
 
     [Fact]

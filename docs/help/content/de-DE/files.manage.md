@@ -21,11 +21,13 @@ Aktualisieren Sie anschließend die Liste und prüfen Sie den vollständigen Pfa
 
 ## Löschen
 
-Wählen Sie lokale Objekte und dann **Löschen**. Die App ermittelt zuerst die Größe der gesamten Auswahl und vergleicht sie mit dem freien Papierkorblimit auf jedem Datenträger. Bei ausreichend Platz bestätigen Sie das Verschieben in den Papierkorb. Passt die gesamte Auswahl nicht hinein oder ist kein Papierkorb verfügbar, bietet eine gesonderte Warnung das endgültige Löschen **aller ausgewählten Objekte** an. Vor der Bestätigung wird nichts gelöscht; **Abbrechen** lässt die gesamte Auswahl unverändert. Kann das Limit nicht ermittelt werden, wird der Vorgang mit einer Meldung beendet. Die App leert vorhandene Papierkorbeinträge nicht selbst.
+Wählen Sie lokale Objekte und dann **Löschen**. Kann der Windows-Papierkorb die gesamte Auswahl aufnehmen, bestätigen Sie das Verschieben. Ist der Papierkorb nicht verfügbar, reicht der Platz nicht aus oder lässt sich der freie Platz nicht ermitteln, bietet die App das endgültige Löschen **aller ausgewählten lokalen Objekte** an. Falls der Papierkorb während des Vorgangs keine weiteren Objekte annimmt, gilt eine neue Bestätigung nur für die übrigen Objekte. Bei Abbruch bleiben diese am ursprünglichen Speicherort. Bereits verschobene Objekte bleiben im Papierkorb.
+
+Dateien und Ordner auf Wechseldatenträgern wie USB-Sticks und Speicherkarten werden nach der Bestätigung endgültig gelöscht.
 
 Öffnen Sie zum Zurückholen den Windows-**Papierkorb**, markieren Sie die Objekte und wählen Sie **Wiederherstellen**. Sie kehren in ihre ursprünglichen Ordner zurück. Bei Abbruch eines laufenden Stapels oder einem Fehler können einige Objekte bereits im Papierkorb liegen, während andere unverändert bleiben. Bereits verschobene Objekte stellen Sie im Papierkorb wieder her. Nach dem Leeren des Papierkorbs oder endgültigem Löschen daraus entfällt diese normale Wiederherstellung.
 
-Für Android und andere entfernte Quellen bleibt die separate Warnung vor endgültigem Löschen bestehen. Bei gemischter Auswahl gelangen lokale Objekte in den Papierkorb; entfernte folgen den Geräteregeln.
+Für Android und andere entfernte Quellen erscheint eine separate Warnung vor endgültigem Löschen. Bei gemischter Auswahl gelten für lokale Objekte die obigen Regeln und für entfernte Objekte die Regeln des jeweiligen Geräts.
 
 ## Unterbrochene Vorgänge wiederherstellen
 

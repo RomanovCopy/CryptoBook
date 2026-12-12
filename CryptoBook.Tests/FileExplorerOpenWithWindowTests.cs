@@ -22,16 +22,16 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class FileExplorerOpenWithWindowTests
 {
     [WpfFact]
-    public async Task OpenWith_ShowsRegisteredCommandsInTheFolderContextMenu()
+    public Task OpenWith_ShowsRegisteredCommandsInTheFolderContextMenu() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
         using var directory = new ArchiveTestDirectory();
         Directory.CreateDirectory(Path.Combine(directory.Path, "Папка"));
         File.WriteAllText(Path.Combine(directory.Path, "Текст.txt"), "test");
-        var app = Application.Current ?? new Application();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         app.Resources["CurrentMargin"] = new Thickness(10, 2, 10, 2);
@@ -117,7 +117,7 @@ public sealed class FileExplorerOpenWithWindowTests
             foreach(var dictionary in dictionaries)
                 app.Resources.MergedDictionaries.Remove(dictionary);
         }
-    }
+    });
 
     private static ContextMenu OpenContextMenu(ListView list, ISystemItem item, ISystemItem? other = null)
     {

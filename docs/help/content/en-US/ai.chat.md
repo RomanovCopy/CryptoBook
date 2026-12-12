@@ -12,6 +12,12 @@ The chat is in the AI panel on the right. Questions, replies and sent attachment
 
 Replies appear progressively. If the model provides separate reasoning, expand **Model reasoning** to view it; it remains separate from the final answer. For an empty reply, read the status message. Reasoning settings depend on the model.
 
+## Edit or delete a question
+
+Open the **⋯** menu beside your question and choose **Edit question**. Update the text or attachments, then choose **Edit and send**. If messages follow the question, the confirmation shows how many questions and answers will be deleted. After you confirm, the model answers again using the conversation up to the revised question.
+
+**Delete from this question** removes the selected question, its attachments, and all later messages. Confirm the deletion in the dialog. To discard your edits, choose **Cancel** in the question editor. The draft for a new message is kept separately.
+
 ## Select and copy
 
 Check messages beside **You** and **AI assistant**. You can select questions, answers or several messages. The latest nonempty reply is selected automatically until you change the selection manually; manual selection survives the next request.

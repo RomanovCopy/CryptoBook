@@ -14,6 +14,7 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class FileExplorerArchitectureTests
 {
     [Fact]
@@ -415,10 +416,8 @@ public sealed class FileExplorerArchitectureTests
     }
 
     [WpfFact]
-    public void PersistentFileSelection_UsesHandlerWithoutDialogResult()
+    public Task PersistentFileSelection_UsesHandlerWithoutDialogResult() => WpfTestApplication.RunAsync(app =>
     {
-        var app = System.Windows.Application.Current ??
-            new System.Windows.Application();
         using IContainer container = new Startup().ConfigureServices(app);
         MediaCatalogSelection? selection = null;
         var context = new WindowContext(new Dictionary<string, object?>
@@ -455,7 +454,7 @@ public sealed class FileExplorerArchitectureTests
         {
             viewModel.Closed.Execute(null);
         }
-    }
+    });
 
     [Fact]
     public void ExplorerAndCoordinator_DoNotInterpretProviderLocatorsAsNativePaths()
@@ -492,7 +491,10 @@ public sealed class FileExplorerArchitectureTests
         Assert.Contains("FileExplorerSelectionPolicy.GetDeletionWarningKey(items)", modelSource);
         string coordinatorSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "FileOperationCoordinator.cs"));
-        Assert.Contains("Explorer.RecoverableDeleteWarning", coordinatorSource);
+        string localOperationsSource = File.ReadAllText(FindRepositoryFile(
+            "CryptoBook", "Services", "LocalFileOperationService.cs"));
+        Assert.Contains("_localOperations.DeleteAsync", coordinatorSource);
+        Assert.Contains("Explorer.RecoverableDeleteWarning", localOperationsSource);
         Assert.Contains("ShowConfirmation(confirmationId)", modelSource);
     }
 

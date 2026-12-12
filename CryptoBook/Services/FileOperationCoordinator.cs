@@ -11,7 +11,6 @@ namespace CryptoBook.Services
         private readonly IFileConflictResolver _conflictResolver;
         private readonly IStorageFacade _storage;
         private readonly LocalFileOperationService _localOperations;
-        private readonly IMessageService? _messageService;
 
         public FileOperationCoordinator(
             IFileManagerService fileManager,
@@ -25,27 +24,8 @@ namespace CryptoBook.Services
             _progressDialog = progressDialog ?? throw new ArgumentNullException(nameof(progressDialog));
             _conflictResolver = conflictResolver ?? throw new ArgumentNullException(nameof(conflictResolver));
             _storage = storageFacade ?? new StorageFacade([new LocalStorageProvider()]);
-            _messageService = messageService;
             _localOperations = new LocalFileOperationService(_fileManager, _storage,
-                recycleBin ?? new WindowsRecycleBinService(), ConfirmLocalDeletionAsync);
-        }
-
-        private async Task<bool> ConfirmLocalDeletionAsync(RecycleBinDeletionPlan plan, IReadOnlyList<string> paths, CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            if(_messageService is null) return plan.Fits;
-            string message = plan.Fits
-                ? LocalizationManager.GetString("Explorer.RecoverableDeleteWarning")
-                : LocalizationManager.Format("Explorer.PermanentDeleteWholeSelectionWarning", paths.Count,
-                    string.Join(Environment.NewLine, plan.Volumes.Select(volume =>
-                        LocalizationManager.Format("Explorer.RecycleSpaceLine", volume.VolumePath,
-                            volume.RequiredBytes / (1024.0 * 1024), volume.AvailableBytes!.Value / (1024.0 * 1024)))));
-            if(paths.Count == 1)
-                message += Environment.NewLine + Environment.NewLine + paths[0];
-            Guid id = await _messageService.ShowMessage(LocalizationManager.GetString(
-                plan.Fits ? "Common.Delete" : "Explorer.PermanentDeleteTitle"), message, true);
-            token.ThrowIfCancellationRequested();
-            return _messageService.ShowConfirmation(id);
+                recycleBin ?? new WindowsRecycleBinService(), messageService);
         }
 
         public async Task<FileOperationBatchResult> TransferAsync(

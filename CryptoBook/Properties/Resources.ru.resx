@@ -1398,7 +1398,7 @@
   <data name="File.CannotOpenForWriting" xml:space="preserve"><value>Не удалось открыть файл для записи: {0}</value></data>
   <data name="Document.FileInUse" xml:space="preserve"><value>Файл используется и недоступен для записи. Освободите файл и повторите сохранение.</value></data>
   <data name="File.InvalidName" xml:space="preserve"><value>Введите допустимое имя файла без разделителей пути, зарезервированных имён, точки или пробела в конце.</value></data>
-  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Удалить выбранные объекты? Локальные файлы и папки будут перемещены в корзину Windows. Для возврата используйте корзину. Если перемещение в корзину недоступно, операция завершится ошибкой без безвозвратного удаления.</value></data>
+  <data name="Explorer.RecoverableDeleteWarning" xml:space="preserve"><value>Удалить выбранные объекты? Локальные файлы и папки будут перемещены в корзину Windows. Для возврата используйте корзину.</value></data>
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Восстановить операции</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Восстановить прерванные локальные передачи и переименования по журналам в этой папке? Занятые имена не перезаписываются. Недавно удалённые файлы возвращаются через корзину Windows.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Восстановление завершено. Существующие файлы не перезаписывались.</value></data>
@@ -1430,8 +1430,9 @@
   <data name="Recovery.RestoreCrash.Description" xml:space="preserve"><value>Открыть сохранённую аварийную копию несохранённой работы</value></data>
   <data name="Recovery.RestoreLock" xml:space="preserve"><value>Восстановить снимок после сброса ключа</value></data>
   <data name="Recovery.RestoreLock.Description" xml:space="preserve"><value>Вернуть защищённую работу с прежним ключом</value></data>
-  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>Не удалось определить свободный объём корзины. Ничего не удалено. Проверьте настройки корзины и повторите попытку.</value></data>
-  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Корзина недоступна или весь выбранный набор в неё не помещается. Удалить ВСЕ выбранные объекты ({0}) безвозвратно? Восстановить их из корзины будет невозможно. Пока ничего не удалено.&#10;&#10;{1}</value></data>
+  <data name="Explorer.RecycleSpaceUnknown" xml:space="preserve"><value>{0}: не удалось определить свободное место в корзине.</value></data>
+  <data name="Explorer.PermanentDeleteWholeSelectionWarning" xml:space="preserve"><value>Не удалось подтвердить, что корзина может принять всю выборку. Удалить ВСЕ выбранные объекты ({0}) безвозвратно? Восстановить их из корзины будет невозможно. Пока ничего не удалено.&#10;&#10;{1}</value></data>
+  <data name="Explorer.PermanentDeleteRemainingWarning" xml:space="preserve"><value>Windows не может переместить оставшиеся объекты в корзину. Удалить их безвозвратно ({0})? Уже перемещено в корзину: {1}. Восстановить из корзины можно только перемещённые туда объекты.</value></data>
   <data name="Explorer.RecycleSpaceLine" xml:space="preserve"><value>{0}: выбрано — {1:N2} МиБ; свободно в корзине — {2:N2} МиБ.</value></data>
   <data name="Explorer.DeletingPermanently" xml:space="preserve"><value>Безвозвратное удаление…</value></data>
   <data name="Explorer.PermanentDeleteFailed" xml:space="preserve"><value>Не удалось безвозвратно удалить объект. Уже удалённые объекты невозможно восстановить из корзины.</value></data>
@@ -1610,4 +1611,10 @@
   <data name="Explorer.Folders" xml:space="preserve"><value>Папки</value></data>
   <data name="Explorer.CollapseAll" xml:space="preserve"><value>Свернуть все узлы</value></data>
   <data name="Security.InvalidBackupFile" xml:space="preserve"><value>Существующая резервная копия должна быть обычным файлом.</value></data>
+  <data name="AI.QuestionActions" xml:space="preserve"><value>Действия с вопросом</value></data>
+  <data name="AI.EditQuestion" xml:space="preserve"><value>Изменить вопрос</value></data>
+  <data name="AI.SendEditedQuestion" xml:space="preserve"><value>Изменить и отправить</value></data>
+  <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Удалить с этого вопроса</value></data>
+  <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Сообщения после этого вопроса будут удалены. Вопросы — {0}, ответы — {1}. Отправить исправленный вопрос?</value></data>
+  <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Удалить этот вопрос и всю переписку после него? Вопросы — {0}, ответы — {1}.</value></data>
 </root>
