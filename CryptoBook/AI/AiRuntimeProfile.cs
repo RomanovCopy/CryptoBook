@@ -13,6 +13,12 @@ public sealed record AiRuntimeOptions(int ContextLength, int GpuLayers, uint Bat
         BatchSize is >= 32 and <= 256 && UBatchSize is >= 32 and <= 128 && UBatchSize <= BatchSize &&
         Threads is >= 0 and <= 1024 && BatchThreads is >= 0 and <= 1024 && (!CpuBackend || GpuLayers == 0) &&
         !(PerformanceBoost && PowerSaving);
+
+    // A retry can use fewer layers or a shorter context than the initial inspection suggested.
+    internal AiModelSettings ApplyPlacement(AiModelSettings settings) => settings with
+    {
+        ContextLength = ContextLength, MemoryMode = AiMemoryMode.Manual, GpuLayers = GpuLayers
+    };
 }
 
 internal sealed record AiModelInspection(AiMemoryPlan Plan, Dictionary<string, string> Metadata, string HardwareKey);

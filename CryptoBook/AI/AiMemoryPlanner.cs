@@ -14,9 +14,18 @@ public static class AiMemoryPlanner
 {
     private const long MiB = 1024L * 1024, GiB = 1024 * MiB;
 
-    public static AiMemoryPlan Create(AiModelSettings settings, IReadOnlyDictionary<string, string> metadata)
+    internal static (long GpuBytes, long RamBytes, string GpuName) ReadBudget()
     {
         var (gpuBytes, gpuName) = ReadGpuBudget();
+        return (gpuBytes, ReadAvailableRam(), gpuName);
+    }
+
+    public static AiMemoryPlan Create(AiModelSettings settings, IReadOnlyDictionary<string, string> metadata)
+        => Create(settings, metadata, ReadBudget());
+
+    internal static AiMemoryPlan Create(AiModelSettings settings, IReadOnlyDictionary<string, string> metadata,
+        (long GpuBytes, long RamBytes, string GpuName) budget)
+    {
         metadata.TryGetValue("general.architecture", out string? architecture);
         string prefix = architecture ?? "llama";
         int layers = ReadInt(metadata, prefix + ".block_count", 80);
@@ -27,7 +36,7 @@ public static class AiMemoryPlanner
         int valueLength = ReadInt(metadata, prefix + ".attention.value_length", keyLength);
         long cachePerLayer = (long)settings.ContextLength * kvHeads * (keyLength + valueLength) * 2;
         return Calculate(settings.MemoryMode, settings.GpuLayers, new FileInfo(settings.ModelPath).Length,
-            layers, cachePerLayer, gpuBytes, ReadAvailableRam(), gpuName);
+            layers, cachePerLayer, budget.GpuBytes, budget.RamBytes, budget.GpuName);
     }
 
     public static AiMemoryPlan Calculate(AiMemoryMode mode, int manualLayers, long modelBytes,

@@ -171,8 +171,8 @@
       },
       "Microsoft.Extensions.AI.Abstractions": {
         "type": "Transitive",
-        "resolved": "10.11.0",
-        "contentHash": "h4DX/TdJU4fk1GGaf19n6Kujkj6VXbGeL4UEOsQ8+ZJC5fVApPauokCtvBP684BYbczUYZQNfo1mbmyHG4WVSg=="
+        "resolved": "11.1.0",
+        "contentHash": "LM+MEQoOk7r+QPXSWPePg6WY9qYKLa2kDyzsV6lkpoMCSifrrO5+XlqFmOPKRnqRQKjssVznBtRc2KkAC9U23A=="
       },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {
         "type": "Transitive",
@@ -273,8 +273,8 @@
       },
       "System.Numerics.Tensors": {
         "type": "Transitive",
-        "resolved": "10.0.13",
-        "contentHash": "E4JC7KcY4j1yx9uy8tVsHlGThnwLdUWtUz6aLHCqbN/jbtwbwbZgnVEF9atUr/7ynFCbo8Rbij056Y9bWM9ALg=="
+        "resolved": "11.0.1",
+        "contentHash": "uPSmX+cg54OfWRVcMgadiGC7UaZ4GE06YraiR0AFKbwafCq95qCJq+apW7BU2cgN3CDp4jJhKNCStTukRSeX9Q=="
       },
       "Vortice.D3DCompiler": {
         "type": "Transitive",
@@ -376,10 +376,12 @@
           "Markdig": "[1.6.0, )",
           "MaterialDesignThemes": "[5.4.1-ci1521, )",
           "Microsoft.Data.Sqlite": "[11.0.0, )",
+          "Microsoft.Extensions.AI.Abstractions": "[11.1.0, )",
           "Microsoft.Xaml.Behaviors.Wpf": "[1.1.161, )",
           "Mono.Posix.NETStandard": "[5.20.1-preview, )",
           "SQLitePCLRaw.bundle_e_sqlite3": "[3.0.5, )",
-          "System.Management": "[11.0.0, )"
+          "System.Management": "[11.0.0, )",
+          "System.Numerics.Tensors": "[11.0.1, )"
         }
       }
     },

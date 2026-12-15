@@ -101,31 +101,25 @@ internal static partial class AiProgram
                         else if(request.Command is "probe" or "generate" or "load")
                         {
                             engine ??= new(request.Options);
-                            var settings = request.Settings with { ContextLength = request.Options.ContextLength,
-                                MemoryMode = AiMemoryMode.Manual, GpuLayers = request.Options.GpuLayers };
-                            IReadOnlyList<AiTurn> turns;
+                            var settings = request.Options.ApplyPlacement(request.Settings);
+                            var progress = new AiInlineProgress<float>(value => messages.Writer.TryWrite(new("progress", Progress: value)));
                             if(request.Command == "probe")
+                                await engine.ProbeAsync(settings, progress, operation.Token).ConfigureAwait(false);
+                            else if(request.Command == "load")
+                                await engine.LoadAsync(settings, progress, operation.Token).ConfigureAwait(false);
+                            else
                             {
-                                settings = settings with { MaxTokens = 8, Temperature = 0, SystemPrompt = "", UseReasoning = false, ReuseContext = false };
-                                turns = [new("user", "Say OK.")];
+                                var turns = request.Turns.Select(turn => turn.ToTurn()).ToArray();
+                                void ReportUsage(AiTokenUsage usage) => messages.Writer.TryWrite(new("usage", Usage: usage));
+                                engine.TokenUsageChanged += ReportUsage;
+                                try
+                                {
+                                    await engine.GenerateAsync(settings, turns,
+                                        text => messages.Writer.TryWrite(new("text", Text: text)), progress, operation.Token,
+                                        text => messages.Writer.TryWrite(new("reasoning", Text: text))).ConfigureAwait(false);
+                                }
+                                finally { engine.TokenUsageChanged -= ReportUsage; }
                             }
-                            else turns = request.Turns.Select(turn => turn.ToTurn()).ToArray();
-                            void ReportUsage(AiTokenUsage usage)
-                            {
-                                if(request.Command == "generate") messages.Writer.TryWrite(new("usage", Usage: usage));
-                            }
-                            engine.TokenUsageChanged += ReportUsage;
-                            try
-                            {
-                                if(request.Command == "load")
-                                    await engine.LoadAsync(settings,
-                                        new AiInlineProgress<float>(value => messages.Writer.TryWrite(new("progress", Progress: value))), operation.Token).ConfigureAwait(false);
-                                else await engine.GenerateAsync(settings, turns,
-                                    text => { if(request.Command == "generate") messages.Writer.TryWrite(new("text", Text: text)); },
-                                    new AiInlineProgress<float>(value => messages.Writer.TryWrite(new("progress", Progress: value))), operation.Token,
-                                    text => { if(request.Command == "generate") messages.Writer.TryWrite(new("reasoning", Text: text)); }).ConfigureAwait(false);
-                            }
-                            finally { engine.TokenUsageChanged -= ReportUsage; }
                         }
                         else return 2;
                         resourceWatchStop.Cancel();

@@ -89,6 +89,36 @@ public sealed class AdaptiveAiInferenceTests : IDisposable
         Assert.Contains(runtime.Notices, notice => notice.ResourceKey == "AI.AutoReducedContext");
     }
 
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(0, false)]
+    public async Task Preload_UsesSelectedPlacementForProbeLoadAndFirstReply(int layers, bool reuse)
+    {
+        var settings = Settings with { ReuseContext = reuse, SystemPrompt = "private instruction" };
+        var selected = new AiRuntimeOptions(2048, layers, 128, 32, false, CpuBackend: layers == 0);
+        Store.Save(new(AiRuntimeProfileStore.Key(settings, Inspection.HardwareKey), settings.ModelPath, selected, DateTime.UtcNow));
+        using var runtime = Create();
+        await runtime.LoadAsync(settings, null, CancellationToken.None);
+        await Generate(runtime, settings);
+
+        Assert.Equal(new[] { "inspect", "probe", "load", "generate" }, requests.Select(request => request.Command));
+        Assert.Empty(requests[1].Settings.SystemPrompt);
+        Assert.All(requests.Skip(1), request =>
+        {
+            var applied = request.Options.ApplyPlacement(request.Settings);
+            Assert.Equal(AiMemoryMode.Manual, applied.MemoryMode);
+            Assert.Equal(2048, applied.ContextLength);
+            Assert.Equal(layers, applied.GpuLayers);
+            Assert.Equal(reuse, applied.ReuseContext);
+            var plan = AiMemoryPlanner.Create(applied, new Dictionary<string, string>
+                { ["general.architecture"] = "qwen3", ["qwen3.block_count"] = "36" }, (4L << 30, 8L << 30, "GPU"));
+            Assert.Equal(36, plan.TotalLayers);
+            Assert.Equal(layers, plan.GpuLayers);
+            Assert.Equal(4L << 30, plan.AvailableGpuBytes);
+            Assert.Equal(8L << 30, plan.AvailableRamBytes);
+        });
+    }
+
     [Fact]
     public async Task ReasoningSetting_IsSentForEachRequestEvenWhenWorkerIsReused()
     {
