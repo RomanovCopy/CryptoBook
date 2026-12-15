@@ -1,5 +1,6 @@
 using Autofac;
 
+using CryptoBook.Behaviors;
 using CryptoBook.DTO;
 using CryptoBook.Infrastructure;
 using CryptoBook.Injections;
@@ -11,11 +12,15 @@ using CryptoBook.Validation;
 using CryptoBook.ViewModels;
 using CryptoBook.Views;
 
+using Microsoft.Xaml.Behaviors;
+
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -28,6 +33,71 @@ namespace CryptoBook.Tests;
 public sealed class ArchiveExplorerWindowTests
 {
     private ExceptionDispatchInfo? dispatcherFailure;
+
+    [WpfFact]
+    public Task TreeSelection_FollowsLateArchiveRowsBeyondTheViewport() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dispatcher = new WpfDispatcherService(app.Dispatcher);
+        var monitor = DispatchProxy.Create<IDirectoryMonitoringService, FileExplorerDeviceAvailabilityTests.PassiveProxy>();
+        DirectoryItem Folder(string path, DirectoryItem? parent = null) =>
+            new(dispatcher, monitor, null!, null!) { FullPath = path, Name = Path.GetFileName(path), Parent = parent };
+
+        var root = Folder(@"C:\Tree");
+        var parent = Folder(@"C:\Tree\Archive folder", root);
+        var archive = Folder("archive://session/Files.zip", parent);
+        foreach(var branch in new[] { root, parent })
+        {
+            await branch.AddChildAsync(Enumerable.Range(0, 256)
+                .Select(index => Folder(Path.Combine(branch.FullPath, $"Folder {index}"), branch)), item => item.FullPath);
+            branch.IsExpanded = true;
+        }
+
+        var styles = new ResourceDictionary { Source = new Uri("/CryptoBook;component/Styles/TreeViewStyles.xaml", UriKind.Relative) };
+        var tree = new TreeView
+        {
+            Style = (Style)styles["DiskTree_TreeViewStyle"],
+            ItemTemplate = (HierarchicalDataTemplate)XamlReader.Parse("""
+                <HierarchicalDataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                                          ItemsSource="{Binding DirectoryChildren}">
+                    <TextBlock Text="{Binding Name}"/>
+                </HierarchicalDataTemplate>
+                """),
+            Items = { root }
+        };
+        var behavior = new FileExplorerTreeInteractionBehavior();
+        Interaction.GetBehaviors(tree).Add(behavior);
+        var window = new Window { Content = tree, Width = 420, Height = 250, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        try
+        {
+            archive.IsSelected = true;
+            behavior.SelectedDirectory = archive;
+            // Let the dispatcher drain before publishing each missing level, as with delayed bindings.
+            await Dispatcher.Yield(DispatcherPriority.SystemIdle);
+            await root.AddChildAsync([parent], item => item.FullPath);
+            await Dispatcher.Yield(DispatcherPriority.SystemIdle);
+            await parent.AddChildAsync([archive], item => item.FullPath);
+            await UntilAsync(() => TreeSelectionIssue(tree, archive, parent) is null,
+                "The pending archive selection did not resume.", () => TreeSelectionIssue(tree, archive, parent));
+            Assert.True(Descendants<TreeViewItem>(tree).Count() < root.Children.Count);
+
+            // Switch back before the other archive is published. Its delayed insertion
+            // must not take selection or scroll the current archive out of view.
+            var other = Folder("archive://other/Late.zip", root);
+            archive.IsSelected = false;
+            other.IsSelected = true;
+            behavior.SelectedDirectory = other;
+            await Dispatcher.Yield(DispatcherPriority.SystemIdle);
+            other.IsSelected = false;
+            archive.IsSelected = true;
+            behavior.SelectedDirectory = archive;
+            await Dispatcher.Yield(DispatcherPriority.SystemIdle);
+            await root.AddChildAsync([other], item => item.FullPath);
+            await Dispatcher.Yield(DispatcherPriority.SystemIdle);
+            Assert.Null(TreeSelectionIssue(tree, archive, parent));
+        }
+        finally { window.Close(); }
+    });
 
     [WpfFact]
     public Task VisibleExplorer_BrowsesPreviewsCopiesAndNavigates_AndPromptsForPassword() => WpfTestApplication.RunAsync(async app =>
@@ -107,6 +177,7 @@ public sealed class ArchiveExplorerWindowTests
             await UntilAsync(() => TreeSelectionIssue(tree, archiveDirectory, sourceParent) is null,
                 "The opened archive was not selected and visible under its parent in the folder tree.",
                 () => TreeSelectionIssue(tree, archiveDirectory, sourceParent));
+            Assert.Null(TreeSelectionIssue(tree, archiveDirectory, sourceParent));
             using(var otherScope = container.BeginLifetimeScope(builder =>
                 builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()))))
             {
@@ -125,6 +196,7 @@ public sealed class ArchiveExplorerWindowTests
             await UntilAsync(() => vm.CurrentPath == inner.FullPath && TreeSelectionIssue(tree, inner, archiveDirectory) is null,
                 "The archive folder was not opened, selected and visible in the folder tree.",
                 () => TreeSelectionIssue(tree, inner, archiveDirectory));
+            Assert.Null(TreeSelectionIssue(tree, inner, archiveDirectory));
             var file = inner.Children.OfType<IFileItem>().Single(file => file.Name == "Текст");
             vm.SelectedListItem = file;
             vm.SelectedItemsSnapshot = [file];

@@ -12,6 +12,13 @@ internal sealed class AiTextInferenceContext(LLamaContext context) : IDisposable
     private readonly List<LLamaToken> evaluated = [];
     internal int LastReusedTokens { get; private set; }
 
+    internal void ClearAfterProbe()
+    {
+        context.NativeHandle.MemoryClear(data: true);
+        evaluated.Clear();
+        LastReusedTokens = 0;
+    }
+
     internal static int CommonPrefix(IReadOnlyList<LLamaToken> cached, IReadOnlyList<LLamaToken> prompt)
     {
         // Always evaluate the last input token to obtain current logits, even for an identical request.
@@ -33,7 +40,7 @@ internal sealed class AiTextInferenceContext(LLamaContext context) : IDisposable
             if(evictedPrefix || (int)context.NativeHandle.MemorySequenceMaxPosition(LLamaSeqId.Zero) >= past)
                 past = 0;
         }
-        if(past == 0) context.NativeHandle.MemoryClear();
+        if(past == 0 && evaluated.Count > 0) context.NativeHandle.MemoryClear();
         evaluated.RemoveRange(past, evaluated.Count - past);
         LastReusedTokens = past;
         var batch = new LLamaBatch();

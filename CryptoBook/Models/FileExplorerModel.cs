@@ -1236,7 +1236,6 @@ namespace CryptoBook.Models
                 ClearNavigationFailure();
                 container.IsSelected = true;
                 container.IsExpanded = true;
-                container.IsLoaded = true;
                 ObserveCurrentContainerAvailability(container);
                 string? persistentDirectory = ArchiveStorageProvider.IsArchive(requestedLocation)
                     ? _archives!.PersistentDirectory(requestedLocation) : targetPath;
@@ -1721,17 +1720,25 @@ namespace CryptoBook.Models
                 children,
                 item => item.FullPath,
                 token);
-            if(result.Success)
-                return result;
+            if(!result.Success)
+            {
+                // FileSystemWatcher may have added some entries during enumeration.
+                // Compare provider identities once per entry, including in large folders.
+                (string Provider, string Key) Identity(ISystemItem item)
+                {
+                    StorageLocation location = _storage.Resolve(item.FullPath);
+                    return (location.ProviderId, _storage.GetProvider(location).GetComparisonKey(location));
+                }
 
-            // FileSystemWatcher может успеть добавить элементы между BrowseAsync
-            // и пакетным добавлением. Совпавший итоговый снимок считается успехом.
-            return children.All(item => container.Children.Any(existing =>
-                _storage.AreEquivalent(
-                    _storage.Resolve(existing.FullPath),
-                    _storage.Resolve(item.FullPath))))
-                    ? FileOperationResult.Ok()
-                    : result;
+                var existing = container.Children.Select(Identity).ToHashSet();
+                if(!children.All(item => existing.Contains(Identity(item))))
+                    return result;
+            }
+
+            // Ancestors are loaded here too. Navigation refreshes the destination and
+            // rechecks a parent if a requested child is missing from its snapshot.
+            container.IsLoaded = true;
+            return FileOperationResult.Ok();
         }
 
         private bool TryValidateDirectoryName(string name, out string error)

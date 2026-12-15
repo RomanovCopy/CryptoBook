@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6.3 - 2026-12-15
+
+- The local AI assistant reads the vocabulary once to plan memory use. With context reuse enabled, the first question uses memory already allocated during model warm-up.
+- File Explorer now scrolls to the selected archive even when its row loads after you open a large folder.
+- When you revisit a folder, File Explorer reuses the parent folders it has already loaded. It refreshes a parent if the requested item is missing.
+- Updated `Microsoft.Extensions.AI.Abstractions` to 11.1.0 and `System.Numerics.Tensors` to 11.0.1.
+
+Full comparison: [v1.1.6.2...v1.1.6.3](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.6.2...v1.1.6.3)
+
 ## 1.1.6.2 - 2026-12-12
 
 - The local AI chat can edit and resend earlier questions, including attachments, or delete a question and all later messages after confirmation.

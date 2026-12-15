@@ -20,6 +20,7 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
         this.items = items;
     }
 
+    internal ArchiveWorkspace Workspaces => service.Workspaces;
     public string Id => ProviderId;
     public string Scheme => Id;
     public StorageProviderCapabilities Capabilities => StorageProviderCapabilities.Browse |

@@ -42,9 +42,13 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
     public Task LoadAsync(AiModelSettings settings, IProgress<float>? loadProgress, CancellationToken cancellationToken)
         => RunAsync(settings, [], _ => { }, loadProgress, cancellationToken, preload: true);
 
+    internal Task ProbeAsync(AiModelSettings settings, IProgress<float>? loadProgress, CancellationToken cancellationToken)
+        => RunAsync(settings with { MaxTokens = 8, Temperature = 0, SystemPrompt = "", UseReasoning = false },
+            [new("user", "Say OK.")], _ => { }, loadProgress, cancellationToken, probe: true);
+
     private async Task RunAsync(AiModelSettings settings, IReadOnlyList<AiTurn> conversation,
         Action<string> onText, IProgress<float>? loadProgress, CancellationToken cancellationToken,
-        Action<string>? onReasoning = null, bool preload = false)
+        Action<string>? onReasoning = null, bool preload = false, bool probe = false)
     {
         settings.Validate();
         var images = conversation.SelectMany(turn => turn.Attachments ?? []).Where(file => file.IsImage).ToArray();
@@ -80,10 +84,17 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
                 UnloadCore();
                 try
                 {
-                    using(var vocabulary = await LLamaWeights.LoadFromFileAsync(parameters with
-                        { VocabOnly = true, GpuLayerCount = 0 }, cancellationToken).ConfigureAwait(false))
-                        LastMemoryPlan = AiMemoryPlanner.Create(settings, vocabulary.Metadata);
-                    parameters.GpuLayerCount = LastMemoryPlan.GpuLayers;
+                    // The isolated worker already has a placement from inspect. Only a
+                    // standalone automatic load needs metadata before loading the weights.
+                    var budget = AiMemoryPlanner.ReadBudget();
+                    if(settings.MemoryMode == AiMemoryMode.Automatic)
+                    {
+                        using var vocabulary = await LLamaWeights.LoadFromFileAsync(parameters with
+                            { VocabOnly = true, GpuLayerCount = 0 }, cancellationToken).ConfigureAwait(false);
+                        LastMemoryPlan = AiMemoryPlanner.Create(settings, vocabulary.Metadata, budget);
+                        parameters.GpuLayerCount = LastMemoryPlan.GpuLayers;
+                    }
+                    else if(settings.MemoryMode == AiMemoryMode.CpuOnly) parameters.GpuLayerCount = 0;
                     parameters.NoKqvOffload = parameters.GpuLayerCount == 0;
                     parameters.OpOffload = parameters.GpuLayerCount != 0;
                     for(int attempt = 0; ; attempt++)
@@ -95,36 +106,37 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
                             break;
                         }
                         catch(LLama.Exceptions.LoadWeightsFailedException) when(
-                            runtimeOptions is null && settings.MemoryMode == AiMemoryMode.Automatic && parameters.GpuLayerCount > 0 && attempt < 2)
+                            runtimeOptions is null && LastMemoryPlan is { } plan && parameters.GpuLayerCount > 0 && attempt < 2)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             parameters.GpuLayerCount = attempt == 0 ? parameters.GpuLayerCount / 2 : 0;
                             parameters.NoKqvOffload = parameters.GpuLayerCount == 0;
                             parameters.OpOffload = parameters.GpuLayerCount != 0;
-                            double fraction = (double)parameters.GpuLayerCount / (LastMemoryPlan.TotalLayers + 1);
-                            LastMemoryPlan = LastMemoryPlan with { GpuLayers = parameters.GpuLayerCount,
-                                EstimatedGpuWeightBytes = (long)(LastMemoryPlan.ModelBytes * fraction),
-                                EstimatedRamWeightBytes = (long)(LastMemoryPlan.ModelBytes * (1 - fraction)) };
+                            double fraction = (double)parameters.GpuLayerCount / (plan.TotalLayers + 1);
+                            LastMemoryPlan = plan with { GpuLayers = parameters.GpuLayerCount,
+                                EstimatedGpuWeightBytes = (long)(plan.ModelBytes * fraction),
+                                EstimatedRamWeightBytes = (long)(plan.ModelBytes * (1 - fraction)) };
                         }
                     }
+                    LastMemoryPlan ??= AiMemoryPlanner.Create(settings, weights.Metadata, budget);
                     loadedPath = settings.ModelPath;
                     loadedLayers = settings.GpuLayers;
                     loadedMemoryMode = settings.MemoryMode;
                     loadedContextLength = settings.ContextLength;
                 }
-                catch(OperationCanceledException) { throw; }
-                catch(Exception e) { throw new AiException("AI.LoadFailed", e); }
+                catch(OperationCanceledException) { UnloadCore(); throw; }
+                catch(Exception e) { UnloadCore(); throw new AiException("AI.LoadFailed", e); }
             }
             cancellationToken.ThrowIfCancellationRequested();
             parameters.GpuLayerCount = LastMemoryPlan?.GpuLayers ?? settings.GpuLayers;
             parameters.NoKqvOffload = parameters.GpuLayerCount == 0;
             parameters.OpOffload = parameters.GpuLayerCount != 0;
             parameters = ApplyContextCompatibility(parameters, weights.Metadata, LastMemoryPlan!.TotalLayers);
-            if(!settings.ReuseContext || images.Length > 0) ResetContextCore();
+            if(probe || !settings.ReuseContext || images.Length > 0) ResetContextCore();
             if(preload)
             {
-                if(settings.ReuseContext)
-                    await Task.Run(() => textContext ??= new(weights.CreateContext(parameters)), cancellationToken).ConfigureAwait(false);
+                if(settings.ReuseContext && textContext is null)
+                    await Task.Run(() => textContext = new AiTextInferenceContext(CreateContext(weights, parameters)), cancellationToken).ConfigureAwait(false);
                 loadProgress?.Report(1);
                 return;
             }
@@ -189,7 +201,10 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
                     }
                     int generatedTokens = 0;
                     long lastUsageUpdate = Environment.TickCount64;
-                    void ReportUsage() => TokenUsageChanged?.Invoke(new(settings.ContextLength, inputTokens, generatedTokens));
+                    void ReportUsage()
+                    {
+                        if(!probe) TokenUsageChanged?.Invoke(new(settings.ContextLength, inputTokens, generatedTokens));
+                    }
                     ReportUsage();
                     int outputTokens = settings.OutputTokenLimit(inputTokens);
                     LastTiming = null;
@@ -207,12 +222,12 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
                     IAsyncEnumerable<string> generation;
                     if(images.Length > 0)
                     {
-                        context = weights.CreateContext(parameters);
+                        context = CreateContext(weights, parameters);
                         generation = InferVisionAsync(context, imageChunks!, sampling, outputTokens, cancellationToken);
                     }
-                    else if(settings.ReuseContext)
+                    else if(probe || settings.ReuseContext)
                     {
-                        textContext ??= new(weights.CreateContext(parameters));
+                        textContext ??= new(CreateContext(weights, parameters));
                         generation = textContext.InferAsync(promptTokens!, sampling, outputTokens, cancellationToken);
                     }
                     else
@@ -246,6 +261,13 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
                     context?.Dispose();
                 }
             }, cancellationToken).ConfigureAwait(false);
+            if(probe)
+            {
+                // Retain the allocation only. No test tokens or KV state may reach the chat.
+                cancellationToken.ThrowIfCancellationRequested();
+                if(settings.ReuseContext) textContext!.ClearAfterProbe();
+                else ResetContextCore();
+            }
         }
         catch
         {
@@ -259,6 +281,16 @@ public sealed class LocalAiInferenceService : IAiInferenceService, IAiTokenUsage
             IsBusy = false;
             gate.Release();
         }
+    }
+
+    private static LLamaContext CreateContext(LLamaWeights weights, ModelParams parameters)
+    {
+        var context = weights.CreateContext(parameters);
+        // A failed native allocation can return a managed wrapper with a null handle.
+        // Reject this candidate before attempting to decode or clear its memory.
+        if(!context.NativeHandle.IsInvalid) return context;
+        context.Dispose();
+        throw new AiException("AI.LoadFailed");
     }
 
     private sealed class TokenCountingPipeline(bool protect, Action<LLamaToken> onToken) : DefaultSamplingPipeline

@@ -17,6 +17,8 @@ public sealed class ArchiveSnapshotTests
     {
         using var directory = new ArchiveTestDirectory();
         var service = directory.CreateService();
+        string workRoot = service.Workspaces.Root;
+        Assert.True(ArchivePathPolicy.IsWithin(directory.Path, workRoot));
         var archives = new ArchiveStorageProvider(service, DispatchProxy.Create<ISystemItemCreateService, ArchiveUpdatingTests.UnusedItems>());
         var portable = DispatchProxy.Create<IMemoryProvider, MemoryProvider>();
         var memory = (MemoryProvider)portable;
@@ -29,12 +31,14 @@ public sealed class ArchiveSnapshotTests
         {
             var root = await archives.MountSourceAsync(owner, source, storage, null, default);
             outerSnapshot = archives.SourcePath(root);
+            Assert.True(ArchivePathPolicy.IsWithin(workRoot, outerSnapshot));
             Assert.Equal(new StorageLocation("portable", "root"), archives.GetParent(root));
             Assert.Equal("Phone/outer.zip!/", archives.FormatDisplayPath(root));
             Assert.False(archives.CanEdit(root));
             var nestedFile = Assert.Single(await archives.GetChildrenAsync(root));
             var nested = await archives.MountSourceAsync(owner, nestedFile.Location, storage, null, default);
             innerSnapshot = archives.SourcePath(nested);
+            Assert.True(ArchivePathPolicy.IsWithin(workRoot, innerSnapshot));
             Assert.Equal(root, archives.GetParent(nested));
             Assert.Equal("Phone/outer.zip!/inner.zip!/", archives.FormatDisplayPath(nested));
             var document = Assert.Single(await archives.GetChildrenAsync(nested));
@@ -45,12 +49,16 @@ public sealed class ArchiveSnapshotTests
             // Exercise archive -> portable transfer through a verified local extraction.
             var copied = await new TransferEngine(storage).CopyAsync(document.Location, new("portable", "destination"));
             Assert.True(copied.Success, copied.ErrorMessage);
+            Assert.NotNull(memory.UploadedFrom);
+            Assert.True(ArchivePathPolicy.IsWithin(workRoot, memory.UploadedFrom));
+            Assert.False(File.Exists(memory.UploadedFrom));
             Assert.Equal("nested document", System.Text.Encoding.UTF8.GetString(memory.Uploaded!));
         }
         finally { archives.CloseOwner(owner); }
         Assert.NotNull(outerSnapshot);
         Assert.False(File.Exists(outerSnapshot));
         Assert.False(File.Exists(innerSnapshot));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(workRoot));
         Assert.Equal(Zip("inner.zip", Zip("document.txt", "nested document"u8.ToArray())).Length, memory.Bytes.Length);
     }
 
@@ -66,6 +74,7 @@ public sealed class ArchiveSnapshotTests
         var storage = new StorageFacade([new LocalStorageProvider(), archives, portable]);
         await Assert.ThrowsAsync<InvalidDataException>(() => archives.MountSourceAsync(Guid.NewGuid(),
             new("portable", "opaque"), storage, null, default));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(archives.Workspaces.Root));
     }
 
     private static byte[] Zip(string name, byte[] content)
@@ -81,6 +90,7 @@ public sealed class ArchiveSnapshotTests
     {
         public byte[] Bytes { get; set; } = [];
         public byte[]? Uploaded { get; private set; }
+        public string? UploadedFrom { get; private set; }
         public int DeclaredExtraBytes { get; set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
         {
@@ -95,6 +105,7 @@ public sealed class ArchiveSnapshotTests
         };
         private async Task<FileOperationResult> UploadAsync(StorageLocation source)
         {
+            UploadedFrom = source.OpaqueId;
             Uploaded = await File.ReadAllBytesAsync(source.OpaqueId);
             return FileOperationResult.Ok();
         }

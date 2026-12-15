@@ -1,7 +1,7 @@
 # Third-party notices
 
 CryptoBook uses the third-party components listed below. This notice is based
-on the dependency locks and bundled archive engine for CryptoBook 1.1.6.2 and was updated on 2026-12-12. A package's own license
+on the dependency locks and bundled archive engine for CryptoBook 1.1.6.3 and was updated on 2026-12-15. A package's own license
 and notices control if this summary differs
 from them. CryptoBook does not claim ownership of third-party software.
 
@@ -86,8 +86,9 @@ Project: <https://github.com/xoofx/markdig>. License text:
   is based on llama.cpp commit `c0c7e147e7efa6c5858754b47259ba4880f8a906`.
   Project: <https://github.com/SciSharp/LLamaSharp>. Exact notices:
   `LICENSES/LLAMASHARP-0.30.0-LICENSE.txt` and `LICENSES/LLAMA-CPP-LICENSE.txt`.
-- `Microsoft.Extensions.AI.Abstractions` 10.11.0;
-  `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Bcl.AsyncInterfaces`,
+- `Microsoft.Extensions.AI.Abstractions` 11.1.0 and `System.Numerics.Tensors`
+  11.0.1 — Microsoft Corporation.
+- `Microsoft.Extensions.Logging.Abstractions`, `Microsoft.Bcl.AsyncInterfaces`,
   and `Microsoft.Bcl.Memory` 10.0.13 — Microsoft and .NET Foundation contributors.
 
 - Self-contained Microsoft .NET Runtime and Windows Desktop Runtime 10.0.15 —

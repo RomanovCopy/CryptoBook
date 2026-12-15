@@ -225,6 +225,7 @@ public sealed class WpdStorageProviderTests
     {
         public IReadOnlyList<WpdDeviceInfo> Devices { get; init; } = [];
         public Dictionary<(string Device, string Path), WpdStorageEntry> Entries { get; } = [];
+        public List<string> BrowsedPaths { get; } = [];
         public Dictionary<(string Device, string Path), byte[]> Content { get; } = [];
         public bool CopyToLocalCalled { get; private set; }
         public bool CopyFromLocalCalled { get; private set; }
@@ -248,6 +249,7 @@ public sealed class WpdStorageProviderTests
             string containerRelativePath,
             CancellationToken cancellationToken = default)
         {
+            BrowsedPaths.Add(containerRelativePath);
             string prefix = containerRelativePath == "/"
                 ? "/"
                 : containerRelativePath.TrimEnd('/') + "/";

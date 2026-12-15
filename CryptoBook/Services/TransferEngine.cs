@@ -32,7 +32,9 @@ public sealed class TransferEngine: ITransferEngine
         {
             if(destinationProvider is not ILocalTransferProvider pusher)
                 return FileOperationResult.Fail(ArchivePathPolicy.Text("LocalOnly"));
-            string workspace = ArchiveWorkspace.CreateTransient("archive-transfer");
+            var archiveProvider = sourceProvider as ArchiveStorageProvider ?? destinationProvider as ArchiveStorageProvider;
+            var workspaces = archiveProvider?.Workspaces ?? new ArchiveWorkspace();
+            string workspace = workspaces.CreateTransient("archive-transfer");
             try
             {
                 var local = new StorageLocation(StorageLocation.LocalProviderId, Path.Combine(workspace, "payload"));

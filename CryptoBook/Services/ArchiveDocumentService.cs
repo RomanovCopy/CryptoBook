@@ -70,7 +70,7 @@ public sealed class ArchiveDocumentService: IService, IDisposable
     {
         if(template is SecureFileTemplate)
         {
-            string temporary = CreateWorkspace();
+            string temporary = archives.Workspaces.CreateTransient("archive-document");
             try
             {
                 string encrypted = Path.Combine(temporary, "protected.cbook");
@@ -98,7 +98,7 @@ public sealed class ArchiveDocumentService: IService, IDisposable
         var location = StorageLocation.Parse(path);
         if(!archives.CanEdit(location) || !versions.TryGetValue(path, out string? hash))
             throw new IOException(ArchivePathPolicy.Text("SaveAsRequired"));
-        string temporary = CreateWorkspace();
+        string temporary = archives.Workspaces.CreateTransient("archive-document");
         try
         {
             string replacement = Path.Combine(temporary, "replacement");
@@ -132,11 +132,6 @@ public sealed class ArchiveDocumentService: IService, IDisposable
             versions[path] = await archives.GetSourceHashAsync(location, CancellationToken.None);
         }
         finally { await ArchiveService.RemoveWorkspaceAsync(temporary); }
-    }
-
-    private static string CreateWorkspace()
-    {
-        return ArchiveWorkspace.CreateTransient("archive-document");
     }
 
     private void OnDocumentChanged(object? sender, PropertyChangedEventArgs args)

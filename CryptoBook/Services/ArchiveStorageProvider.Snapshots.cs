@@ -22,14 +22,13 @@ public sealed partial class ArchiveStorageProvider
         long retainedBytes = mounts.Values.Where(mount => mount.Owner == owner && mount.Workspace is not null)
             .Sum(mount => new FileInfo(mount.Session.ArchivePath).Length);
         if(metadata.Size > maximum - retainedBytes) throw new IOException(ArchivePathPolicy.Text("ExtractionLimit"));
-        string parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CryptoBook", "ArchiveWork");
-        string workspace = ArchiveWorkspace.CreateTransient("archive-snapshot");
+        string workspace = Workspaces.CreateTransient("archive-snapshot");
         try
         {
             string name = ArchivePathPolicy.ValidateEntry(metadata.Name);
             if(name.Contains('\\')) throw new InvalidDataException(ArchivePathPolicy.Text("UnsafePath"));
             string path = Path.Combine(workspace, name);
-            if(new DriveInfo(Path.GetPathRoot(parent)!).AvailableFreeSpace < metadata.Size + 16L * 1024 * 1024)
+            if(new DriveInfo(Path.GetPathRoot(workspace)!).AvailableFreeSpace < metadata.Size + 16L * 1024 * 1024)
                 throw new IOException(ArchivePathPolicy.Text("NotEnoughSpace"));
             await using(var input = await storage.GetProvider(source).OpenRawReadAsync(source, token))
             await using(var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))

@@ -3,7 +3,7 @@
 [English](README.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Версия](https://img.shields.io/badge/version-1.1.6.2-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.2)
+[![Версия](https://img.shields.io/badge/version-1.1.6.3-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.3)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -54,13 +54,13 @@ CryptoBook объединяет форматированный текстовы�
 Скриншоты показывают дневник путешествия с иллюстрацией и фоном страницы.
 [Описание съёмки и примеры документов](docs/screenshots/README.md).
 
-## Новое в 1.1.6.2
+## Новое в 1.1.6.3
 
-- В локальном AI-чате можно редактировать и удалять отправленные вопросы. При повторной отправке модель отвечает заново, а удаление последующих сообщений требует подтверждения.
-- Файлы и папки на флешках и других съёмных дисках удаляются безвозвратно после подтверждения. Если корзина перестаёт принимать файлы во время операции, повторное подтверждение касается только оставшихся объектов.
-- Проводник сохраняет строки дерева папок при открытии и закрытии архивов, чтобы выбранный архив оставался виден при прокрутке.
+- Локальный AI-помощник один раз читает словарь для расчёта памяти. Если включено повторное использование контекста, помощник использует для первого вопроса память, выделенную при загрузке модели.
+- Проводник прокручивает дерево к выбранному архиву, даже если его строка появляется с задержкой при открытии большой папки.
+- При повторном переходе в папку Проводник использует уже загруженные родительские папки. Если нужного элемента нет в списке, Проводник обновляет содержимое соответствующей папки.
 
-Подробнее — в [описании релиза](docs/releases/v1.1.6.2.md) и [истории изменений](CHANGELOG.md).
+Подробнее — в [описании релиза](docs/releases/v1.1.6.3.md) и [истории изменений](CHANGELOG.md).
 
 ## Основные возможности
 
@@ -164,27 +164,27 @@ Argon2id и AES-256-GCM; снимки обычных документов — Wi
 
 ## Скачать и запустить
 
-[Страница релиза CryptoBook 1.1.6.2](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.2)
+[Страница релиза CryptoBook 1.1.6.3](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.3)
 
 | Файл | Назначение |
 | --- | --- |
-| [Установщик Windows x64](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/CryptoBook-Setup-1.1.6.2.exe) | Установка или обновление CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/CryptoBook-win-x64.zip) | Распакуйте в отдельную папку и запустите `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/SHA256SUMS.txt) | Проверка загруженных файлов |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.2/SIGNING-STATUS.txt) | Заявленный статус цифровой подписи |
+| [Установщик Windows x64](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/CryptoBook-Setup-1.1.6.3.exe) | Установка или обновление CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/CryptoBook-win-x64.zip) | Распакуйте в отдельную папку и запустите `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/SHA256SUMS.txt) | Проверка загруженных файлов |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/SIGNING-STATUS.txt) | Заявленный статус цифровой подписи |
 
 Статус цифровой подписи указан в `SIGNING-STATUS.txt`. Перед запуском
 сравните SHA-256 загруженного файла с соответствующей записью в `SHA256SUMS.txt`, например:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.6.2.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.6.3.exe -Algorithm SHA256
 ```
 
-Если у вас CryptoBook 1.1.5.9 или 1.1.6.0, один раз запустите установщик 1.1.6.2 вручную,
+Если у вас CryptoBook 1.1.5.9 или 1.1.6.0, один раз запустите установщик 1.1.6.3 вручную,
 чтобы восстановить встроенные обновления. Для обновления portable распакуйте новый ZIP в отдельную папку.
 
 В релиз также входят архив лицензий, архив происхождения FFmpeg/Flyleaf, файл зафиксированных
-зависимостей и SPDX SBOM. См. [описание релиза](docs/releases/v1.1.6.2.md) и
+зависимостей и SPDX SBOM. См. [описание релиза](docs/releases/v1.1.6.3.md) и
 [историю изменений](CHANGELOG.md).
 
 Portable хранит настройки, пути недавних/закреплённых файлов и восстановление в профиле Windows;
@@ -212,14 +212,14 @@ dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c R
 Для self-contained x64-сборки и установщика требуется Inno Setup 6:
 
 ```powershell
-./installer/Build-Installer.ps1 -Version 1.1.6.2
+./installer/Build-Installer.ps1 -Version 1.1.6.3
 ```
 
 `Run-ReleaseTests.ps1` выполняет все тесты в четырнадцати отдельных процессах: интеграция AI, жизненный цикл AI,
 поиск в документе, отмена worker, окно группового переименования, окна архивных операций и проводника, окно редактора изображений, справка, размещение изображений, связи окон, предпросмотр закладок, меню «Открыть с помощью» в проводнике и остальные тесты. Это исключает взаимное влияние глобального состояния
-WPF-приложения. Результаты проверки кандидата 1.1.6.2 приведены в [описании релиза](docs/releases/v1.1.6.2.md).
+WPF-приложения. Результаты проверки кандидата 1.1.6.3 приведены в [описании релиза](docs/releases/v1.1.6.3.md).
 TRX-отчёты сохраняются в `artifacts/TestResults`, установщик — в
-`artifacts/CryptoBook-Setup-1.1.6.2.exe`.
+`artifacts/CryptoBook-Setup-1.1.6.3.exe`.
 
 В проекте используются xUnit и STA-тесты для WPF. Предупреждения компилятора и обнаруженные
 NuGet-уязвимости считаются ошибками.
@@ -254,7 +254,7 @@ GitHub Actions восстанавливает зафиксированные з�
 Публичная публикация выполняется отдельно после одобрения кандидата и успешного CI;
 одобренный локальный установщик сохраняется.
 
-Релиз 1.1.6.2 содержит восемь файлов: установщик, portable ZIP, архив лицензий, архив
+Релиз 1.1.6.3 содержит восемь файлов: установщик, portable ZIP, архив лицензий, архив
 происхождения FFmpeg, файл зафиксированных зависимостей, SPDX SBOM, статус подписи и список SHA-256.
 
 Подробности выпуска описаны в [docs/PRODUCTION.md](docs/PRODUCTION.md).
