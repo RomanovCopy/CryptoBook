@@ -22,6 +22,14 @@ namespace CryptoBook.Services
             string sourcePath,
             string destinationPath,
             bool isDirectory,
+            CancellationToken cancellationToken) =>
+            ResolveAsync(sourcePath, destinationPath, isDirectory, true, cancellationToken);
+
+        public Task<FileConflictDecision> ResolveAsync(
+            string sourcePath,
+            string destinationPath,
+            bool isDirectory,
+            bool canReplace,
             CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -30,7 +38,8 @@ namespace CryptoBook.Services
                 ["sourcePath"] = _pathDisplay.FormatPath(sourcePath),
                 ["destinationPath"] = _pathDisplay.FormatPath(destinationPath),
                 ["isDirectory"] = isDirectory,
-                ["canReplace"] = !sourcePath.StartsWith(ArchiveStorageProvider.ProviderId + "://", StringComparison.OrdinalIgnoreCase) &&
+                ["canReplace"] = canReplace &&
+                    !sourcePath.StartsWith(ArchiveStorageProvider.ProviderId + "://", StringComparison.OrdinalIgnoreCase) &&
                     !destinationPath.StartsWith(ArchiveStorageProvider.ProviderId + "://", StringComparison.OrdinalIgnoreCase)
             };
             Guid windowId = _windowManager.CreateWindow<FileConflictDialog>(context);

@@ -232,6 +232,11 @@ public sealed class WpdStorageProviderTests
         public bool DestinationExistedBeforeDelete { get; private set; }
         public bool CorruptCopiedFiles { get; set; }
         public bool AddUnexpectedDestinationEntry { get; init; }
+        public Action<string>? AfterCopy { get; set; }
+        public Action<string, string>? BeforeRename { get; set; }
+        public Action<string, string>? AfterRename { get; set; }
+        public Action<string>? BeforeDelete { get; set; }
+        public bool Disconnected { get; set; }
 
         public Task<IReadOnlyList<WpdDeviceInfo>> GetDevicesAsync(
             CancellationToken cancellationToken = default) => Task.FromResult(Devices);
@@ -239,8 +244,9 @@ public sealed class WpdStorageProviderTests
         public Task<WpdStorageEntry?> GetMetadataAsync(
             string deviceId,
             string relativePath,
-            CancellationToken cancellationToken = default) => Task.FromResult(
-                Entries.TryGetValue((deviceId, relativePath), out WpdStorageEntry? entry)
+            CancellationToken cancellationToken = default) => Disconnected
+                ? throw new IOException("Device disconnected")
+                : Task.FromResult(Entries.TryGetValue((deviceId, relativePath), out WpdStorageEntry? entry)
                     ? entry
                     : null);
 
@@ -287,6 +293,7 @@ public sealed class WpdStorageProviderTests
                 sourceRelativePath,
                 localDestination,
                 cancellationToken);
+            AfterCopy?.Invoke(localDestination);
         }
 
         public async Task CopyFromLocalAsync(
@@ -302,6 +309,7 @@ public sealed class WpdStorageProviderTests
                 deviceId,
                 destinationRelativePath,
                 cancellationToken);
+            AfterCopy?.Invoke(destinationRelativePath);
             if(isContainer && AddUnexpectedDestinationEntry)
             {
                 string unexpectedPath = CombineRemote(
@@ -321,7 +329,14 @@ public sealed class WpdStorageProviderTests
             string deviceId,
             string sourceRelativePath,
             string destinationRelativePath,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            Entries.Add((deviceId, destinationRelativePath), Entries[(deviceId, sourceRelativePath)] with
+                { RelativePath = destinationRelativePath, Name = destinationRelativePath.Split('/').Last() });
+            Content.Add((deviceId, destinationRelativePath), Content[(deviceId, sourceRelativePath)].ToArray());
+            AfterCopy?.Invoke(destinationRelativePath);
+            return Task.CompletedTask;
+        }
 
         public Task MoveAsync(
             string deviceId,
@@ -334,6 +349,9 @@ public sealed class WpdStorageProviderTests
             string relativePath,
             CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if(Disconnected) throw new IOException("Device disconnected");
+            BeforeDelete?.Invoke(relativePath);
             DestinationExistedBeforeDelete = Entries.ContainsKey(("device-b", "/payload.bin"));
             Entries.Remove((deviceId, relativePath));
             Content.Remove((deviceId, relativePath));
@@ -349,7 +367,21 @@ public sealed class WpdStorageProviderTests
             string deviceId,
             string relativePath,
             string newName,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if(Disconnected) throw new IOException("Device disconnected");
+            string destination = relativePath[..(relativePath.LastIndexOf('/') + 1)] + newName;
+            BeforeRename?.Invoke(relativePath, destination);
+            if(Entries.ContainsKey((deviceId, destination))) throw new IOException("Name occupied");
+            Entries.Add((deviceId, destination), Entries[(deviceId, relativePath)] with
+                { RelativePath = destination, Name = newName });
+            Content.Add((deviceId, destination), Content[(deviceId, relativePath)]);
+            Entries.Remove((deviceId, relativePath));
+            Content.Remove((deviceId, relativePath));
+            AfterRename?.Invoke(relativePath, destination);
+            return Task.CompletedTask;
+        }
 
         private async Task CopyToLocalCoreAsync(
             string deviceId,

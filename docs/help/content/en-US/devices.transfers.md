@@ -21,6 +21,10 @@ Check free space and permissions at both ends. Transfers between devices can als
 
 ## Check the result
 
+Before replacing a file, CryptoBook stages a copy and checks its size and SHA-256 hash. On the PC, the recovery journal protects the previous file. On MTP, the previous file keeps a backup name ending in **.bak** until the new file is verified. Allow space for both versions.
+
+If the connection drops, check the paths shown in the message. Give the backup its original name if that name is free. If it is taken, compare both versions first. A **.tmp** file may contain an incomplete copy.
+
 After copying, inspect the destination and open a sample file. Cross-source/device moves delete the source after verification, including folder composition and SHA-256 of accessible streams. This is not a promise of whole-batch rollback for remote operations.
 
 ## Cancel and return

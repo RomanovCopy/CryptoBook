@@ -51,6 +51,8 @@ namespace CryptoBook.Services
                 linkedCancellation.Token);
             if(plans.Canceled)
                 return new FileOperationBatchResult([], 0, plans.SkippedCount, true, false);
+            if(plans.Error is not null)
+                return new([FileOperationResult.Fail(plans.Error)], 0, plans.SkippedCount, false, false);
             if(plans.Items.Count == 0)
                 return new FileOperationBatchResult([], 0, plans.SkippedCount, false, false);
 
@@ -92,44 +94,43 @@ namespace CryptoBook.Services
                                 TransferPlan plan = plans.Items[index];
                                 long itemSize = itemSizes[index];
                                 token.ThrowIfCancellationRequested();
-                                if(plan.ReplaceExisting)
-                                {
-                                    FileOperationResult deleteResult = await _fileManager.DeleteAsync(
-                                        plan.DestinationPath,
-                                        token);
-                                    if(!deleteResult.Success)
-                                    {
-                                        results.Add(deleteResult);
-                                        break;
-                                    }
-                                }
-
                                 var itemProgress = new AggregateProgressReporter(
                                     progress,
                                     completedBytes,
                                     itemSize,
                                     totalBytes,
                                     _storage.FormatDisplayPath(_storage.Resolve(plan.SourcePath)));
-                                FileOperationResult result;
-                                if(operation == FileTransferKind.Copy)
+                                StorageLocation source = _storage.Resolve(plan.SourcePath);
+                                StorageLocation destination = _storage.Resolve(plan.DestinationPath);
+                                if(plan.ReplaceExisting)
                                 {
-                                    result = await _fileManager.CopyAsync(
-                                        plan.SourcePath,
-                                        plan.DestinationPath,
-                                        itemProgress,
-                                        token);
+                                    // A mixed batch commits per item. Keep local pairs on the journaled path.
+                                    FileOperationBatchResult item = await Task.Run(() =>
+                                        source.IsLocal && destination.IsLocal
+                                            ? _localOperations.TransferAsync(new([plan], 0, false), operation,
+                                                [itemSize], itemSize, itemProgress, token)
+                                            : new DeviceFileReplacement(_storage, _fileManager).RunAsync(
+                                                plan, operation, itemProgress, token), token);
+                                    results.AddRange(item.Results);
+                                    if(!item.Success)
+                                        return new(results, completed, plans.SkippedCount, item.Canceled,
+                                            completed > 0 || item.HasPartialChanges);
                                 }
                                 else
                                 {
-                                    result = await _fileManager.MoveAsync(
-                                        plan.SourcePath,
-                                        plan.DestinationPath,
-                                        itemProgress,
-                                        token);
+                                    // A prior item or another writer may have taken a planned free name.
+                                    if(await _storage.GetMetadataAsync(destination, token) is not null)
+                                    {
+                                        results.Add(FileOperationResult.Fail(LocalizationManager.GetString("Explorer.TransferTargetChanged")));
+                                        break;
+                                    }
+                                    FileOperationResult result = operation == FileTransferKind.Copy
+                                        ? await _fileManager.CopyAsync(plan.SourcePath, plan.DestinationPath, itemProgress, token)
+                                        : await _fileManager.MoveAsync(plan.SourcePath, plan.DestinationPath, itemProgress, token);
+                                    results.Add(result);
+                                    if(!result.Success)
+                                        break;
                                 }
-                                results.Add(result);
-                                if(!result.Success)
-                                    break;
 
                                 completed++;
                                 completedBytes += itemSize;
@@ -147,7 +148,11 @@ namespace CryptoBook.Services
                         }
                         finally
                         {
-                            await SynchronizeViewAsync(progress, synchronizeViewAsync);
+                            try { await SynchronizeViewAsync(progress, synchronizeViewAsync); }
+                            catch(Exception) when(results.Any(result => !result.Success))
+                            {
+                                // A disconnected device can also fail refresh. Preserve the recovery instructions.
+                            }
                         }
                     });
             }
@@ -331,18 +336,24 @@ namespace CryptoBook.Services
                         token);
                 }
 
-                bool replace = false;
+                StorageItemMetadata? replacementTarget = null;
                 string? destinationIdentity = null;
-                if(await _storage.GetMetadataAsync(destinationLocation, token) is not null &&
+                if(await _storage.GetMetadataAsync(destinationLocation, token) is { } existing &&
                    !_storage.AreEquivalent(sourceLocation, destinationLocation))
                 {
                     if(destinationLocation.IsLocal)
                         destinationIdentity = LocalOperationJournal.Identity(destinationLocation.OpaqueId);
                     string destination = _storage.Format(destinationLocation);
-                    FileConflictDecision decision = applyToAll ?? await _conflictResolver.ResolveAsync(
+                    bool archive = ArchiveStorageProvider.IsArchive(sourceLocation) || ArchiveStorageProvider.IsArchive(destinationLocation);
+                    bool canReplace = !archive && (sourceLocation.IsLocal && destinationLocation.IsLocal ||
+                        DeviceFileReplacement.CanReplace(metadata, existing, operation));
+                    FileConflictDecision? automatic = !canReplace && applyToAll?.Action == FileConflictAction.Replace
+                        ? null : applyToAll;
+                    FileConflictDecision decision = automatic ?? await _conflictResolver.ResolveAsync(
                         source,
                         destination,
-                        isDirectory,
+                        existing.IsContainer,
+                        canReplace,
                         token);
                     if(decision.ApplyToAll)
                         applyToAll = decision;
@@ -361,9 +372,10 @@ namespace CryptoBook.Services
                                 token);
                             break;
                         case FileConflictAction.Replace:
-                            if(ArchiveStorageProvider.IsArchive(sourceLocation) || ArchiveStorageProvider.IsArchive(destinationLocation))
-                                throw new InvalidOperationException(ArchivePathPolicy.Text("OutputExists"));
-                            replace = true;
+                            if(!canReplace)
+                                return new(plans, skipped, false, archive ? ArchivePathPolicy.Text("OutputExists")
+                                    : LocalizationManager.GetString("Explorer.UnsafeReplacement"));
+                            replacementTarget = existing;
                             break;
                     }
                 }
@@ -371,7 +383,7 @@ namespace CryptoBook.Services
                 plans.Add(new TransferPlan(
                     source,
                     _storage.Format(destinationLocation),
-                    replace,
+                    replacementTarget,
                     destinationIdentity));
             }
 
@@ -475,13 +487,17 @@ namespace CryptoBook.Services
         internal sealed record TransferPlan(
             string SourcePath,
             string DestinationPath,
-            bool ReplaceExisting,
-            string? DestinationIdentity);
+            StorageItemMetadata? ReplacementTarget,
+            string? DestinationIdentity)
+        {
+            public bool ReplaceExisting => ReplacementTarget is not null;
+        }
 
         internal sealed record TransferPlanSet(
             IReadOnlyList<TransferPlan> Items,
             int SkippedCount,
-            bool Canceled);
+            bool Canceled,
+            string? Error = null);
 
         internal sealed class AggregateProgressReporter: IProgressReporter
         {

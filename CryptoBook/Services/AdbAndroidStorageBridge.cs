@@ -89,16 +89,22 @@ public sealed class AdbAndroidStorageBridge: IAndroidStorageBridge
         string objectId,
         CancellationToken cancellationToken = default)
     {
-        string script = "stat -c '%F|%s|%Y' -- " + Quote(objectId);
+        // A transport or stat error is not proof that a destination name is free.
+        string path = Quote(objectId);
+        int separator = objectId.LastIndexOf('/');
+        string parent = Quote(separator > 0 ? objectId[..separator] : "/");
+        string script = $"if [ -e {path} ] || [ -L {path} ]; then stat -c '%F|%s|%Y' -- {path}; " +
+            $"elif [ -d {parent} ] && [ -x {parent} ]; then echo missing; else exit 1; fi";
         ProcessResult result = await RunShellAsync(serial, script, cancellationToken);
-        if(result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.StandardOutput))
+        EnsureSuccess(result, "check Android storage item");
+        if(result.StandardOutput.Trim() == "missing")
             return null;
 
         string[] fields = result.StandardOutput.Trim().Split('|');
-        if(fields.Length < 3)
-            return null;
+        if(fields.Length != 3 ||
+            !long.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long size))
+            throw new IOException("Unable to read Android storage metadata.");
         bool isContainer = fields[0].Contains("directory", StringComparison.OrdinalIgnoreCase);
-        _ = long.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out long size);
         DateTime? modified = long.TryParse(
             fields[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out long seconds)
                 ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime
@@ -210,12 +216,13 @@ public sealed class AdbAndroidStorageBridge: IAndroidStorageBridge
         string serial,
         string script,
         CancellationToken cancellationToken) =>
-        RunAsync(["-s", serial, "shell", "sh", "-c", script], cancellationToken);
+        RunAsync(["-s", serial, "shell", script], cancellationToken);
 
     private async Task<ProcessResult> RunAsync(
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var startInfo = new ProcessStartInfo
         {
             FileName = _adbExecutable ?? throw new NotSupportedException(
@@ -234,7 +241,17 @@ public sealed class AdbAndroidStorageBridge: IAndroidStorageBridge
         process.Start();
         Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         Task<string> errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken);
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch(OperationCanceledException)
+        {
+            // Do not let a canceled pull keep writing into a staging file during rollback.
+            if(!process.HasExited) process.Kill();
+            await process.WaitForExitAsync(CancellationToken.None);
+            throw;
+        }
         return new ProcessResult(
             process.ExitCode,
             await outputTask,

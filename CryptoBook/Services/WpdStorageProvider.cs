@@ -28,6 +28,7 @@ public sealed class WpdStorageProvider:
         StorageProviderCapabilities.Write |
         StorageProviderCapabilities.CreateContainer |
         StorageProviderCapabilities.Rename |
+        StorageProviderCapabilities.RenameWithoutOverwrite |
         StorageProviderCapabilities.Delete |
         StorageProviderCapabilities.CopyWithinProvider |
         StorageProviderCapabilities.MoveWithinProvider |

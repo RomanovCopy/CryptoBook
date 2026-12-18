@@ -268,21 +268,10 @@ public sealed class TransferEngine: ITransferEngine
             if(sourceMetadata.Size != destinationMetadata.Size)
                 return false;
 
-            IStorageProvider sourceProvider = _storage.GetProvider(source);
-            IStorageProvider destinationProvider = _storage.GetProvider(destination);
-            await using Stream sourceStream = await sourceProvider.OpenRawReadAsync(
-                source,
-                cancellationToken);
-            await using Stream destinationStream = await destinationProvider.OpenRawReadAsync(
-                destination,
-                cancellationToken);
-            byte[] sourceHash = await SHA256.HashDataAsync(
-                sourceStream,
-                cancellationToken);
-            byte[] destinationHash = await SHA256.HashDataAsync(
-                destinationStream,
-                cancellationToken);
-            return CryptographicOperations.FixedTimeEquals(sourceHash, destinationHash);
+            byte[]? sourceHash = await ReadFileHashAsync(_storage, sourceMetadata, cancellationToken);
+            byte[]? destinationHash = await ReadFileHashAsync(_storage, destinationMetadata, cancellationToken);
+            return sourceHash is not null && destinationHash is not null &&
+                CryptographicOperations.FixedTimeEquals(sourceHash, destinationHash);
         }
 
         IReadOnlyList<StorageItemMetadata> sourceChildren =
@@ -316,6 +305,24 @@ public sealed class TransferEngine: ITransferEngine
             }
         }
         return true;
+    }
+
+    internal static async Task<byte[]?> ReadFileHashAsync(
+        IStorageFacade storage, StorageItemMetadata file, CancellationToken token)
+    {
+        await using Stream stream = await storage.GetProvider(file.Location).OpenRawReadAsync(file.Location, token);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[81920];
+        long remaining = file.Size;
+        int read;
+        while((read = await stream.ReadAsync(buffer, token)) != 0)
+        {
+            remaining -= read;
+            if(remaining < 0) return null;
+            hash.AppendData(buffer, 0, read);
+        }
+        // Some device streams report EOF instead of throwing on disconnect.
+        return remaining == 0 ? hash.GetHashAndReset() : null;
     }
 
     private static bool TryIndexByName(

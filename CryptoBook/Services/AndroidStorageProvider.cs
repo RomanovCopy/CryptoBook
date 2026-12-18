@@ -214,8 +214,16 @@ public sealed class AndroidStorageProvider:
             Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.GetDirectoryName(temporaryPath)!);
         (string serial, string objectId) = AndroidLocatorCodec.Decode(location);
-        await _bridge.PullAsync(serial, objectId, temporaryPath, cancellationToken);
-        return new TemporaryReadStream(temporaryPath);
+        try
+        {
+            await _bridge.PullAsync(serial, objectId, temporaryPath, cancellationToken);
+            return new TemporaryReadStream(temporaryPath);
+        }
+        catch
+        {
+            TryDelete(temporaryPath);
+            throw;
+        }
     }
 
     public Task<Stream> OpenRawWriteAsync(

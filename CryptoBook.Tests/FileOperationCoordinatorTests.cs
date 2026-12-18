@@ -362,6 +362,37 @@ public sealed class FileOperationCoordinatorTests
     }
 
     [Fact]
+    public async Task MixedBatch_JournalsLocalReplacementAndKeepsCompletedCountWhenDeviceFails()
+    {
+        using var temp = new TempDirectory();
+        string folder = Directory.CreateDirectory(Path.Combine(temp.Path, "out")).FullName;
+        string source = Path.Combine(temp.Path, "a.txt"), first = Path.Combine(folder, "a.txt");
+        string second = Path.Combine(folder, "b.txt");
+        File.WriteAllText(source, "new");
+        File.WriteAllText(first, "old A");
+        File.WriteAllText(second, "old B");
+        var bridge = new WpdStorageProviderTests.BridgeStub();
+        bridge.Entries[("phone", "/b.txt")] = new("/b.txt", "b.txt", false, 3, DateTime.UtcNow);
+        var storage = new StorageFacade([new LocalStorageProvider(), new WpdStorageProvider(bridge)]);
+        var manager = new FileManagerStub { BeforeCopy = (path, _) =>
+        {
+            if(path != source) throw new IOException("Device disconnected");
+            Assert.Equal("old A", File.ReadAllText(first));
+        } };
+        var service = new FileOperationCoordinator(manager, new ProgressDialogStub(),
+            new ConflictResolverStub(FileConflictAction.Replace), storage);
+        var result = await service.TransferAsync([source, WpdLocatorCodec.Encode("phone", "/b.txt").ToString()],
+            folder, FileTransferKind.Copy);
+        Assert.False(result.Success);
+        Assert.True(result.HasPartialChanges);
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Empty(manager.DeletedPaths);
+        Assert.Equal("new", File.ReadAllText(first));
+        Assert.Equal("old B", File.ReadAllText(second));
+        Assert.Empty(Directory.GetDirectories(folder));
+    }
+
+    [Fact]
     public async Task TransferAsync_TargetChangedAfterConfirmationIsNotOverwritten()
     {
         using var temp = new TempDirectory();
@@ -403,7 +434,7 @@ public sealed class FileOperationCoordinatorTests
         }
     }
 
-    private sealed class ProgressDialogStub: IProgressDialogService
+    internal sealed class ProgressDialogStub: IProgressDialogService
     {
         private readonly CancellationTokenSource _cancellation = new();
         public List<double> Values { get; } = [];

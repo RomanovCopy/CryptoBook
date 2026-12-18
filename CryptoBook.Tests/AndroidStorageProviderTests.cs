@@ -151,7 +151,7 @@ public sealed class AndroidStorageProviderTests
         Assert.True(bridge.PullCompletedBeforeDelete);
     }
 
-    private sealed class BridgeStub: IAndroidStorageBridge
+    internal sealed class BridgeStub: IAndroidStorageBridge
     {
         public IReadOnlyList<AndroidDeviceInfo> Devices { get; init; } = [];
         public IReadOnlyList<AndroidRemoteEntry> Children { get; init; } = [];
