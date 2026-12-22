@@ -4,7 +4,6 @@ using CryptoBook.Interfaces;
 using CryptoBook.Security;
 
 using System.IO;
-using System.Text;
 
 namespace CryptoBook.Services;
 
@@ -72,25 +71,10 @@ public sealed class WorkspaceContentSearchService: IWorkspaceContentSearchServic
                     root));
         }
 
-        var (update, indexed) = await searchIndex
+        var (update, matches) = await searchIndex
             .SearchAsync(root, normalizedQuery, progress, cancellationToken);
 
         WorkspaceContentSearchOptions options = searchIndex.Options;
-        var results = new List<WorkspaceContentSearchResult>();
-        foreach(WorkspaceIndexedDocument document in indexed)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            AddIfMatched(
-                results,
-                document.Name,
-                document.Path,
-                document.RelativePath,
-                document.Body,
-                normalizedQuery,
-                options.SnippetLength,
-                isEncrypted: false);
-        }
-
         int skippedEncryptedFileCount = 0;
         if(update.EncryptedFiles.Count > 0)
         {
@@ -133,15 +117,13 @@ public sealed class WorkspaceContentSearchService: IWorkspaceContentSearchServic
                             decrypted.Content,
                             decrypted.OriginalExtension,
                             cancellationToken);
-                        AddIfMatched(
-                            results,
+                        matches.AddIfMatched(
                             Path.GetFileName(filePath),
                             filePath,
                             relativePath,
                             text,
-                            normalizedQuery,
-                            options.SnippetLength,
-                            isEncrypted: true);
+                            isEncrypted: true,
+                            cancellationToken);
                     }
                     catch(OperationCanceledException)
                     {
@@ -163,109 +145,12 @@ public sealed class WorkspaceContentSearchService: IWorkspaceContentSearchServic
             }
         }
 
-        WorkspaceContentSearchResult[] ordered = results
-            .OrderBy(
-                result => result.Name,
-                StringComparer.CurrentCultureIgnoreCase)
-            .ThenBy(
-                result => result.RelativePath,
-                StringComparer.CurrentCultureIgnoreCase)
-            .ToArray();
-        bool isTruncated = ordered.Length > options.MaxResults;
-        if(isTruncated)
-            ordered = ordered.Take(options.MaxResults).ToArray();
-
+        cancellationToken.ThrowIfCancellationRequested();
         return new WorkspaceContentSearchOutcome(
-            ordered,
-            isTruncated,
+            matches.Results,
+            matches.IsTruncated,
             update.SkippedDirectoryCount,
             update.SkippedFileCount,
             skippedEncryptedFileCount);
-    }
-
-    private static void AddIfMatched(
-        ICollection<WorkspaceContentSearchResult> results,
-        string name,
-        string path,
-        string relativePath,
-        string text,
-        string query,
-        int snippetLength,
-        bool isEncrypted)
-    {
-        int firstMatch = text.IndexOf(
-            query,
-            StringComparison.CurrentCultureIgnoreCase);
-        if(firstMatch < 0)
-            return;
-
-        results.Add(new WorkspaceContentSearchResult(
-            name,
-            path,
-            relativePath,
-            CreateSnippet(
-                text,
-                firstMatch,
-                query.Length,
-                snippetLength),
-            CountMatches(text, query),
-            isEncrypted));
-    }
-
-    private static int CountMatches(string text, string query)
-    {
-        int count = 0;
-        int offset = 0;
-        while(offset <= text.Length - query.Length)
-        {
-            int index = text.IndexOf(
-                query,
-                offset,
-                StringComparison.CurrentCultureIgnoreCase);
-            if(index < 0)
-                break;
-
-            count++;
-            offset = index + query.Length;
-        }
-        return count;
-    }
-
-    private static string CreateSnippet(
-        string text,
-        int matchIndex,
-        int matchLength,
-        int maximumLength)
-    {
-        int contextLength = Math.Max(0, maximumLength - matchLength);
-        int start = Math.Max(0, matchIndex - contextLength / 2);
-        int length = Math.Min(
-            text.Length - start,
-            Math.Max(matchLength, maximumLength));
-        string normalized = NormalizeWhitespace(text.Substring(start, length));
-        return (start > 0 ? "…" : string.Empty) +
-            normalized +
-            (start + length < text.Length ? "…" : string.Empty);
-    }
-
-    private static string NormalizeWhitespace(string value)
-    {
-        var result = new StringBuilder(value.Length);
-        bool previousWasWhitespace = false;
-        foreach(char character in value)
-        {
-            if(char.IsWhiteSpace(character))
-            {
-                if(!previousWasWhitespace)
-                    result.Append(' ');
-                previousWasWhitespace = true;
-            }
-            else
-            {
-                result.Append(character);
-                previousWasWhitespace = false;
-            }
-        }
-        return result.ToString().Trim();
     }
 }

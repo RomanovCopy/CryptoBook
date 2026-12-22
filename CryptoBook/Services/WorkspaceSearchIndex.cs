@@ -4,9 +4,11 @@ using CryptoBook.Security;
 
 using Microsoft.Data.Sqlite;
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace CryptoBook.Services;
@@ -18,27 +20,36 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
     private const int SkippedState = 1;
     private const int EncryptedState = 2;
     private const long EncryptedContainerOverheadAllowance = 2 * 1024 * 1024;
+    private static readonly TimeSpan FullScanInterval = TimeSpan.FromMinutes(1);
 
     private readonly ISecureFileValidator secureFileValidator;
     private readonly IReadOnlyList<IDocumentTextExtractor> extractors;
+    private readonly TimeProvider timeProvider;
     private static readonly Regex LegacyIndexFile = new(
         @"\A[0-9A-Fa-f]{32}\.db(?:-wal|-shm|-journal)?\z", RegexOptions.CultureInvariant);
 
     private readonly SemaphoreSlim gate = new(1, 1);
     private SqliteConnection? activeConnection;
     private string? activeRoot;
+    private string? activeRootId;
+    private WorkspaceChangeNotification? notification;
+    private WorkspaceSearchIndexUpdateOutcome? lastUpdate;
+    private long lastScanTimestamp;
     private bool legacyCleanupCompleted;
+    private volatile bool disposed;
 
     public WorkspaceSearchIndex(
         ISecureFileValidator secureFileValidator,
         IEnumerable<IDocumentTextExtractor> extractors,
-        WorkspaceContentSearchOptions options)
+        WorkspaceContentSearchOptions options,
+        TimeProvider? timeProvider = null)
     {
         this.secureFileValidator = secureFileValidator ??
             throw new ArgumentNullException(nameof(secureFileValidator));
         this.extractors = extractors?.ToArray() ??
             throw new ArgumentNullException(nameof(extractors));
         Options = options ?? throw new ArgumentNullException(nameof(options));
+        this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public WorkspaceContentSearchOptions Options { get; }
@@ -46,7 +57,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
     public IDocumentTextExtractor? FindExtractor(string extension) =>
         extractors.FirstOrDefault(extractor => extractor.CanExtract(extension));
 
-    public async Task<(WorkspaceSearchIndexUpdateOutcome Update, IReadOnlyList<WorkspaceIndexedDocument> Documents)> SearchAsync(
+    public async Task<(WorkspaceSearchIndexUpdateOutcome Update, WorkspaceSearchMatches Matches)> SearchAsync(
         string workspaceRoot,
         string query,
         IProgress<WorkspaceContentSearchProgress>? progress = null,
@@ -57,18 +68,33 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         await gate.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(disposed, this);
             if(!legacyCleanupCompleted)
                 RemoveLegacyIndexes();
             SqliteConnection connection = await GetConnectionAsync(root, cancellationToken);
-            WorkspaceSearchIndexUpdateOutcome update = await UpdateIndexAsync(
-                connection, root, progress, cancellationToken);
-            IReadOnlyList<WorkspaceIndexedDocument> documents = await LoadMatchesAsync(
-                connection, query, cancellationToken);
-            return (update, documents);
+            if(lastUpdate is null || activeRootId is null ||
+               timeProvider.GetElapsedTime(lastScanTimestamp) >= FullScanInterval ||
+               notification?.IsUnchanged != true)
+            {
+                // Наблюдаем с начала обхода, чтобы изменения во время сверки не потерялись.
+                lastUpdate = null;
+                notification?.Dispose();
+                notification = WorkspaceChangeNotification.Watch(root);
+                lastUpdate = await UpdateIndexAsync(connection, root, progress, cancellationToken);
+                lastScanTimestamp = timeProvider.GetTimestamp();
+            }
+
+            // SQLite читает синхронно. Весь проход выполняем вне потока WPF под тем же gate.
+            WorkspaceSearchMatches matches = await Task.Run(
+                () => ReadMatches(connection, query, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+            return (lastUpdate, matches);
         }
         finally
         {
             gate.Release();
+            if(disposed)
+                CloseIfIdle();
         }
     }
 
@@ -296,13 +322,13 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
             skippedFileCount);
     }
 
-    private static async Task<IReadOnlyList<WorkspaceIndexedDocument>> LoadMatchesAsync(
+    private WorkspaceSearchMatches ReadMatches(
         SqliteConnection connection,
         string query,
         CancellationToken cancellationToken)
     {
-        await using SqliteCommand command = connection.CreateCommand();
-        if(query.Length >= 3)
+        using SqliteCommand command = connection.CreateCommand();
+        if(query.Length >= 3 && query.EnumerateRunes().Skip(2).Any())
         {
             command.CommandText =
                 """
@@ -326,29 +352,54 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
                 """;
         }
 
-        var result = new List<WorkspaceIndexedDocument>();
-        await using SqliteDataReader reader =
-            await command.ExecuteReaderAsync(cancellationToken);
-        while(await reader.ReadAsync(cancellationToken))
+        var matches = new WorkspaceSearchMatches(query, Options);
+        char[] buffer = [];
+        using SqliteDataReader reader = command.ExecuteReader();
+        while(reader.Read())
         {
-            result.Add(new WorkspaceIndexedDocument(
-                reader.GetString(0),
-                reader.GetString(1),
-                reader.GetString(2),
-                reader.GetString(3)));
+            cancellationToken.ThrowIfCancellationRequested();
+            string name = reader.GetString(0);
+            string relativePath = reader.GetString(2);
+            if(matches.CanSkip(name, relativePath))
+                continue;
+
+            // SQLite владеет байтами только до следующего Read(). Декодируем сразу
+            // в один буфер на запрос, чтобы не создавать строку на каждый документ.
+            ReadOnlySpan<byte> body = SQLitePCL.raw.sqlite3_column_blob(reader.Handle, 3);
+            if(body.Length > buffer.Length)
+            {
+                int required = Encoding.UTF8.GetCharCount(body);
+                if(required > buffer.Length)
+                    buffer = new char[Math.Max(required, buffer.Length * 2)];
+            }
+            int length = Encoding.UTF8.GetChars(body, buffer);
+            matches.AddIfMatched(name, reader.GetString(1), relativePath,
+                buffer.AsSpan(0, length), isEncrypted: false, cancellationToken);
         }
-        return result;
+        cancellationToken.ThrowIfCancellationRequested();
+        return matches;
     }
 
     private async Task<SqliteConnection> GetConnectionAsync(
         string root,
         CancellationToken cancellationToken)
     {
-        if(activeConnection is not null && string.Equals(root, activeRoot, StringComparison.OrdinalIgnoreCase))
+        // Сигнал охватывает содержимое папки. Саму папку могут заменить по тому же пути.
+        string? rootId;
+        try
+        {
+            rootId = LocalOperationJournal.Identity(root);
+        }
+        catch(Win32Exception)
+        {
+            rootId = null;
+        }
+
+        if(activeConnection is not null && rootId == activeRootId &&
+           string.Equals(root, activeRoot, StringComparison.OrdinalIgnoreCase))
             return activeConnection;
 
-        activeConnection?.Dispose();
-        activeConnection = null;
+        CloseWorkspace();
         var connection = new SqliteConnection("Data Source=:memory:;Pooling=False");
         try
         {
@@ -356,6 +407,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
             await InitializeSchemaAsync(connection, cancellationToken);
             activeConnection = connection;
             activeRoot = root;
+            activeRootId = rootId;
             return connection;
         }
         catch
@@ -372,6 +424,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
             """
+            PRAGMA encoding='UTF-8';
             PRAGMA temp_store=MEMORY;
             CREATE TABLE IF NOT EXISTS documents(
                 id INTEGER PRIMARY KEY,
@@ -543,14 +596,38 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
 
     public void Dispose()
     {
+        disposed = true;
+        CloseIfIdle();
+    }
+
+    // При закрытии окна не блокируем диспетчер и не освобождаем активный SQLite reader.
+    private void CloseIfIdle()
+    {
+        if(!gate.Wait(0))
+            return;
+        try
+        {
+            CloseWorkspace();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private void CloseWorkspace()
+    {
+        lastUpdate = null;
+        notification?.Dispose();
+        notification = null;
         activeConnection?.Dispose();
-        gate.Dispose();
+        activeConnection = null;
     }
 
     private static string NormalizeRoot(string workspaceRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
-        string root = Path.GetFullPath(workspaceRoot);
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRoot));
         if(!Directory.Exists(root))
             throw new DirectoryNotFoundException(root);
         return root;

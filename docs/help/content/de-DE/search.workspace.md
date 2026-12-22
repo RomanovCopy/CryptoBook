@@ -23,6 +23,10 @@ Unterstützt werden TXT, LOG, MD, CS, XAML, JSON, XML, RTF und XamlPackage. PDF 
 
 Jede passende Datei erscheint einmal. Geschützte Dateien sind gekennzeichnet. Bei vorhandenen geschützten Dateien wird ein Schlüssel angefordert; Abbrechen überspringt sie. Geschützte Inhalte werden im Arbeitsspeicher durchsucht und nicht im Suchindex gespeichert.
 
+Die Ergebnisse sind nach Dateinamen und bei gleichen Namen nach relativem Pfad sortiert. Angezeigt werden die ersten 200 Dateien in dieser Reihenfolge.
+
+Bei einer erneuten Suche gleicht CryptoBook den Index mit dem Arbeitsordner ab, wenn Windows Änderungen gemeldet hat oder seit dem letzten Abgleich eine Minute vergangen ist. Falls eine Änderung fehlt, wiederholen Sie die Suche nach einer Minute.
+
 Markdown wird als gespeicherter Quelltext einschließlich Auszeichnung durchsucht.
 
 ## Abbrechen und zurückkehren

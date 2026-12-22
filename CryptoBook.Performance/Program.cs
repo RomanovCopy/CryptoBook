@@ -157,14 +157,22 @@ internal static class Program
         });
         (TimeSpan warmElapsed, long warmAllocated) = Measure(() =>
         {
-            var (_, results) = searchIndex
+            var (_, matches) = searchIndex
                 .SearchAsync(workspace, "needle").GetAwaiter().GetResult();
-            if(results.Count != 100)
+            if(matches.Results.Count != 100 || matches.IsTruncated)
                 throw new InvalidOperationException("Unexpected search result count.");
+        });
+        (TimeSpan shortElapsed, long shortAllocated) = Measure(() =>
+        {
+            var (_, matches) = searchIndex
+                .SearchAsync(workspace, "d").GetAwaiter().GetResult();
+            if(matches.Results.Count != searchIndex.Options.MaxResults || !matches.IsTruncated)
+                throw new InvalidOperationException("Unexpected short-query result count.");
         });
 
         WriteResult("search-1000-cold", coldElapsed, coldAllocated, new { documents = 1_000 });
         WriteResult("search-1000-warm", warmElapsed, warmAllocated, new { documents = 1_000, matches = 100 });
+        WriteResult("search-1000-short", shortElapsed, shortAllocated, new { documents = 1_000, matches = 1_000, returned = 200 });
     }
 
     private static void RunLargeImagesScenario()

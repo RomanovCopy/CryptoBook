@@ -13,7 +13,7 @@ Das Arbeitsverzeichnis ist Ihr Dokumentordner, nicht das vollständige CryptoBoo
 | Favoriten, angeheftete und zuletzt verwendete Dokumente | `%LOCALAPPDATA%\CryptoBook\favorites.json`, `pinned-documents.json`, `recent-documents.json`; Verweise und Pfade, keine Dokumentkopien |
 | KI-Einstellungen, Vorlagenanweisungen und Leistungsprofile | Dort auch `ai-settings.json`, `ai-runtime-profiles.json`; GGUF und mmproj bleiben in den gewählten Ordnern |
 | Updateprüfungen und übersprungene Version | Dort auch `update-check.json` |
-| Suchindex gewöhnlicher Dokumente | Dort auch `Search\*.db`: kann Text gewöhnlicher Dateien enthalten; entschlüsselter Text geschützter Dokumente wird dort nicht gespeichert |
+| Suchindex gewöhnlicher Dokumente | Wird bei der ersten Suche im Arbeitsspeicher erstellt. Eine Sicherung ist nicht erforderlich. Der Index enthält keinen entschlüsselten Text geschützter Dokumente |
 | Diagnose der Wiederherstellungssicherung | Dort auch `Logs\recovery.log`; vor dem Weitergeben auf persönliche Pfade prüfen |
 | Absturzwiederherstellung / Schlüsselrücksetzungs-Schnappschuss | Unterordner `Recovery` / `Lock`; unterschiedliche Mechanismen, kein Ersatz für Sicherungen |
 
