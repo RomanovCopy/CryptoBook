@@ -26,6 +26,7 @@ namespace CryptoBook.Interfaces
         ISystemItem? SelectedItem { get; set; }
         ISystemItem? SelectedListItem { get; set; }
         IReadOnlyList<ISystemItem> SelectedItemsSnapshot { get; set; }
+        ISystemItem? GetSingleOperationItem(object? selection);
         IReadOnlyList<string> FlatFilePathsSnapshot { get; set; }
         ReadOnlyObservableCollection<IDriveItem>GetDrives { get; }
         IReadOnlyList<IContainerSystemItem> ArchiveDirectories => [];
@@ -62,6 +63,8 @@ namespace CryptoBook.Interfaces
         bool CanExecute_CreateFileCommand(object? obj);
         bool CanExecute_CreateDirectoryCommand(object? obj);
         bool CanExecute_RenameClickCommand(object? obj);
+        bool CanExecute_BatchRenameCommand(object? obj);
+        bool CanExecute_CreateArchiveCommand(object? obj);
         bool CanExecute_RenameCommand(object? obj);
         bool CanExecute_MoveCommand(object? obj);
         bool CanExecute_DropCommand(object? obj);

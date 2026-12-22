@@ -225,12 +225,15 @@ public sealed class ArchiveBrowsingTests
         Assert.Equal(@"C:\Work", history.BackPath);
         string alias = storage.GetChild(storage.GetChild(root, "FOLDER"), "FILE.TXT").ToString();
         string other = storage.GetChild(storage.GetChild(otherRoot, "Folder"), "file.txt").ToString();
-        var selection = FileExplorerSelectionPolicy.NormalizeForOperation(new[]
+        var selection = new FileExplorerSelection(new[]
         {
             new FileItem { FullPath = file }, new FileItem { FullPath = alias },
             new FileItem { FullPath = other }, new FileItem { FullPath = @"C:\Work\file.txt" }
         }, storage);
-        Assert.Equal([file, other, @"C:\Work\file.txt"], selection.Select(item => item.FullPath));
+        Assert.Equal([file, other, @"C:\Work\file.txt"], selection.TopLevel.Select(item => item.FullPath));
+        Assert.False(selection.HasClosedArchive(fixture.Provider));
+        fixture.Provider.CloseDocument(fixture.Owner, otherRoot);
+        Assert.True(selection.HasClosedArchive(fixture.Provider));
     }
 
     private static void Add(ZipArchive zip, string name, string text)

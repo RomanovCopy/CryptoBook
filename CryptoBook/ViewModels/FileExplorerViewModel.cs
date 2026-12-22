@@ -652,20 +652,13 @@ namespace CryptoBook.ViewModels
             parameter => OpenArchiveOperation(parameter, ArchiveAction.Test), CanReadArchive);
         private RelayCommand? _testArchiveCommand;
 
-        private bool CanCreateArchive(object? parameter)
-        {
-            var items = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot);
-            return !IsCurrentDirectoryUnavailable && items.Count > 0 && items.All(item =>
-                item.Location.IsLocal && !item.IsEditing && item is IFileItem or IDirectoryItem &&
-                !item.FullPath.StartsWith("\\\\", StringComparison.Ordinal) &&
-                (item.Capabilities == StorageProviderCapabilities.None ||
-                 item.Capabilities.HasFlag(StorageProviderCapabilities.Read)));
-        }
+        private bool CanCreateArchive(object? parameter) =>
+            _fileExplorerModel.CanExecute_CreateArchiveCommand(parameter ?? SelectedItemsSnapshot);
 
         private bool CanReadArchive(object? parameter)
         {
             var items = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot);
-            return CanCreateArchive(parameter) && items.Count == 1 && items[0] is IFileItem &&
+            return items.Count == 1 && items[0] is IFileItem && CanCreateArchive(parameter) &&
                 ArchivePathPolicy.IsSupportedArchive(items[0].FullPath);
         }
 
@@ -684,14 +677,8 @@ namespace CryptoBook.ViewModels
             ExecuteRefresh(SelectedItem);
         }
 
-        private bool CanBatchRename(object? parameter)
-        {
-            var items = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot);
-            return !IsCurrentDirectoryUnavailable && items.Count >= 2 && items.All(item =>
-                item is IFileItem && item.Location.IsLocal && !item.IsEditing &&
-                (item.Capabilities == StorageProviderCapabilities.None ||
-                 item.Capabilities.HasFlag(StorageProviderCapabilities.Rename)));
-        }
+        private bool CanBatchRename(object? parameter) =>
+            _fileExplorerModel.CanExecute_BatchRenameCommand(parameter ?? SelectedItemsSnapshot);
 
         private void ExecuteBatchRename(object? parameter)
         {
@@ -944,12 +931,8 @@ namespace CryptoBook.ViewModels
             !IsArchiveView &&
             !string.IsNullOrWhiteSpace(ResolvePickerSelection());
 
-        private ISystemItem? GetSingleSelection(object? parameter)
-        {
-            IReadOnlyList<ISystemItem> selection =
-                FileExplorerSelectionPolicy.NormalizeForOperation(parameter, _storage);
-            return selection.Count == 1 ? selection[0] : null;
-        }
+        private ISystemItem? GetSingleSelection(object? parameter) =>
+            _fileExplorerModel.GetSingleOperationItem(parameter);
 
         private void ConfirmSelection(object? parameter)
         {

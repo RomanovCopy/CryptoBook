@@ -22,9 +22,11 @@ internal static class StorageSelection
         if(selected.Count < 2 || (isContainer is not null && !selected.Values.Any(entry => isContainer(entry.Item))))
             return selected.Values.Select(entry => entry.Item).ToArray();
 
-        var ancestorCache = new Dictionary<string, bool>(StringComparer.Ordinal);
+        // Memoize the exact parent returned by the provider before computing its key.
+        // Selection membership and cycle detection still use provider-defined identity.
+        var ancestorCache = new Dictionary<StorageLocation, bool>();
         var result = new List<T>(selected.Count);
-        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new Dictionary<string, StorageLocation>(StringComparer.Ordinal);
         foreach(var (item, location) in selected.Values)
         {
             visited.Clear();
@@ -32,19 +34,19 @@ internal static class StorageSelection
             bool covered = false;
             while(parent is { } ancestor)
             {
+                if(ancestorCache.TryGetValue(ancestor, out covered)) break;
                 string key = storage.GetComparisonKey(ancestor);
+                if(!visited.TryAdd(key, ancestor))
+                    throw new InvalidOperationException("Storage provider returned a cyclic parent chain.");
                 if(selected.TryGetValue(key, out var entry) && (isContainer is null || isContainer(entry.Item)))
                 {
                     covered = true;
                     break;
                 }
-                if(ancestorCache.TryGetValue(key, out covered)) break;
-                if(!visited.Add(key))
-                    throw new InvalidOperationException("Storage provider returned a cyclic parent chain.");
                 parent = storage.GetParent(ancestor);
             }
-            foreach(string key in visited)
-                ancestorCache[key] = covered;
+            foreach(var ancestor in visited.Values)
+                ancestorCache[ancestor] = covered;
             if(!covered)
                 result.Add(item);
         }
