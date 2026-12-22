@@ -2,6 +2,8 @@
 
 CryptoBook treats every storage object as a `StorageLocation` made of a provider id and an opaque object id. UI, clipboard and operation coordination must not parse the object id or assume that it is a Windows/Android path. Human-readable paths are metadata only.
 
+Use `IStorageFacade.GetComparisonKey` for sets and dictionaries. It qualifies `IStorageProvider.GetComparisonKey` with the provider id. Compare keys with `StringComparer.Ordinal` and keep the original locators for navigation and operations. Android distinguishes case, while MTP and local Windows paths ignore it. To identify selected descendants, follow `GetParent` instead of comparing locator prefixes.
+
 ## Capability boundary
 
 Providers publish metadata and capabilities independently. The Android providers expose shared storage only and enable browse/read/write/create/rename/delete/copy/move/raw-stream and preview operations. Preview reads text and supported images through provider streams; it never passes a remote locator to Windows file APIs. External open, workspace search and monitoring remain absent. Full Windows properties, the detailed properties/hash report and batch rename require a local copy.

@@ -29,34 +29,21 @@ namespace CryptoBook.Services
             return new ReadOnlyCollection<ISystemItem>(items.ToArray());
         }
 
-        public static IReadOnlyList<ISystemItem> NormalizeForOperation(object? selection)
+        public static IReadOnlyList<ISystemItem> NormalizeForOperation(object? selection, IStorageFacade storage)
         {
             IReadOnlyList<ISystemItem> snapshot = CreateSnapshot(selection);
-            var unique = new List<ISystemItem>(snapshot.Count);
-            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach(ISystemItem item in snapshot)
+            try
             {
-                if(string.IsNullOrWhiteSpace(item.FullPath))
-                    continue;
-
-                string path = NormalizePath(item.FullPath);
-                if(paths.Add(path))
-                    unique.Add(item);
+                return Array.AsReadOnly(StorageSelection.TopLevel(storage,
+                    snapshot.Where(item => !string.IsNullOrWhiteSpace(item.FullPath)),
+                    item => item.Location, item => item is IContainerSystemItem));
             }
-
-            var selectedDirectories = unique
-                .OfType<IContainerSystemItem>()
-                .Select(item => (Item: item, Path: NormalizePath(item.FullPath)))
-                .ToArray();
-
-            ISystemItem[] normalized = unique
-                .Where(item => !selectedDirectories.Any(directory =>
-                    !ReferenceEquals(directory.Item, item) &&
-                    IsDescendantPath(NormalizePath(item.FullPath), directory.Path)))
-                .ToArray();
-
-            return new ReadOnlyCollection<ISystemItem>(normalized);
+            catch(Exception exception) when(
+                exception is ArgumentException or FormatException or NotSupportedException or IOException)
+            {
+                // A stale selection (e.g. a closed archive) must not enable a partial operation.
+                return [];
+            }
         }
 
         public static bool IsSingle(object? selection) =>
@@ -64,38 +51,5 @@ namespace CryptoBook.Services
 
         public static bool ContainsDrive(object? selection) =>
             CreateSnapshot(selection).Any(item => item is IDriveItem);
-
-        private static bool IsDescendantPath(string candidatePath, string directoryPath)
-        {
-            if(string.Equals(candidatePath, directoryPath, StringComparison.OrdinalIgnoreCase))
-                return false;
-
-            string prefix = directoryPath.EndsWith(Path.DirectorySeparatorChar) ||
-                            directoryPath.EndsWith(Path.AltDirectorySeparatorChar)
-                ? directoryPath
-                : directoryPath + Path.DirectorySeparatorChar;
-
-            return candidatePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static string NormalizePath(string path)
-        {
-            if(path.StartsWith(ArchiveStorageProvider.ProviderId + "://", StringComparison.OrdinalIgnoreCase))
-                return Uri.UnescapeDataString(path).Replace('/', '\\').TrimEnd('\\');
-            int schemeSeparator = path.IndexOf("://", StringComparison.Ordinal);
-            string nativePath = schemeSeparator > 0
-                ? path[(schemeSeparator + 3)..]
-                : path;
-
-            try
-            {
-                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(nativePath));
-            }
-            catch(Exception exception) when(
-                exception is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                return nativePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            }
-        }
     }
 }

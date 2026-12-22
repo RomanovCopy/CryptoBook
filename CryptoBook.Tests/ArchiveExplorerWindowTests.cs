@@ -230,7 +230,8 @@ public sealed class ArchiveExplorerWindowTests
             await UntilAsync(() => inner.Children.OfType<IContainerSystemItem>().Any(item => item.Name == "Новая папка") &&
                 !app.Windows.OfType<ProgressWindow>().Any());
             // Archive selection removes descendants without interpreting encoded names as Windows paths.
-            Assert.Single(FileExplorerSelectionPolicy.NormalizeForOperation(new ISystemItem[] { inner, file }));
+            Assert.Single(FileExplorerSelectionPolicy.NormalizeForOperation(
+                new ISystemItem[] { inner, file }, scope.Resolve<IStorageFacade>()));
             foreach(string culture in new[] { "ru-RU", "en-US", "uk-UA", "de-DE" })
             foreach(string theme in new[] { "Light", "Dark" })
             {

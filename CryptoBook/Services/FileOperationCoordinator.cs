@@ -437,41 +437,9 @@ namespace CryptoBook.Services
             return entries;
         }
 
-        internal string[] NormalizeTopLevelSources(IEnumerable<string> sourcePaths)
-        {
-            string Key(StorageLocation location) => location.ProviderId + "\0" +
-                _storage.GetProvider(location).GetComparisonKey(location);
-            var selected = new Dictionary<string, (string Path, StorageLocation Location)>(
-                StringComparer.Ordinal);
-            foreach(string path in sourcePaths.Where(path => !string.IsNullOrWhiteSpace(path)))
-            {
-                StorageLocation location = _storage.Resolve(path);
-                selected.TryAdd(Key(location), (path, location));
-            }
-
-            var ancestorCache = new Dictionary<string, bool>(StringComparer.Ordinal);
-            var result = new List<string>(selected.Count);
-            foreach(var (path, location) in selected.Values)
-            {
-                var visited = new HashSet<string>(StringComparer.Ordinal);
-                StorageLocation? parent = _storage.GetParent(location);
-                bool covered = false;
-                while(parent is { } ancestor)
-                {
-                    string key = Key(ancestor);
-                    if(selected.ContainsKey(key)) { covered = true; break; }
-                    if(ancestorCache.TryGetValue(key, out covered)) break;
-                    if(!visited.Add(key))
-                        throw new InvalidOperationException("Storage provider returned a cyclic parent chain.");
-                    parent = _storage.GetParent(ancestor);
-                }
-                foreach(string key in visited)
-                    ancestorCache[key] = covered;
-                if(!covered)
-                    result.Add(path);
-            }
-            return result.ToArray();
-        }
+        internal string[] NormalizeTopLevelSources(IEnumerable<string> sourcePaths) =>
+            StorageSelection.TopLevel(_storage,
+                sourcePaths.Where(path => !string.IsNullOrWhiteSpace(path)), _storage.Resolve);
 
         internal static double CalculateOverall(
             long completedBytes,

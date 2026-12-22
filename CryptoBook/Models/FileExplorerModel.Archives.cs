@@ -34,7 +34,7 @@ public partial class FileExplorerModel
         CancellationToken token = cancellation.Token;
         try
         {
-            StorageLocation? existing = _archives.FindRoot(WindowId, path);
+            StorageLocation? existing = _archives.FindRoot(WindowId, path, _storage);
             if(existing is not null)
             {
                 await AttachArchiveDirectoryAsync(existing.Value, token);

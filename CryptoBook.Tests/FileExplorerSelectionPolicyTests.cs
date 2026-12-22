@@ -61,11 +61,64 @@ public sealed class FileExplorerSelectionPolicyTests
                 nestedFile,
                 siblingFile,
                 siblingFile
-            });
+            }, new StorageFacade([new LocalStorageProvider()]));
 
         Assert.Equal(2, result.Count);
         Assert.Same(directory, result[0]);
         Assert.Same(siblingFile, result[1]);
+    }
+
+    [Fact]
+    public void SelectionAndClipboard_KeepDistinctAndroidLocatorsAndFirstMtpAlias()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider(),
+            new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub()),
+            new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+        string first = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/@.txt").ToString();
+        string second = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/Z.txt").ToString();
+        Assert.Equal(first, second, ignoreCase: true); // The base64url strings differ only by case.
+        string mtp = WpdLocatorCodec.Encode("phone", "/Download/report.txt").ToString();
+        string alias = WpdLocatorCodec.Encode("PHONE", "/download/REPORT.txt").ToString();
+        string[] paths = [first, second, mtp, first, alias, @"C:\A.txt", @"local://c:\a.txt"];
+        string[] expected = [first, second, mtp, @"C:\A.txt"];
+
+        var selection = FileExplorerSelectionPolicy.NormalizeForOperation(paths.Select(CreateFile), storage);
+        Assert.Equal(expected, selection.Select(item => item.FullPath));
+        var clipboard = new FileClipboardService(storage);
+        clipboard.SetCopy(paths);
+        Assert.Equal(expected, clipboard.GetData().SourcePaths);
+        clipboard.SetMove(paths);
+        Assert.Equal(expected, clipboard.GetData().SourcePaths);
+    }
+
+    [Fact]
+    public void NormalizeForOperation_UsesDeviceParentsAndPreservesCaseSensitiveSiblings()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider(),
+            new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub()),
+            new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+        string Android(string path) => AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/" + path).ToString();
+        var android = new ContainerStub(Android("Docs"));
+        var sibling = CreateFile(Android("docs/sub/file.txt"));
+        var mtp = new ContainerStub(WpdLocatorCodec.Encode("phone", "/Docs").ToString());
+        var otherDevice = CreateFile(WpdLocatorCodec.Encode("other", "/Docs/file.txt").ToString());
+
+        var result = FileExplorerSelectionPolicy.NormalizeForOperation(new ISystemItem[]
+        {
+            CreateFile(Android("Docs/sub/file.txt")), sibling, android,
+            CreateFile(WpdLocatorCodec.Encode("PHONE", "/docs/sub/file.txt").ToString()), mtp, otherDevice
+        }, storage);
+
+        Assert.Equal<ISystemItem>([sibling, android, mtp, otherDevice], result);
+    }
+
+    [Fact]
+    public void NormalizeForOperation_InvalidLocatorDisablesTheWholeSelection()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider(),
+            new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub())]);
+        Assert.Empty(FileExplorerSelectionPolicy.NormalizeForOperation(
+            new[] { CreateFile(@"C:\valid.txt"), CreateFile("android://invalid") }, storage));
     }
 
     [Fact]

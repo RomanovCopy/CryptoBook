@@ -7,16 +7,19 @@ namespace CryptoBook.Services
     {
         private readonly IFavoriteDirectoryStore _store;
         private readonly IFavoriteDirectoryPathPolicy _pathPolicy;
+        private readonly IStorageFacade _storage;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private List<FavoriteDirectory> _items = [];
         private bool _initialized;
 
         public FavoriteDirectoryService(
             IFavoriteDirectoryStore store,
-            IFavoriteDirectoryPathPolicy pathPolicy)
+            IFavoriteDirectoryPathPolicy pathPolicy,
+            IStorageFacade storage)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
             _pathPolicy = pathPolicy ?? throw new ArgumentNullException(nameof(pathPolicy));
+            _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         }
 
         public event EventHandler? Changed;
@@ -30,11 +33,10 @@ namespace CryptoBook.Services
                 if(_initialized)
                     return;
 
-                var uniquePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _items = (await _store.LoadAsync(cancellationToken))
                     .Where(item => !string.IsNullOrWhiteSpace(item.Path))
                     .Select(item => item with { Path = _pathPolicy.Normalize(item.Path) })
-                    .Where(item => uniquePaths.Add(item.Path))
+                    .DistinctBy(item => ComparisonKey(item.Path), StringComparer.Ordinal)
                     .OrderBy(item => item.SortOrder)
                     .Select((item, index) => item with
                     {
@@ -60,13 +62,13 @@ namespace CryptoBook.Services
         {
             await InitializeAsync(cancellationToken);
             string normalizedPath = _pathPolicy.Normalize(path);
+            string key = ComparisonKey(normalizedPath);
 
             await _gate.WaitAsync(cancellationToken);
             FavoriteDirectory favorite;
             try
             {
-                var existing = _items.FirstOrDefault(item =>
-                    string.Equals(item.Path, normalizedPath, StringComparison.OrdinalIgnoreCase));
+                var existing = _items.FirstOrDefault(item => ComparisonKey(item.Path) == key);
                 if(existing is not null)
                     return existing;
 
@@ -85,6 +87,20 @@ namespace CryptoBook.Services
 
             Changed?.Invoke(this, EventArgs.Empty);
             return favorite;
+        }
+
+        private string ComparisonKey(string path)
+        {
+            try
+            {
+                return _storage.GetComparisonKey(_storage.Resolve(path));
+            }
+            catch(Exception exception) when(
+                exception is ArgumentException or FormatException or NotSupportedException or System.IO.IOException)
+            {
+                // Preserve old bookmarks even if their provider or locator is no longer supported.
+                return "\0" + path;
+            }
         }
 
         public async Task RenameAsync(

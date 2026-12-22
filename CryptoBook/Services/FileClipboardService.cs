@@ -6,7 +6,7 @@ namespace CryptoBook.Services
     /// <summary>
     /// Хранит только намерение Copy/Move; файловую операцию выполняет общий координатор.
     /// </summary>
-    public sealed class FileClipboardService: IFileClipboardService
+    public sealed class FileClipboardService(IStorageFacade storage): IFileClipboardService
     {
         private readonly object _sync = new();
         private ClipboardData _clipboard = new();
@@ -36,7 +36,7 @@ namespace CryptoBook.Services
             ArgumentNullException.ThrowIfNull(sourcePaths);
             string[] paths = sourcePaths
                 .Where(path => !string.IsNullOrWhiteSpace(path))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .DistinctBy(path => storage.GetComparisonKey(storage.Resolve(path)), StringComparer.Ordinal)
                 .ToArray();
 
             lock(_sync)

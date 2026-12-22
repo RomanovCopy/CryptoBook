@@ -119,13 +119,8 @@ public sealed class WpdStorageProvider:
         return WpdLocatorCodec.Encode(deviceId, child);
     }
 
-    public bool AreEquivalent(StorageLocation left, StorageLocation right)
-    {
-        (string leftDevice, string leftPath) = WpdLocatorCodec.Decode(left);
-        (string rightDevice, string rightPath) = WpdLocatorCodec.Decode(right);
-        return leftDevice.Equals(rightDevice, StringComparison.OrdinalIgnoreCase) &&
-            leftPath.Equals(rightPath, StringComparison.OrdinalIgnoreCase);
-    }
+    public bool AreEquivalent(StorageLocation left, StorageLocation right) =>
+        GetComparisonKey(left).Equals(GetComparisonKey(right), StringComparison.Ordinal);
 
     public string GetComparisonKey(StorageLocation location)
     {

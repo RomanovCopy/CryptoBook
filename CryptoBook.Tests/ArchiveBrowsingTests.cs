@@ -207,25 +207,30 @@ public sealed class ArchiveBrowsingTests
     }
 
     [Fact]
-    public void HistoryAndSelection_PreserveArchiveLocations_AndCollapseSelectedDescendants()
+    public async Task HistoryAndSelection_PreserveArchiveLocations_AndDistinguishMounts()
     {
-        string root = "archive://0123456789abcdef/";
-        string folder = root + "Folder";
-        string file = root + "Folder%5Cfile.txt";
-        var history = new FileExplorerNavigationHistory();
+        using var fixture = new Fixture();
+        string archive = Path.Combine(fixture.Directory.Path, "test.zip");
+        using(var zip = ZipFile.Open(archive, ZipArchiveMode.Create)) Add(zip, "Folder/file.txt", "test");
+        var storage = new StorageFacade([new LocalStorageProvider(), fixture.Provider]);
+        var root = await fixture.OpenAsync(archive);
+        var otherRoot = await fixture.OpenAsync(archive);
+        string folder = storage.GetChild(root, "Folder").ToString();
+        string file = storage.GetChild(storage.Resolve(folder), "file.txt").ToString();
+        var history = new FileExplorerNavigationHistory(storage);
         history.Commit(@"C:\Work", folder, FileExplorerNavigationMode.Standard);
         history.Commit(folder, file, FileExplorerNavigationMode.Standard);
         history.Commit(file, folder, FileExplorerNavigationMode.Back);
         Assert.Equal(file, history.ForwardPath);
         Assert.Equal(@"C:\Work", history.BackPath);
-        // Container implementations are covered by visible navigation tests; opaque
-        // identities must remain separate even when another provider has the same id.
+        string alias = storage.GetChild(storage.GetChild(root, "FOLDER"), "FILE.TXT").ToString();
+        string other = storage.GetChild(storage.GetChild(otherRoot, "Folder"), "file.txt").ToString();
         var selection = FileExplorerSelectionPolicy.NormalizeForOperation(new[]
         {
-            new FileItem { FullPath = file }, new FileItem { FullPath = file.ToUpperInvariant() },
-            new FileItem { FullPath = @"C:\Work\file.txt" }
-        });
-        Assert.Equal(2, selection.Count);
+            new FileItem { FullPath = file }, new FileItem { FullPath = alias },
+            new FileItem { FullPath = other }, new FileItem { FullPath = @"C:\Work\file.txt" }
+        }, storage);
+        Assert.Equal([file, other, @"C:\Work\file.txt"], selection.Select(item => item.FullPath));
     }
 
     private static void Add(ZipArchive zip, string name, string text)

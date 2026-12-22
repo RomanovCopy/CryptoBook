@@ -18,6 +18,7 @@ namespace CryptoBook.Interfaces
         ReadOnlyObservableCollection<ISystemItem> Children { get; }
         ReadOnlyObservableCollection<IContainerSystemItem> DirectoryChildren { get; }
         Task FlushMonitoringAsync(CancellationToken ct = default) => Task.CompletedTask;
+        /// <summary>Ключи добавления, удаления и синхронизации сравниваются с помощью StringComparer.Ordinal.</summary>
         Task<FileOperationResult> AddChildAsync(IEnumerable<ISystemItem>  items, Func<ISystemItem, string> keySelector, CancellationToken ct = default);
         Task<FileOperationResult> RenameChildAsync(ISystemItem item, string newName, CancellationToken ct = default);
         Task< FileOperationResult> RemoveChildAsync(IEnumerable<ISystemItem>  items, Func<ISystemItem, string> keySelector, CancellationToken ct = default);

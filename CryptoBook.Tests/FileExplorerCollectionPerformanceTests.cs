@@ -73,6 +73,26 @@ public sealed class FileExplorerCollectionPerformanceTests
     }
 
     [Fact]
+    public async Task ProviderKeys_KeepCaseSensitiveChildrenAcrossAddSyncAndRemove()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider(),
+            new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub())]);
+        string Key(ISystemItem item) => storage.GetComparisonKey(item.Location);
+        FileItem Entry(string name) => new() { Location = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/" + name) };
+        DirectoryItem container = CreateContainer();
+        var first = Entry("A.txt");
+        var second = Entry("a.txt");
+        Assert.True((await container.AddChildAsync([first, second], Key)).Success);
+        await container.SyncCollectionsAsync([Entry("a.txt"), Entry("B.txt")], Key);
+        Assert.Same(second, container.Children[0]);
+        Assert.Equal(2, container.Children.Count);
+        Assert.True((await container.AddChildAsync([first], Key)).Success);
+        Assert.True((await container.RemoveChildAsync([Entry("A.txt")], Key)).Success);
+        Assert.Same(second, container.Children[0]);
+        Assert.Equal(2, container.Children.Count);
+    }
+
+    [Fact]
     public async Task SortingAsync_UsesSingleCollectionReset()
     {
         DirectoryItem container = CreateContainer();

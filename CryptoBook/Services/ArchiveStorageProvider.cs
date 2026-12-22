@@ -74,9 +74,9 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
         if(failures.Count > 0) throw new AggregateException(failures);
     }
 
-    internal StorageLocation? FindRoot(Guid owner, string archivePath) => mounts
-        .Where(pair => pair.Value.Owner == owner && (pair.Value.OriginalLocation ?? pair.Value.Session.ArchivePath).Equals(archivePath,
-            StringComparison.OrdinalIgnoreCase))
+    internal StorageLocation? FindRoot(Guid owner, string archivePath, IStorageFacade storage) => mounts
+        .Where(pair => pair.Value.Owner == owner &&
+            storage.PathsEqual(pair.Value.OriginalLocation ?? pair.Value.Session.ArchivePath, archivePath))
         .Select(pair => (StorageLocation?)Location(pair.Key, "")).FirstOrDefault();
 
     internal string SourcePath(StorageLocation location) => Resolve(location).Mount.Session.ArchivePath;

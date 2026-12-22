@@ -3,6 +3,7 @@ using CryptoBook.Converters;
 using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 using CryptoBook.Models;
+using CryptoBook.Services;
 
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -166,23 +167,28 @@ public sealed class FileExplorerTreeViewInteractionTests
     public void ProgrammaticSelectionOfCurrentNode_DoesNotNavigateAgain()
     {
         var current = CreateDirectory(@"C:\Work");
+        var storage = new StorageFacade([new LocalStorageProvider()]);
 
         Assert.True(FileExplorerModel.IsRedundantTreeSelection(
+            storage,
             current,
             current,
             @"C:\Work\",
             isCurrentDirectoryUnavailable: false));
         Assert.False(FileExplorerModel.IsRedundantTreeSelection(
+            storage,
             current,
             CreateDirectory(@"C:\Other"),
             @"C:\Work",
             isCurrentDirectoryUnavailable: false));
         Assert.False(FileExplorerModel.IsRedundantTreeSelection(
+            storage,
             current,
             current,
             @"C:\Other",
             isCurrentDirectoryUnavailable: false));
         Assert.False(FileExplorerModel.IsRedundantTreeSelection(
+            storage,
             current,
             current,
             @"C:\Work",

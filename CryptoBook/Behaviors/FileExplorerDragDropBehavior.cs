@@ -290,11 +290,11 @@ namespace CryptoBook.Behaviors
                 }
 
                 IEnumerable selectedItems = listView.SelectedItems;
+                // The coordinator deduplicates by provider identity after the drop.
                 return selectedItems
                     .OfType<ISystemItem>()
                     .Select(item => item.FullPath)
                     .Where(path => !string.IsNullOrWhiteSpace(path))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
             }
 

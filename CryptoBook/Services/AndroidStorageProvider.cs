@@ -117,15 +117,8 @@ public sealed class AndroidStorageProvider:
             NormalizeRemote(objectId).TrimEnd('/') + "/" + name);
     }
 
-    public bool AreEquivalent(StorageLocation left, StorageLocation right)
-    {
-        (string leftSerial, string leftObject) = AndroidLocatorCodec.Decode(left);
-        (string rightSerial, string rightObject) = AndroidLocatorCodec.Decode(right);
-        return leftSerial.Equals(rightSerial, StringComparison.Ordinal) &&
-            NormalizeRemote(leftObject).Equals(
-                NormalizeRemote(rightObject),
-                StringComparison.Ordinal);
-    }
+    public bool AreEquivalent(StorageLocation left, StorageLocation right) =>
+        GetComparisonKey(left).Equals(GetComparisonKey(right), StringComparison.Ordinal);
 
     public string GetComparisonKey(StorageLocation location)
     {

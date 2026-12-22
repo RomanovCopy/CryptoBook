@@ -280,6 +280,23 @@ public sealed class FileOperationCoordinatorTests
     }
 
     [Fact]
+    public void NormalizeTopLevelSources_UsesProviderKeysAndKeepsOriginalPaths()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider(),
+            new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub()),
+            new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+        var coordinator = new FileOperationCoordinator(new FileManagerStub(), new ProgressDialogStub(),
+            new ConflictResolverStub(FileConflictAction.Skip), storage);
+        string folder = WpdLocatorCodec.Encode("phone", "/Docs").ToString();
+        string child = WpdLocatorCodec.Encode("PHONE", "/docs/sub/file.txt").ToString();
+        string alias = WpdLocatorCodec.Encode("PHONE", "/docs").ToString();
+        string android = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/Docs").ToString();
+        string sibling = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/docs/file.txt").ToString();
+        Assert.Equal([android, folder, sibling], coordinator.NormalizeTopLevelSources(
+            [child, android, folder, alias, sibling, android]));
+    }
+
+    [Fact]
     public void ValidateDestination_RejectsSelfAndDescendant()
     {
         using var temp = new TempDirectory();

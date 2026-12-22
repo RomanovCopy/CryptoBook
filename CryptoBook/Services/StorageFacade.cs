@@ -1,6 +1,8 @@
 using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 
+using System.IO;
+
 namespace CryptoBook.Services;
 
 public sealed class StorageFacade: IStorageFacade
@@ -74,9 +76,29 @@ public sealed class StorageFacade: IStorageFacade
     public StorageLocation GetChild(StorageLocation container, string name) =>
         GetProvider(container).GetChild(container, name);
 
+    public string GetComparisonKey(StorageLocation location) =>
+        location.ProviderId + "\0" + GetProvider(location).GetComparisonKey(location);
+
     public bool AreEquivalent(StorageLocation left, StorageLocation right) =>
         left.ProviderId.Equals(right.ProviderId, StringComparison.OrdinalIgnoreCase) &&
         GetProvider(left).AreEquivalent(left, right);
+
+    public bool PathsEqual(string? left, string? right)
+    {
+        if(string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
+            return false;
+
+        try
+        {
+            return AreEquivalent(StorageLocation.Parse(left), StorageLocation.Parse(right));
+        }
+        catch(Exception exception) when(
+            exception is ArgumentException or FormatException or NotSupportedException or IOException)
+        {
+            // UI paths may refer to a provider or archive session that is no longer available.
+            return false;
+        }
+    }
 
     public bool IsDescendant(StorageLocation parent, StorageLocation candidate) =>
         parent.ProviderId.Equals(candidate.ProviderId, StringComparison.OrdinalIgnoreCase) &&

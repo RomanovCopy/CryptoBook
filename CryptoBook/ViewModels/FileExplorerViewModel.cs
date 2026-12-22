@@ -28,6 +28,7 @@ namespace CryptoBook.ViewModels
         private readonly IWindowManager _windowManager;
         private readonly IFilePropertiesService _filePropertiesService;
         private readonly IFileExplorerFlatViewService _flatViewService;
+        private readonly IStorageFacade _storage;
         private readonly FileExplorerMode _mode;
         private readonly string? _initialDirectory;
         private readonly Action<MediaCatalogSelection>? _fileSelectionHandler;
@@ -156,13 +157,15 @@ namespace CryptoBook.ViewModels
             IMessageService messageService,
             IFilePropertiesService filePropertiesService,
             IWindowManager windowManager,
-            IWindowContext windowContext)
+            IWindowContext windowContext,
+            IStorageFacade storage)
         {
             _fileExplorerModel = fileExplorerModel ?? throw new ArgumentNullException(nameof(fileExplorerModel));
             Favorites = favorites ?? throw new ArgumentNullException(nameof(favorites));
             Preview = preview ?? throw new ArgumentNullException(nameof(preview));
             _flatViewService = flatViewService ??
                 throw new ArgumentNullException(nameof(flatViewService));
+            _storage = storage ?? throw new ArgumentNullException(nameof(storage));
             _messageService = messageService ?? throw new ArgumentNullException(nameof(messageService));
             _filePropertiesService = filePropertiesService ??
                 throw new ArgumentNullException(nameof(filePropertiesService));
@@ -367,7 +370,7 @@ namespace CryptoBook.ViewModels
                         nextCancellation.Token);
                 nextCancellation.Token.ThrowIfCancellationRequested();
                 if(!IsFlatViewEnabled ||
-                   !PathsEqual(rootPath, CurrentPath) ||
+                   !_storage.PathsEqual(rootPath, CurrentPath) ||
                    !ReferenceEquals(
                        _flatViewCancellationSource,
                        nextCancellation))
@@ -460,22 +463,6 @@ namespace CryptoBook.ViewModels
                 "Explorer.FlatView.Result",
                 _flatViewFileCount,
                 _flatViewSkippedDirectoryCount);
-        }
-
-        private static bool PathsEqual(string left, string right)
-        {
-            try
-            {
-                return string.Equals(
-                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(left)),
-                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)),
-                    StringComparison.OrdinalIgnoreCase);
-            }
-            catch(Exception exception) when(
-                exception is ArgumentException or NotSupportedException)
-            {
-                return false;
-            }
         }
 
         private async void Favorites_OpenRequested(
@@ -709,10 +696,11 @@ namespace CryptoBook.ViewModels
         private void ExecuteBatchRename(object? parameter)
         {
             if(!CanBatchRename(parameter)) return;
-            var selectedPaths = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot)
-                .Select(item => item.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var selectedKeys = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot)
+                .Select(item => _storage.GetComparisonKey(item.Location)).ToHashSet(StringComparer.Ordinal);
             // The displayed order defines the counter, independently of selection order.
-            string[] paths = ChildrenView.OfType<IFileItem>().Where(item => selectedPaths.Contains(item.FullPath))
+            string[] paths = ChildrenView.OfType<IFileItem>()
+                .Where(item => selectedKeys.Contains(_storage.GetComparisonKey(item.Location)))
                 .Select(item => item.FullPath).ToArray();
             if(paths.Length < 2) return;
             Guid dialog = _windowManager.CreateWindow<Views.BatchRenameWindow>(
@@ -956,10 +944,10 @@ namespace CryptoBook.ViewModels
             !IsArchiveView &&
             !string.IsNullOrWhiteSpace(ResolvePickerSelection());
 
-        private static ISystemItem? GetSingleSelection(object? parameter)
+        private ISystemItem? GetSingleSelection(object? parameter)
         {
             IReadOnlyList<ISystemItem> selection =
-                FileExplorerSelectionPolicy.NormalizeForOperation(parameter);
+                FileExplorerSelectionPolicy.NormalizeForOperation(parameter, _storage);
             return selection.Count == 1 ? selection[0] : null;
         }
 
