@@ -12,10 +12,12 @@ public sealed class AndroidStorageProvider:
     public const string SharedStorageRoot = "/storage/emulated/0";
 
     private readonly IAndroidStorageBridge _bridge;
+    private readonly DeviceStorageTraversal _traversal;
 
     public AndroidStorageProvider(IAndroidStorageBridge bridge)
     {
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+        _traversal = new DeviceStorageTraversal(this, ReadChildrenAsync);
     }
 
     public string Id => AndroidLocatorCodec.ProviderId;
@@ -82,6 +84,14 @@ public sealed class AndroidStorageProvider:
         CancellationToken cancellationToken = default)
     {
         await EnsureOnlineAsync(container, cancellationToken);
+        return await ReadChildrenAsync(container, includeHidden, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<StorageItemMetadata>> ReadChildrenAsync(
+        StorageLocation container,
+        bool includeHidden,
+        CancellationToken cancellationToken)
+    {
         (string serial, string objectId) = AndroidLocatorCodec.Decode(container);
         IReadOnlyList<AndroidRemoteEntry> entries = await _bridge.GetChildrenAsync(
             serial,
@@ -165,36 +175,15 @@ public sealed class AndroidStorageProvider:
         }
     }
 
-    public async Task<long> GetTotalSizeAsync(
+    public Task<long> GetTotalSizeAsync(
         StorageLocation location,
-        CancellationToken cancellationToken = default)
-    {
-        StorageItemMetadata? metadata = await GetMetadataAsync(location, cancellationToken);
-        if(metadata is null)
-            return 0;
-        if(!metadata.IsContainer)
-            return metadata.Size;
+        CancellationToken cancellationToken = default) =>
+        _traversal.GetTotalSizeAsync(location, cancellationToken);
 
-        long total = 0;
-        foreach(StorageItemMetadata child in await GetChildrenAsync(
-            location,
-            includeHidden: true,
-            cancellationToken))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            total += await GetTotalSizeAsync(child.Location, cancellationToken);
-        }
-        return total;
-    }
-
-    public async Task<IReadOnlyList<StorageDeletionEntry>> BuildDeletionPlanAsync(
+    public Task<IReadOnlyList<StorageDeletionEntry>> BuildDeletionPlanAsync(
         StorageLocation location,
-        CancellationToken cancellationToken = default)
-    {
-        var result = new List<StorageDeletionEntry>();
-        await AddDeletionEntriesAsync(location, result, cancellationToken);
-        return result;
-    }
+        CancellationToken cancellationToken = default) =>
+        _traversal.BuildDeletionPlanAsync(location, cancellationToken);
 
     public async Task<Stream> OpenRawReadAsync(
         StorageLocation location,
@@ -460,25 +449,6 @@ public sealed class AndroidStorageProvider:
                 "Authorize this computer on the Android device before browsing shared storage.");
         if(device.State != AndroidDeviceState.Online)
             throw new IOException($"The Android device is {device.State.ToString().ToLowerInvariant()}.");
-    }
-
-    private async Task AddDeletionEntriesAsync(
-        StorageLocation location,
-        ICollection<StorageDeletionEntry> result,
-        CancellationToken cancellationToken)
-    {
-        StorageItemMetadata? metadata = await GetMetadataAsync(location, cancellationToken);
-        if(metadata?.IsContainer == true)
-        {
-            foreach(StorageItemMetadata child in await GetChildrenAsync(
-                location,
-                includeHidden: true,
-                cancellationToken))
-            {
-                await AddDeletionEntriesAsync(child.Location, result, cancellationToken);
-            }
-        }
-        result.Add(new StorageDeletionEntry(location, metadata?.Size ?? 0));
     }
 
     private static bool IsSharedRoot(string objectId) =>

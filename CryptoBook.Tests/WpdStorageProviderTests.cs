@@ -93,6 +93,34 @@ public sealed class WpdStorageProviderTests
     }
 
     [Fact]
+    public async Task Traversal_UsesListedSizes_AndRefreshesThemBetweenOperations()
+    {
+        var bridge = new BridgeStub { Devices = [new("device", "Phone")] };
+        bridge.Entries[("device", "/dir")] = new("/dir", "dir", true, 0, null);
+        bridge.Entries[("device", "/dir/sub")] = new("/dir/sub", "sub", true, 0, null);
+        const string file = "/dir/sub/.file";
+        bridge.Entries[("device", file)] = new(file, ".file", false, 12, null, true);
+        var provider = new WpdStorageProvider(bridge);
+        StorageLocation location = WpdLocatorCodec.Encode("device", "/dir");
+
+        Assert.Equal(12, await provider.GetTotalSizeAsync(location));
+        Assert.Equal(1, bridge.DeviceRequests);
+        Assert.Equal(["/dir"], bridge.MetadataRequests);
+        Assert.Equal(["/dir", "/dir/sub"], bridge.BrowsedPaths);
+
+        bridge.MetadataRequests.Clear();
+        bridge.BrowsedPaths.Clear();
+        bridge.Entries[("device", file)] = bridge.Entries[("device", file)] with { Size = 34 };
+        var plan = await provider.BuildDeletionPlanAsync(location);
+        Assert.Equal(2, bridge.DeviceRequests);
+        Assert.Equal(["/dir"], bridge.MetadataRequests);
+        Assert.Equal(["/dir", "/dir/sub"], bridge.BrowsedPaths);
+        Assert.Equal([file, "/dir/sub", "/dir"],
+            plan.Select(item => provider.FormatDisplayPath(item.Location)));
+        Assert.Equal([34L, 0, 0], plan.Select(item => item.Size));
+    }
+
+    [Fact]
     public async Task TransferEngine_MtpDeviceToMtpDevice_UsesLocalStaging()
     {
         var bridge = new BridgeStub
@@ -226,6 +254,8 @@ public sealed class WpdStorageProviderTests
         public IReadOnlyList<WpdDeviceInfo> Devices { get; init; } = [];
         public Dictionary<(string Device, string Path), WpdStorageEntry> Entries { get; } = [];
         public List<string> BrowsedPaths { get; } = [];
+        public List<string> MetadataRequests { get; } = [];
+        public int DeviceRequests { get; private set; }
         public Dictionary<(string Device, string Path), byte[]> Content { get; } = [];
         public bool CopyToLocalCalled { get; private set; }
         public bool CopyFromLocalCalled { get; private set; }
@@ -239,16 +269,24 @@ public sealed class WpdStorageProviderTests
         public bool Disconnected { get; set; }
 
         public Task<IReadOnlyList<WpdDeviceInfo>> GetDevicesAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(Devices);
+            CancellationToken cancellationToken = default)
+        {
+            DeviceRequests++;
+            return Task.FromResult(Devices);
+        }
 
         public Task<WpdStorageEntry?> GetMetadataAsync(
             string deviceId,
             string relativePath,
-            CancellationToken cancellationToken = default) => Disconnected
+            CancellationToken cancellationToken = default)
+        {
+            MetadataRequests.Add(relativePath);
+            return Disconnected
                 ? throw new IOException("Device disconnected")
                 : Task.FromResult(Entries.TryGetValue((deviceId, relativePath), out WpdStorageEntry? entry)
                     ? entry
                     : null);
+        }
 
         public Task<IReadOnlyList<WpdStorageEntry>> GetChildrenAsync(
             string deviceId,
