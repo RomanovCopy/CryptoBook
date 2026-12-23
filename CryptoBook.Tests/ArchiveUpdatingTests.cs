@@ -150,12 +150,29 @@ public sealed class ArchiveUpdatingTests
             string hash = await provider.GetSourceHashAsync(file.Location, default);
             Assert.True((await provider.RenameAsync(file.Location, "renamed.txt")).Success);
             Assert.Equal("renamed.txt", Assert.Single(await provider.GetChildrenAsync(other)).Name);
-            Assert.True((await provider.CreateContainerAsync(provider.GetChild(root, "empty"))).Success);
+            Assert.Equal(0, await provider.GetTotalSizeAsync(file.Location));
+            var folder = provider.GetChild(root, "empty");
+            Assert.True((await provider.CreateContainerAsync(folder)).Success);
             string input = Path.Combine(directory.Path, "input.txt");
             await File.WriteAllTextAsync(input, "do not save");
             await Assert.ThrowsAsync<IOException>(() => provider.ReplaceDocumentAsync(
                 provider.GetChild(root, "renamed.txt"), input, hash, new Callback((_, _) => { }), default));
             Assert.Equal(2, (await provider.GetChildrenAsync(root)).Count);
+            Assert.Equal(file.Size, await provider.GetTotalSizeAsync(other));
+
+            var otherFolder = provider.GetChild(other, "empty");
+            Assert.Empty(await provider.GetChildrenAsync(otherFolder));
+            Assert.True((await provider.PushFromLocalAsync(new("local", input), provider.GetChild(folder, "new.txt"))).Success);
+            long added = new FileInfo(input).Length;
+            Assert.Equal("new.txt", Assert.Single(await provider.GetChildrenAsync(otherFolder)).Name);
+            Assert.Equal(added, await provider.GetTotalSizeAsync(otherFolder));
+            Assert.Equal(file.Size + added, await provider.GetTotalSizeAsync(root));
+            Assert.Equal(file.Size + added, await provider.GetTotalSizeAsync(other));
+
+            Assert.True((await provider.DeleteAsync(folder)).Success);
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(() => provider.GetChildrenAsync(otherFolder));
+            Assert.Equal(0, await provider.GetTotalSizeAsync(otherFolder));
+            Assert.Equal(file.Size, await provider.GetTotalSizeAsync(other));
         }
         finally { provider.CloseOwner(first); provider.CloseOwner(second); }
         using var writable = File.Open(archive, FileMode.Open, FileAccess.Write, FileShare.None);

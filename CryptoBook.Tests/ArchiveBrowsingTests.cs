@@ -59,6 +59,42 @@ public sealed class ArchiveBrowsingTests
         Assert.Empty(System.IO.Directory.GetDirectories(fixture.Directory.Path, ".cryptobook-extract-*"));
     }
 
+    [Fact]
+    public async Task Browse_ListsDirectChildrenAndTotalsEachSubtree_RegardlessOfEntryOrderAndCase()
+    {
+        using var fixture = new Fixture();
+        string archive = Path.Combine(fixture.Directory.Path, "tree.zip");
+        using(var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            Add(zip, "Folder/z.txt", "12");
+            Add(zip, "Folder/Sub/Deep/file.txt", "345");
+            Add(zip, "Folder/Sub/other.txt", "6789");
+            Add(zip, "Folder/", "");
+            Add(zip, "Folder/Empty/", "");
+            Add(zip, "Folder/a.txt", "0");
+            Add(zip, "Folder2/file.txt", "outside");
+        }
+
+        var provider = fixture.Provider;
+        var root = await fixture.OpenAsync(archive);
+        Assert.Equal(["Folder", "Folder2"], (await provider.GetChildrenAsync(root)).Select(item => item.Name));
+        var folder = provider.GetChild(root, "FOLDER");
+        var children = await provider.GetChildrenAsync(folder);
+        Assert.Equal(["Empty", "Sub", "a.txt", "z.txt"], children.Select(item => item.Name));
+        Assert.Empty(await provider.GetChildrenAsync(children[0].Location));
+        Assert.Equal(0, await provider.GetTotalSizeAsync(children[0].Location));
+        Assert.Equal(17, await provider.GetTotalSizeAsync(root));
+        Assert.Equal(10, await provider.GetTotalSizeAsync(folder));
+        var sub = provider.GetChild(folder, "sub");
+        Assert.Equal(7, await provider.GetTotalSizeAsync(sub));
+        Assert.Equal(7, Assert.Single(await provider.BuildDeletionPlanAsync(sub)).Size);
+        var deep = provider.GetChild(sub, "deep");
+        var file = Assert.Single(await provider.GetChildrenAsync(deep));
+        Assert.Equal(3, await provider.GetTotalSizeAsync(deep));
+        Assert.Equal(3, await provider.GetTotalSizeAsync(file.Location));
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => provider.GetChildrenAsync(file.Location));
+    }
+
     [Theory]
     [InlineData(ArchiveFormat.Zip, "ascii password")]
     [InlineData(ArchiveFormat.SevenZip, "Пароль 🔐")]
