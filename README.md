@@ -3,7 +3,7 @@
 [Русский](README.ru.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.1.6.3-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.3)
+[![Version](https://img.shields.io/badge/version-1.1.6.4-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.4)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -55,13 +55,14 @@ The [help progress](docs/help/PROGRESS.md) records validation separately from pu
 Screenshots show an illustrated travel journal and a page background. See the
 [capture notes and sample documents](docs/screenshots/README.md).
 
-## New in 1.1.6.3
+## New in 1.1.6.4
 
-- The local AI assistant reads the vocabulary once to plan memory use. With context reuse enabled, the first question uses memory already allocated during model warm-up.
-- File Explorer now scrolls to the selected archive even when its row loads after you open a large folder.
-- When you revisit a folder, File Explorer reuses the parent folders it has already loaded. It refreshes a parent if the requested item is missing.
+- When a device supports safe replacement, File Explorer verifies the new file by size and SHA-256 before switching copies. Unsupported replacements are blocked.
+- Android folder scans reuse metadata. File Explorer respects case differences on case-sensitive storage and handles large selections faster.
+- Workspace search uses less memory. Opening a folder in an archive and checking its size reuse an index.
+- The AI assistant groups incoming text into short updates and displays the last fragment even if you stop generation.
 
-See the [release notes](docs/releases/v1.1.6.3.md) and [changelog](CHANGELOG.md).
+See the [release notes](docs/releases/v1.1.6.4.md) and [changelog](CHANGELOG.md).
 
 ## Main features
 
@@ -126,6 +127,22 @@ local `.gguf` model. Open the **AI** panel at the bottom of the window, enter a 
 See [local AI setup and limits](docs/LOCAL_AI.md) for supported attachments, reasoning,
 memory settings and runtime profiles.
 
+To shorten a draft, attach the current document, ask for a shorter version and select the
+paragraph you want to replace. Review the reply before applying it. Editing an earlier question
+lets you try a different prompt while keeping the preceding conversation.
+
+## Working with archives
+
+Open an archive in File Explorer to browse its folders. You can edit a document in a local
+single-volume ZIP or 7z and save it back into the archive. For RAR, nested archives, multi-volume
+sets and archives on devices, extract the file to a local folder before editing.
+
+## Built-in help
+
+Press **F1** to open the guide. Use **Ctrl+F** to search for a topic such as archives, then
+**Alt+Left** and **Alt+Right** to revisit articles. The guide is bundled in English, Russian,
+Ukrainian and German.
+
 ## Supported formats
 
 | Purpose | Formats |
@@ -173,27 +190,27 @@ The installer is self-contained and does not require a separate .NET Desktop Run
 
 ## Download and run
 
-[CryptoBook 1.1.6.3 release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.3)
+[CryptoBook 1.1.6.4 release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.4)
 
 | File | Purpose |
 | --- | --- |
-| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/CryptoBook-Setup-1.1.6.3.exe) | Install or update CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/SHA256SUMS.txt) | Verify downloaded files |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.3/SIGNING-STATUS.txt) | Check the declared signing status |
+| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.4/CryptoBook-Setup-1.1.6.4.exe) | Install or update CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.4/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.4/SHA256SUMS.txt) | Verify downloaded files |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.4/SIGNING-STATUS.txt) | Check the declared signing status |
 
 Check the release signing status in `SIGNING-STATUS.txt`. Before running a download,
 compare its SHA-256 with the entry in `SHA256SUMS.txt`, for example:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.6.3.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.6.4.exe -Algorithm SHA256
 ```
 
-If you are using CryptoBook 1.1.5.9 or 1.1.6.0, run the 1.1.6.3 installer manually once
+If you are using CryptoBook 1.1.5.9 or 1.1.6.0, run the 1.1.6.4 installer manually once
 to restore in-app updates. For a portable upgrade, extract the new ZIP into a separate folder.
 
 The release also includes the license archive, FFmpeg/Flyleaf provenance archive, dependency
-lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.6.3.md) and
+lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.6.4.md) and
 [changelog](CHANGELOG.md).
 
 Portable uses the Windows user profile for preferences, recent/pinned paths and recovery;
@@ -218,14 +235,14 @@ dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
 dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c Release --no-restore -- --template-only
 
 # Self-contained single-file x64 build and installer (requires Inno Setup 6)
-./installer/Build-Installer.ps1 -Version 1.1.6.3
+./installer/Build-Installer.ps1 -Version 1.1.6.4
 ```
 
 `Run-ReleaseTests.ps1` runs all tests in fourteen isolated processes: AI integration, AI runtime,
 document search, worker cancellation, the batch rename window, archive operation and explorer windows, image editor window, help, image layout, window relationships, bookmark preview, the File Explorer Open with menu and the remaining tests. This prevents interference from process-wide WPF
-application state. Validation results for the 1.1.6.3 candidate are recorded in [the release notes](docs/releases/v1.1.6.3.md).
+application state. Validation results for the 1.1.6.4 candidate are recorded in [the release notes](docs/releases/v1.1.6.4.md).
 TRX reports are written to `artifacts/TestResults`; the installer is written to
-`artifacts/CryptoBook-Setup-1.1.6.3.exe`.
+`artifacts/CryptoBook-Setup-1.1.6.4.exe`.
 
 The project uses xUnit and STA tests for WPF. Compiler warnings and detected NuGet
 vulnerabilities are treated as errors.
@@ -261,7 +278,7 @@ starts the production workflow, which stores the verified release files as an ar
 Public release publication is a separate step after candidate approval and successful CI;
 the approved local installer is preserved.
 
-Release 1.1.6.3 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
+Release 1.1.6.4 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
 archive, dependency lock, SPDX SBOM, signing status and SHA-256 manifest.
 
 Operational release details are documented in [docs/PRODUCTION.md](docs/PRODUCTION.md).
