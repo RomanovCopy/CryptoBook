@@ -331,12 +331,14 @@ namespace CryptoBook.Tests
             string second = Path.Combine(testDirectory, "second.txt");
             await File.WriteAllTextAsync(first, "needle one");
             await File.WriteAllTextAsync(second, "needle two");
+            var clock = new SearchClock();
             var extractor = new CountingTextExtractor();
             var validator = new NeverEncryptedValidator();
             using var index = new WorkspaceSearchIndex(
                 validator,
                 [extractor],
-                CreateOptions());
+                CreateOptions(),
+                clock);
             var service = new WorkspaceContentSearchService(
                 new WorkspaceStub(testDirectory),
                 index,
@@ -350,10 +352,12 @@ namespace CryptoBook.Tests
             Assert.Equal(2, extractor.ExtractCount);
 
             await File.WriteAllTextAsync(first, "changed needle content");
+            clock.AdvanceSeconds(60);
             Assert.Equal(2, (await service.SearchAsync("needle")).Results.Count);
             Assert.Equal(3, extractor.ExtractCount);
 
             File.Delete(second);
+            clock.AdvanceSeconds(60);
             Assert.Single((await service.SearchAsync("needle")).Results);
             Assert.Equal(3, extractor.ExtractCount);
         }
