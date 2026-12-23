@@ -9,6 +9,8 @@ namespace CryptoBook.Tests
 {
     public sealed class FavoriteDirectoryTests
     {
+        private readonly StorageFacade storage = new([new LocalStorageProvider()]);
+
         [Fact]
         public async Task JsonStore_RoundTripsFavorites()
         {
@@ -38,7 +40,7 @@ namespace CryptoBook.Tests
         public async Task Service_DoesNotAddNormalizedDuplicate()
         {
             var store = new MemoryFavoriteStore();
-            var service = new FavoriteDirectoryService(store, new TestPathPolicy());
+            var service = new FavoriteDirectoryService(store, new TestPathPolicy(), storage);
 
             await service.AddAsync(@"C:\Docs\");
             await service.AddAsync(@"c:\docs");
@@ -48,10 +50,31 @@ namespace CryptoBook.Tests
         }
 
         [Fact]
+        public async Task Service_UsesDeviceKeysWhenLoadingAndAddingFavorites()
+        {
+            var devices = new StorageFacade([new LocalStorageProvider(),
+                new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub()),
+                new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+            var store = new MemoryFavoriteStore();
+            var policy = new FavoriteDirectoryPathPolicy(new FileManagerService([], devices));
+            string mtp = WpdLocatorCodec.Encode("phone", "/Documents").ToString();
+            string alias = WpdLocatorCodec.Encode("PHONE", "/documents").ToString();
+            await store.SaveAsync([new(Guid.NewGuid(), mtp, "Docs", 0), new(Guid.NewGuid(), alias, "Alias", 1)]);
+            var service = new FavoriteDirectoryService(store, policy, devices);
+            await service.InitializeAsync();
+            Assert.Equal(mtp, Assert.Single(service.Items).Path);
+            Assert.Same(service.Items[0], await service.AddAsync(alias));
+            await service.AddAsync(AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/@").ToString());
+            await service.AddAsync(AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/Z").ToString());
+            Assert.Equal(3, service.Items.Count);
+            Assert.Equal(3, store.SaveCount);
+        }
+
+        [Fact]
         public async Task Service_RenamesAndRemovesFavorite()
         {
             var store = new MemoryFavoriteStore();
-            var service = new FavoriteDirectoryService(store, new TestPathPolicy());
+            var service = new FavoriteDirectoryService(store, new TestPathPolicy(), storage);
             var favorite = await service.AddAsync(@"C:\Docs");
 
             await service.RenameAsync(favorite.Id, "  Работа  ");

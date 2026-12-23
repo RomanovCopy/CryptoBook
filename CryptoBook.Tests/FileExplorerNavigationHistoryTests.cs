@@ -1,6 +1,7 @@
 using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 using CryptoBook.Models;
+using CryptoBook.Services;
 
 using System.IO;
 
@@ -10,6 +11,8 @@ namespace CryptoBook.Tests
 {
     public sealed class FileExplorerNavigationHistoryTests
     {
+        private readonly StorageFacade storage = new([new LocalStorageProvider()]);
+
         [Fact]
         public void ExplorerContract_SeparatesEditableAddressFromReadOnlyCurrentPath()
         {
@@ -27,7 +30,7 @@ namespace CryptoBook.Tests
         [Fact]
         public void Commit_StoresNormalizedPathsAndMovesBetweenStacks()
         {
-            var history = new FileExplorerNavigationHistory();
+            var history = new FileExplorerNavigationHistory(storage);
             string first = Path.GetFullPath(@"C:\Work");
             string second = Path.GetFullPath(@"C:\Work\Documents");
 
@@ -49,9 +52,31 @@ namespace CryptoBook.Tests
         }
 
         [Fact]
+        public void Commit_UsesProviderIdentityAndKeepsOriginalLocators()
+        {
+            var devices = new StorageFacade([new LocalStorageProvider(),
+                new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub()),
+                new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+            var history = new FileExplorerNavigationHistory(devices);
+            string first = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/@").ToString();
+            string second = AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/Z").ToString();
+            string mtp = WpdLocatorCodec.Encode("phone", "/Documents").ToString();
+            string alias = WpdLocatorCodec.Encode("PHONE", "/documents").ToString();
+            history.Commit(first, second, FileExplorerNavigationMode.Standard);
+            history.Commit(second, mtp, FileExplorerNavigationMode.Standard);
+            history.Commit(mtp, alias, FileExplorerNavigationMode.Standard);
+            Assert.Equal([first, second], history.BackPaths);
+            history.Commit(mtp, second, FileExplorerNavigationMode.Back);
+            Assert.Equal(mtp, history.ForwardPath);
+            history.Commit(second, alias, FileExplorerNavigationMode.Forward);
+            Assert.False(history.CanGoForward);
+            Assert.Equal([first, second], history.BackPaths);
+        }
+
+        [Fact]
         public void StandardNavigation_AfterBack_ClearsForwardHistory()
         {
-            var history = new FileExplorerNavigationHistory();
+            var history = new FileExplorerNavigationHistory(storage);
             string first = Path.GetFullPath(@"C:\One");
             string second = Path.GetFullPath(@"C:\Two");
             string third = Path.GetFullPath(@"C:\Three");
@@ -70,7 +95,7 @@ namespace CryptoBook.Tests
         [Fact]
         public void StandardNavigation_ToSameNormalizedPath_DoesNotCreateEntry()
         {
-            var history = new FileExplorerNavigationHistory();
+            var history = new FileExplorerNavigationHistory(storage);
             string path = Path.GetFullPath(@"C:\Work");
 
             history.Commit(null, path, FileExplorerNavigationMode.Restore);
@@ -86,7 +111,7 @@ namespace CryptoBook.Tests
         [Fact]
         public void StandardNavigation_ToCurrentPath_PreservesForwardHistory()
         {
-            var history = new FileExplorerNavigationHistory();
+            var history = new FileExplorerNavigationHistory(storage);
             string first = Path.GetFullPath(@"C:\One");
             string second = Path.GetFullPath(@"C:\Two");
 

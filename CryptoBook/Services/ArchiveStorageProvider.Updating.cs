@@ -115,22 +115,23 @@ public sealed partial class ArchiveStorageProvider
                 foreach(var item in affected)
                 {
                     if(!mounts.ContainsKey(item.Key)) continue;
+                    ArchiveReadSession? session = null;
                     try
                     {
-                        var session = await service.OpenReadSessionAsync(archive, item.Password, CancellationToken.None);
+                        session = await service.OpenReadSessionAsync(archive, item.Password, CancellationToken.None).ConfigureAwait(false);
                         if(!mounts.TryGetValue(item.Key, out var current) || !ReferenceEquals(current, item.Mount))
                         {
                             session.Dispose();
                             continue;
                         }
-                        item.Mount.Nodes = BuildNodes(session);
-                        item.Mount.Session = session;
+                        item.Mount.Index = BuildNodes(session, CancellationToken.None);
                         if(!mounts.ContainsKey(item.Key)) session.Dispose();
                     }
                     catch
                     {
                         // A refresh failure cannot turn an already committed save into a reported failure.
                         mounts.TryRemove(item.Key, out _);
+                        session?.Dispose();
                     }
                 }
             }
@@ -138,17 +139,40 @@ public sealed partial class ArchiveStorageProvider
         finally { updateGate.Release(); }
     }
 
-    private static Dictionary<string, ArchiveService.Entry> BuildNodes(ArchiveReadSession session)
+    private static ArchiveIndex BuildNodes(ArchiveReadSession session, CancellationToken token)
     {
-        var nodes = new Dictionary<string, ArchiveService.Entry>(StringComparer.OrdinalIgnoreCase);
+        var nodes = new Dictionary<string, ArchiveService.Entry>(session.Entries.Count, StringComparer.OrdinalIgnoreCase);
+        var directories = new Dictionary<string, DirectoryIndex>(StringComparer.OrdinalIgnoreCase) { [""] = new() };
+        // Walk ancestor paths without allocating a new string for every level of every file.
+        var byPath = directories.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach(var entry in session.Entries)
         {
+            token.ThrowIfCancellationRequested();
             nodes[entry.RelativePath] = entry;
-            for(string? parent = Path.GetDirectoryName(entry.RelativePath); !string.IsNullOrEmpty(parent);
-                parent = Path.GetDirectoryName(parent))
-                nodes.TryAdd(parent, new ArchiveService.Entry(parent, parent, true, 0, null));
+            if(entry.IsDirectory) directories.TryAdd(entry.RelativePath, new());
+            var parent = Path.GetDirectoryName(entry.RelativePath.AsSpan());
+            while(true)
+            {
+                if(!byPath.TryGetValue(parent, out var directory))
+                {
+                    string path = parent.ToString();
+                    directory = new DirectoryIndex();
+                    directories.Add(path, directory);
+                    nodes.Add(path, new ArchiveService.Entry(path, path, true, 0, null));
+                }
+                directory.TotalSize = checked(directory.TotalSize + entry.Size);
+                if(parent.IsEmpty) break;
+                parent = Path.GetDirectoryName(parent);
+            }
         }
-        return nodes;
+
+        // An explicit directory can occur after its children. Link each final path only once.
+        foreach(string path in nodes.Keys)
+        {
+            token.ThrowIfCancellationRequested();
+            byPath[Path.GetDirectoryName(path.AsSpan())].Children.Add(path);
+        }
+        return new ArchiveIndex(session, nodes, directories);
     }
 
     private static void DeleteSnapshot(string path)

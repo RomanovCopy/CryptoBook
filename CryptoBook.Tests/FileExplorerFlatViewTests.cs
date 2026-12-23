@@ -14,6 +14,8 @@ namespace CryptoBook.Tests;
 
 public sealed class FileExplorerFlatViewTests
 {
+    private readonly StorageFacade storage = new([new LocalStorageProvider()]);
+
     [Fact]
     public async Task ScanAsync_ReturnsOnlyFilesFromEntireDirectoryTree()
     {
@@ -30,7 +32,7 @@ public sealed class FileExplorerFlatViewTests
         await File.WriteAllTextAsync(deepFile, "deep");
 
         using var service = new FileExplorerFlatViewService(
-            new LocalBrowseFileManager());
+            new LocalBrowseFileManager(), storage);
 
         var result = await service.ScanAsync(
             temporaryDirectory.Path,
@@ -59,7 +61,7 @@ public sealed class FileExplorerFlatViewTests
             File.GetAttributes(hiddenFile) | FileAttributes.Hidden);
 
         using var service = new FileExplorerFlatViewService(
-            new LocalBrowseFileManager());
+            new LocalBrowseFileManager(), storage);
 
         var withoutHidden = await service.ScanAsync(
             temporaryDirectory.Path,
@@ -97,7 +99,7 @@ public sealed class FileExplorerFlatViewTests
             "unavailable");
 
         using var service = new FileExplorerFlatViewService(
-            new LocalBrowseFileManager(inaccessibleDirectory));
+            new LocalBrowseFileManager(inaccessibleDirectory), storage);
 
         FileExplorerFlatScanResult result = await service.ScanAsync(
             temporaryDirectory.Path,
@@ -130,7 +132,7 @@ public sealed class FileExplorerFlatViewTests
         string nestedDirectory = Directory.CreateDirectory(
             Path.Combine(temporaryDirectory.Path, "nested")).FullName;
         using var service = new FileExplorerFlatViewService(
-            new LocalBrowseFileManager());
+            new LocalBrowseFileManager(), storage);
         var changed = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         service.FilesChanged += (_, _) => changed.TrySetResult();

@@ -154,7 +154,7 @@ namespace CryptoBook.DTO
             {
                 var keys = new HashSet<string>(
                     _children.Select(keySelector),
-                    StringComparer.OrdinalIgnoreCase);
+                    StringComparer.Ordinal);
 
                 if(incoming.Length == 1)
                 {
@@ -245,7 +245,7 @@ namespace CryptoBook.DTO
                     ReferenceEqualityComparer.Instance);
                 var keys = new HashSet<string>(
                     requested.Select(keySelector),
-                    StringComparer.OrdinalIgnoreCase);
+                    StringComparer.Ordinal);
                 for(int index = _children.Count - 1; index >= 0; index--)
                 {
                     ISystemItem child = _children[index];
@@ -312,14 +312,14 @@ namespace CryptoBook.DTO
                 var sourceList = source.ToList();
 
                 // sourceMap: key -> item (последний wins, либо можно выбирать первый)
-                var sourceMap = new Dictionary<string, ISystemItem>(StringComparer.OrdinalIgnoreCase);
+                var sourceMap = new Dictionary<string, ISystemItem>(StringComparer.Ordinal);
                 foreach(var s in sourceList)
                 {
                     var k = keySelector(s);
                     sourceMap[k] = s;
                 }
 
-                var targetMap = new Dictionary<string, ISystemItem>(StringComparer.OrdinalIgnoreCase);
+                var targetMap = new Dictionary<string, ISystemItem>(StringComparer.Ordinal);
                 foreach(var t in targetSnapshot)
                 {
                     var k = keySelector(t);
@@ -328,7 +328,7 @@ namespace CryptoBook.DTO
 
                 var toRemoveKeys = targetMap.Keys
                     .Where(k => !sourceMap.ContainsKey(k))
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    .ToHashSet(StringComparer.Ordinal);
                 var toAdd = sourceMap.Where(kv => !targetMap.ContainsKey(kv.Key))
                                      .Select(kv => kv.Value)
                                      .ToList();
@@ -344,7 +344,7 @@ namespace CryptoBook.DTO
             {
                 var currentKeys = new HashSet<string>(
                     _children.Select(keySelector),
-                    StringComparer.OrdinalIgnoreCase);
+                    StringComparer.Ordinal);
                 var synchronized = new List<ISystemItem>(_children.Count + plan.toAdd.Count);
                 foreach(ISystemItem item in _children)
                 {

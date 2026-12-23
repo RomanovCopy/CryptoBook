@@ -9,7 +9,7 @@ public interface IWorkspaceSearchIndex: IService
 
     IDocumentTextExtractor? FindExtractor(string extension);
 
-    Task<(WorkspaceSearchIndexUpdateOutcome Update, IReadOnlyList<WorkspaceIndexedDocument> Documents)> SearchAsync(
+    Task<(WorkspaceSearchIndexUpdateOutcome Update, WorkspaceSearchMatches Matches)> SearchAsync(
         string workspaceRoot,
         string query,
         IProgress<WorkspaceContentSearchProgress>? progress = null,

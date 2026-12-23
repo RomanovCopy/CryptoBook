@@ -2,6 +2,8 @@
 
 CryptoBook treats every storage object as a `StorageLocation` made of a provider id and an opaque object id. UI, clipboard and operation coordination must not parse the object id or assume that it is a Windows/Android path. Human-readable paths are metadata only.
 
+Use `IStorageFacade.GetComparisonKey` for sets and dictionaries. It qualifies `IStorageProvider.GetComparisonKey` with the provider id. Compare keys with `StringComparer.Ordinal` and keep the original locators for navigation and operations. Android distinguishes case, while MTP and local Windows paths ignore it. To identify selected descendants, follow `GetParent` instead of comparing locator prefixes.
+
 ## Capability boundary
 
 Providers publish metadata and capabilities independently. The Android providers expose shared storage only and enable browse/read/write/create/rename/delete/copy/move/raw-stream and preview operations. Preview reads text and supported images through provider streams; it never passes a remote locator to Windows file APIs. External open, workspace search and monitoring remain absent. Full Windows properties, the detailed properties/hash report and batch rename require a local copy.
@@ -30,7 +32,11 @@ Android deletion is permanent from the application's point of view. The explorer
 - Android device A to device B: temporary local staging;
 - move between providers/devices: copy, verify type, directory composition, size and SHA-256 of readable file streams, then delete the source.
 
-Cancellation or disconnection of a remote/mixed batch does not promise whole-batch rollback. Inspect both sides before retrying; a partial destination or already completed items can remain. The local transfer journal and Windows Recycle Bin are not a device-wide recovery mechanism. Start with copies of disposable data for hardware acceptance.
+The explorer commits replacements one item at a time in a remote or mixed batch. A local destination uses `LocalOperationJournal`. For MTP, `DeviceFileReplacement` uploads a unique sibling, compares actual byte counts and SHA-256, renames the old file to a unique `.bak` with collision refusal and publishes the staged file. It checks both versions before removing the backup. A move deletes its source only after commit. If source deletion fails, check both locations before retrying.
+
+On failure before commit, rollback runs independently of the canceled token. A lost connection or an occupied name can prevent automatic recovery. Inspect the reported original and backup paths after reconnecting and restore the backup only to a free name. A `.tmp` file can be incomplete. MTP has no persistent local recovery journal. Previously completed items stay committed.
+
+Remote replacements require readable files, a writable target and same-folder rename with collision refusal. The ADB bridge uses ordinary `mv` and cannot provide that guarantee as a destination. Folder conflicts involving a device and unsupported file replacements offer Skip or Keep both even when Replace was previously applied to all.
 
 ## Transports
 
@@ -41,6 +47,10 @@ Cancellation or disconnection of a remote/mixed batch does not promise whole-bat
 The ADB bridge remains an optional separate provider for development and power users. It discovers `online`, `offline` and `unauthorized` states and limits its root to `/storage/emulated/0`. ADB can be bundled at `platform-tools/adb.exe`, selected with `CRYPTOBOOK_ADB_PATH`, or resolved from `PATH`. If ADB is absent, its provider simply publishes no roots and does not affect WPD or local storage.
 
 Both remote providers enable bounded text/image preview through their raw streams and omit provider-wide external-open, workspace-search and monitoring capabilities. File-level protection capabilities and explicit decryption are described above. Deletion on either remote provider is permanent from CryptoBook's point of view and therefore passes through the explorer's irreversible-operation confirmation.
+
+## Replacement validation (18 December 2026)
+
+`tools/WpdIntegrationSmoke --replacement-only` passed on the internal storage of a Galaxy S24 Ultra over Windows MTP. The checks covered cancellation after upload and after both renames, a same-length content change, replacement by copy, moves in both directions and a move between folders on the phone. The tool checked file contents and removed its disposable folder. Disconnects, lost rename acknowledgements and conflicts during rollback were simulated in `DeviceFileReplacementTests`. Physical unplugging during transfer, two physical phones and the ADB transport were outside this hardware run.
 
 ## Validation boundary (31 October 2026)
 

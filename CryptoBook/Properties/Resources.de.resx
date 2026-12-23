@@ -819,6 +819,13 @@
   <data name="Explorer.Conflict.Replace" xml:space="preserve"><value>Ersetzen</value></data>
   <data name="Explorer.Conflict.Skip" xml:space="preserve"><value>Überspringen</value></data>
   <data name="Explorer.Conflict.KeepBoth" xml:space="preserve"><value>Beide beibehalten</value></data>
+  <data name="Explorer.UnsafeReplacement" xml:space="preserve"><value>Dieses Element lässt sich nicht sicher ersetzen. Wählen Sie „Beide beibehalten“ oder „Überspringen“.</value></data>
+  <data name="Explorer.TransferTargetChanged" xml:space="preserve"><value>Die Zieldatei hat sich geändert. Aktualisieren Sie die Liste und versuchen Sie es erneut.</value></data>
+  <data name="Explorer.VerifyingTransfer" xml:space="preserve"><value>Dateigrößen und SHA-256-Prüfsummen werden geprüft…</value></data>
+  <data name="Explorer.VerifyingReplacement" xml:space="preserve"><value>Neue Datei und Sicherung werden geprüft…</value></data>
+  <data name="Explorer.DeviceRecovery" xml:space="preserve"><value>Die Wiederherstellung von „{0}“ konnte nicht bestätigt werden. Prüfen Sie nach dem erneuten Verbinden die Sicherung „{1}“. Wenn der ursprüngliche Name frei ist, geben Sie ihn der Sicherung zurück.</value></data>
+  <data name="Explorer.TransferCleanup" xml:space="preserve"><value>Prüfen Sie, ob die temporäre Datei „{0}“ noch vorhanden ist. Löschen Sie diese erst nach der Prüfung beider Versionen.</value></data>
+  <data name="Explorer.ReplacementCommitted" xml:space="preserve"><value>Die neue Datei wurde bereits gespeichert. Prüfen Sie vor dem erneuten Versuch Quelle und Ziel.</value></data>
   <data name="DecryptionOptions.Title" xml:space="preserve"><value>Dokument entschlüsseln</value></data>
   <data name="DecryptionOptions.FormatSectionTitle" xml:space="preserve"><value>Ergebnisformat</value></data>
   <data name="DecryptionOptions.TargetSectionTitle" xml:space="preserve"><value>Speichermethode</value></data>

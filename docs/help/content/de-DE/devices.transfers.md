@@ -21,6 +21,10 @@ Prüfen Sie freien Speicher und Rechte auf beiden Seiten. Zwischen Geräten kann
 
 ## Ergebnis prüfen
 
+Vor dem Ersetzen speichert CryptoBook eine temporäre Kopie und vergleicht Größe und SHA-256-Prüfsumme. Auf dem PC schützt das Wiederherstellungsjournal die bisherige Datei. Auf MTP-Geräten behält sie bis zur Prüfung der neuen Datei einen Sicherungsnamen mit der Endung **.bak**. Für beide Versionen muss Platz vorhanden sein.
+
+Prüfen Sie nach einem Verbindungsabbruch die in der Meldung genannten Pfade. Geben Sie der Sicherung den ursprünglichen Namen zurück, wenn er frei ist. Ist er belegt, vergleichen Sie zuerst beide Versionen. Eine **.tmp**-Datei kann unvollständig sein.
+
 Prüfen Sie nach dem Kopieren das Ziel und öffnen Sie eine Beispieldatei. Beim Verschieben zwischen Quellen/Geräten wird die Quelle erst nach Prüfung der Kopie gelöscht, einschließlich Ordnerinhalt und SHA-256 erreichbarer Datenströme. Dies garantiert keine Rücknahme des gesamten entfernten Stapels.
 
 ## Abbrechen und zurückkehren

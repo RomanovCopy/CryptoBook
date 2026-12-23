@@ -41,7 +41,7 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
             try
             {
                 string id = Guid.NewGuid().ToString("N");
-                var mount = new Mount(owner, session, BuildNodes(session));
+                var mount = new Mount(owner, BuildNodes(session, token));
                 mounts[id] = mount;
                 token.ThrowIfCancellationRequested();
                 return Location(id, "");
@@ -74,14 +74,15 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
         if(failures.Count > 0) throw new AggregateException(failures);
     }
 
-    internal StorageLocation? FindRoot(Guid owner, string archivePath) => mounts
-        .Where(pair => pair.Value.Owner == owner && (pair.Value.OriginalLocation ?? pair.Value.Session.ArchivePath).Equals(archivePath,
-            StringComparison.OrdinalIgnoreCase))
+    internal StorageLocation? FindRoot(Guid owner, string archivePath, IStorageFacade storage) => mounts
+        .Where(pair => pair.Value.Owner == owner &&
+            storage.PathsEqual(pair.Value.OriginalLocation ?? pair.Value.Session.ArchivePath, archivePath))
         .Select(pair => (StorageLocation?)Location(pair.Key, "")).FirstOrDefault();
 
     internal string SourcePath(StorageLocation location) => Resolve(location).Mount.Session.ArchivePath;
-    internal bool IsMounted(StorageLocation location) => IsArchive(location) &&
-        mounts.ContainsKey(location.OpaqueId.Split('/', 2)[0]);
+    internal static string SessionId(StorageLocation location) => location.OpaqueId.Split('/', 2)[0];
+    internal bool IsMounted(string sessionId) => mounts.ContainsKey(sessionId);
+    internal bool IsMounted(StorageLocation location) => IsArchive(location) && IsMounted(SessionId(location));
     internal static bool IsArchive(StorageLocation location) => location.ProviderId == ProviderId;
     internal static bool TrySplitDisplayPath(string displayPath, out string archive, out string relative)
     {
@@ -123,8 +124,10 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
     {
         cancellationToken.ThrowIfCancellationRequested();
         var value = Resolve(location);
-        return Task.FromResult(value.Relative.Length == 0 ? Metadata(value.Id, "", value.Mount, null) :
-            value.Mount.Nodes.TryGetValue(value.Relative, out var entry) ? Metadata(value.Id, value.Relative, value.Mount, entry) : null);
+        ArchiveService.Entry? entry = null;
+        if(value.Relative.Length != 0 && !value.Mount.Index.Nodes.TryGetValue(value.Relative, out entry))
+            return Task.FromResult<StorageItemMetadata?>(null);
+        return Task.FromResult<StorageItemMetadata?>(Metadata(value.Id, value.Relative, value.Mount, entry, value.Mount.CanEdit));
     }
 
     public Task<IReadOnlyList<StorageItemMetadata>> GetChildrenAsync(StorageLocation container,
@@ -132,11 +135,12 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
     {
         cancellationToken.ThrowIfCancellationRequested();
         var value = Resolve(container);
-        if(value.Relative.Length != 0 && (!value.Mount.Nodes.TryGetValue(value.Relative, out var parent) || !parent.IsDirectory))
+        var index = value.Mount.Index;
+        if(!index.Directories.TryGetValue(value.Relative, out var directory))
             throw new DirectoryNotFoundException(FormatDisplayPath(container));
-        IReadOnlyList<StorageItemMetadata> children = value.Mount.Nodes
-            .Where(pair => string.Equals(Path.GetDirectoryName(pair.Key) ?? "", value.Relative, StringComparison.OrdinalIgnoreCase))
-            .Select(pair => Metadata(value.Id, pair.Key, value.Mount, pair.Value))
+        bool canEdit = value.Mount.CanEdit;
+        IReadOnlyList<StorageItemMetadata> children = directory.Children
+            .Select(path => Metadata(value.Id, path, value.Mount, index.Nodes[path], canEdit))
             .OrderByDescending(item => item.IsContainer).ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
         return Task.FromResult(children);
     }
@@ -173,16 +177,17 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
     {
         cancellationToken.ThrowIfCancellationRequested();
         var value = Resolve(location);
-        return Task.FromResult(value.Mount.Nodes.Where(pair => value.Relative.Length == 0 ||
-            pair.Key.Equals(value.Relative, StringComparison.OrdinalIgnoreCase) ||
-            pair.Key.StartsWith(value.Relative + "\\", StringComparison.OrdinalIgnoreCase)).Sum(pair => pair.Value.Size));
+        var index = value.Mount.Index;
+        return Task.FromResult(index.Directories.TryGetValue(value.Relative, out var directory)
+            ? directory.TotalSize : index.Nodes.GetValueOrDefault(value.Relative)?.Size ?? 0);
     }
     public Task<Stream> OpenRawReadAsync(StorageLocation location, CancellationToken cancellationToken = default)
     {
         var value = Resolve(location);
-        if(!value.Mount.Nodes.TryGetValue(value.Relative, out var entry))
+        var index = value.Mount.Index;
+        if(!index.Nodes.TryGetValue(value.Relative, out var entry))
             throw new FileNotFoundException(FormatDisplayPath(location));
-        return Task.FromResult(value.Mount.Session.OpenRead(entry, cancellationToken));
+        return Task.FromResult(index.Session.OpenRead(entry, cancellationToken));
     }
     public async Task<FileOperationResult> PullToLocalAsync(StorageLocation source, StorageLocation localDestination,
         IProgressReporter? progress = null, CancellationToken cancellationToken = default)
@@ -202,12 +207,12 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
         ChangeAsync(destination, relative => new(ArchiveChangeKind.Put, relative, localSource.OpaqueId), progress, cancellationToken);
     public bool IsSameDevice(StorageLocation left, StorageLocation right) => false;
 
-    private StorageItemMetadata Metadata(string id, string relative, Mount mount, ArchiveService.Entry? entry) => new(
+    private StorageItemMetadata Metadata(string id, string relative, Mount mount, ArchiveService.Entry? entry, bool canEdit) => new(
         Location(id, relative), entry is null ? Path.GetFileName(mount.Session.ArchivePath) : Path.GetFileName(relative),
         entry is null ? StorageItemKind.Container : entry.IsDirectory ? StorageItemKind.Container : StorageItemKind.File,
-        entry?.Size ?? 0, entry?.ModifiedUtc, IsReadOnly: !mount.CanEdit, Capabilities: mount.CanEdit ? Capabilities : ReadCapabilities,
+        entry?.Size ?? 0, entry?.ModifiedUtc, IsReadOnly: !canEdit, Capabilities: canEdit ? Capabilities : ReadCapabilities,
         DisplayPath: mount.DisplayPath + "!/" + relative.Replace('\\', '/'),
-        StatusText: ArchivePathPolicy.Text(mount.CanEdit ? "Editable" : "ReadOnly"));
+        StatusText: ArchivePathPolicy.Text(canEdit ? "Editable" : "ReadOnly"));
 
     private (string Id, string Relative, Mount Mount) Resolve(StorageLocation location)
     {
@@ -219,12 +224,22 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
     }
     private static string ValidateRelative(string path) => path.Length == 0 ? "" : ArchivePathPolicy.ValidateEntry(path);
     private static StorageLocation Location(string id, string relative) => new(ProviderId, id + "/" + Uri.EscapeDataString(relative));
-    private sealed class Mount(Guid owner, ArchiveReadSession session, Dictionary<string, ArchiveService.Entry> nodes)
+
+    private sealed class DirectoryIndex
+    {
+        internal List<string> Children { get; } = [];
+        internal long TotalSize { get; set; }
+    }
+
+    private sealed record ArchiveIndex(ArchiveReadSession Session, Dictionary<string, ArchiveService.Entry> Nodes,
+        Dictionary<string, DirectoryIndex> Directories);
+
+    private sealed class Mount(Guid owner, ArchiveIndex index)
     {
         internal Guid Owner { get; } = owner;
-        internal ArchiveReadSession Session { get; set; } = session;
-        internal Dictionary<string, ArchiveService.Entry> Nodes { get; set; } = nodes;
-        internal string DisplayPath { get; set; } = session.ArchivePath;
+        internal volatile ArchiveIndex Index = index;
+        internal ArchiveReadSession Session => Index.Session;
+        internal string DisplayPath { get; set; } = index.Session.ArchivePath;
         internal StorageLocation? Parent { get; set; }
         internal string? Workspace { get; set; }
         internal string? OriginalLocation { get; set; }

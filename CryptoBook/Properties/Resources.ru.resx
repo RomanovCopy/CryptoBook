@@ -819,6 +819,13 @@
   <data name="Explorer.Conflict.Replace" xml:space="preserve"><value>Заменить</value></data>
   <data name="Explorer.Conflict.Skip" xml:space="preserve"><value>Пропустить</value></data>
   <data name="Explorer.Conflict.KeepBoth" xml:space="preserve"><value>Сохранить оба</value></data>
+  <data name="Explorer.UnsafeReplacement" xml:space="preserve"><value>Для этого объекта безопасная замена недоступна. Выберите «Сохранить оба» или «Пропустить».</value></data>
+  <data name="Explorer.TransferTargetChanged" xml:space="preserve"><value>Файл назначения изменился. Обновите список и повторите операцию.</value></data>
+  <data name="Explorer.VerifyingTransfer" xml:space="preserve"><value>Проверка размера и SHA-256 файлов…</value></data>
+  <data name="Explorer.VerifyingReplacement" xml:space="preserve"><value>Проверка нового файла и резервной копии…</value></data>
+  <data name="Explorer.DeviceRecovery" xml:space="preserve"><value>Не удалось подтвердить восстановление файла «{0}». После подключения проверьте резервную копию «{1}». Если исходное имя свободно, верните его резервной копии.</value></data>
+  <data name="Explorer.TransferCleanup" xml:space="preserve"><value>Проверьте, остался ли служебный файл «{0}». Удаляйте его только после проверки обеих версий.</value></data>
+  <data name="Explorer.ReplacementCommitted" xml:space="preserve"><value>Новый файл уже сохранён. Проверьте источник и назначение перед повтором операции.</value></data>
   <data name="DecryptionOptions.Title" xml:space="preserve"><value>Расшифровка документа</value></data>
   <data name="DecryptionOptions.FormatSectionTitle" xml:space="preserve"><value>Формат результата</value></data>
   <data name="DecryptionOptions.TargetSectionTitle" xml:space="preserve"><value>Способ сохранения</value></data>

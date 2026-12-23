@@ -10,16 +10,18 @@ public sealed class FileExplorerFlatViewService:
     IFileExplorerFlatViewService
 {
     private readonly IFileManagerService fileManagerService;
+    private readonly IStorageFacade storage;
     private readonly object monitorGate = new();
     private FileSystemWatcher? watcher;
     private bool disposed;
 
     public event EventHandler? FilesChanged;
 
-    public FileExplorerFlatViewService(IFileManagerService fileManagerService)
+    public FileExplorerFlatViewService(IFileManagerService fileManagerService, IStorageFacade storage)
     {
         this.fileManagerService = fileManagerService ??
             throw new ArgumentNullException(nameof(fileManagerService));
+        this.storage = storage ?? throw new ArgumentNullException(nameof(storage));
     }
 
     public async Task<FileExplorerFlatScanResult> ScanAsync(
@@ -30,26 +32,25 @@ public sealed class FileExplorerFlatViewService:
         if(string.IsNullOrWhiteSpace(rootPath))
             throw new ArgumentException("Root path is required.", nameof(rootPath));
 
-        string normalizedRoot = NormalizePath(rootPath);
+        StorageLocation root = storage.Resolve(rootPath);
         var files = new List<IFileItem>();
-        var pendingDirectories = new Stack<string>();
-        var visitedDirectories = new HashSet<string>(
-            StringComparer.OrdinalIgnoreCase);
+        var pendingDirectories = new Stack<StorageLocation>();
+        var visitedDirectories = new HashSet<string>(StringComparer.Ordinal);
         int skippedDirectoryCount = 0;
 
-        pendingDirectories.Push(normalizedRoot);
+        pendingDirectories.Push(root);
         while(pendingDirectories.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string directory = pendingDirectories.Pop();
-            if(!visitedDirectories.Add(NormalizePath(directory)))
+            StorageLocation directory = pendingDirectories.Pop();
+            if(!visitedDirectories.Add(storage.GetComparisonKey(directory)))
                 continue;
 
             List<ISystemItem> children;
             try
             {
                 children = await fileManagerService.BrowseAsync(
-                    directory,
+                    storage.Format(directory),
                     null,
                     cancellationToken,
                     includeHidden);
@@ -59,7 +60,7 @@ public sealed class FileExplorerFlatViewService:
                 throw;
             }
             catch(Exception exception) when(
-                !PathsEqual(directory, normalizedRoot) &&
+                !storage.AreEquivalent(directory, root) &&
                 exception is IOException or UnauthorizedAccessException or
                     SecurityException)
             {
@@ -72,13 +73,14 @@ public sealed class FileExplorerFlatViewService:
                 children.OfType<IContainerSystemItem>())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if(ShouldSkipDirectory(childDirectory.FullPath))
+                StorageLocation child = childDirectory.Location;
+                if(child.IsLocal && ShouldSkipDirectory(child.OpaqueId))
                 {
                     skippedDirectoryCount++;
                     continue;
                 }
 
-                pendingDirectories.Push(childDirectory.FullPath);
+                pendingDirectories.Push(child);
             }
         }
 
@@ -100,17 +102,20 @@ public sealed class FileExplorerFlatViewService:
         if(string.IsNullOrWhiteSpace(rootPath))
             return;
 
-        string normalizedRoot = NormalizePath(rootPath);
+        StorageLocation root = storage.Resolve(rootPath);
         lock(monitorGate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if(watcher is not null &&
-               PathsEqual(watcher.Path, normalizedRoot))
+            if(watcher is not null && storage.PathsEqual(watcher.Path, rootPath))
             {
                 return;
             }
 
             StopMonitoringCore();
+            if(!root.IsLocal)
+                return;
+
+            string normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root.OpaqueId));
             if(!Directory.Exists(normalizedRoot))
                 return;
 
@@ -225,13 +230,4 @@ public sealed class FileExplorerFlatViewService:
             return true;
         }
     }
-
-    private static bool PathsEqual(string left, string right) =>
-        string.Equals(
-            NormalizePath(left),
-            NormalizePath(right),
-            StringComparison.OrdinalIgnoreCase);
-
-    private static string NormalizePath(string path) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 }

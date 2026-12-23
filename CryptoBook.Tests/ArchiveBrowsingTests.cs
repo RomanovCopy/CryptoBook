@@ -59,6 +59,42 @@ public sealed class ArchiveBrowsingTests
         Assert.Empty(System.IO.Directory.GetDirectories(fixture.Directory.Path, ".cryptobook-extract-*"));
     }
 
+    [Fact]
+    public async Task Browse_ListsDirectChildrenAndTotalsEachSubtree_RegardlessOfEntryOrderAndCase()
+    {
+        using var fixture = new Fixture();
+        string archive = Path.Combine(fixture.Directory.Path, "tree.zip");
+        using(var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            Add(zip, "Folder/z.txt", "12");
+            Add(zip, "Folder/Sub/Deep/file.txt", "345");
+            Add(zip, "Folder/Sub/other.txt", "6789");
+            Add(zip, "Folder/", "");
+            Add(zip, "Folder/Empty/", "");
+            Add(zip, "Folder/a.txt", "0");
+            Add(zip, "Folder2/file.txt", "outside");
+        }
+
+        var provider = fixture.Provider;
+        var root = await fixture.OpenAsync(archive);
+        Assert.Equal(["Folder", "Folder2"], (await provider.GetChildrenAsync(root)).Select(item => item.Name));
+        var folder = provider.GetChild(root, "FOLDER");
+        var children = await provider.GetChildrenAsync(folder);
+        Assert.Equal(["Empty", "Sub", "a.txt", "z.txt"], children.Select(item => item.Name));
+        Assert.Empty(await provider.GetChildrenAsync(children[0].Location));
+        Assert.Equal(0, await provider.GetTotalSizeAsync(children[0].Location));
+        Assert.Equal(17, await provider.GetTotalSizeAsync(root));
+        Assert.Equal(10, await provider.GetTotalSizeAsync(folder));
+        var sub = provider.GetChild(folder, "sub");
+        Assert.Equal(7, await provider.GetTotalSizeAsync(sub));
+        Assert.Equal(7, Assert.Single(await provider.BuildDeletionPlanAsync(sub)).Size);
+        var deep = provider.GetChild(sub, "deep");
+        var file = Assert.Single(await provider.GetChildrenAsync(deep));
+        Assert.Equal(3, await provider.GetTotalSizeAsync(deep));
+        Assert.Equal(3, await provider.GetTotalSizeAsync(file.Location));
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => provider.GetChildrenAsync(file.Location));
+    }
+
     [Theory]
     [InlineData(ArchiveFormat.Zip, "ascii password")]
     [InlineData(ArchiveFormat.SevenZip, "Пароль 🔐")]
@@ -207,25 +243,33 @@ public sealed class ArchiveBrowsingTests
     }
 
     [Fact]
-    public void HistoryAndSelection_PreserveArchiveLocations_AndCollapseSelectedDescendants()
+    public async Task HistoryAndSelection_PreserveArchiveLocations_AndDistinguishMounts()
     {
-        string root = "archive://0123456789abcdef/";
-        string folder = root + "Folder";
-        string file = root + "Folder%5Cfile.txt";
-        var history = new FileExplorerNavigationHistory();
+        using var fixture = new Fixture();
+        string archive = Path.Combine(fixture.Directory.Path, "test.zip");
+        using(var zip = ZipFile.Open(archive, ZipArchiveMode.Create)) Add(zip, "Folder/file.txt", "test");
+        var storage = new StorageFacade([new LocalStorageProvider(), fixture.Provider]);
+        var root = await fixture.OpenAsync(archive);
+        var otherRoot = await fixture.OpenAsync(archive);
+        string folder = storage.GetChild(root, "Folder").ToString();
+        string file = storage.GetChild(storage.Resolve(folder), "file.txt").ToString();
+        var history = new FileExplorerNavigationHistory(storage);
         history.Commit(@"C:\Work", folder, FileExplorerNavigationMode.Standard);
         history.Commit(folder, file, FileExplorerNavigationMode.Standard);
         history.Commit(file, folder, FileExplorerNavigationMode.Back);
         Assert.Equal(file, history.ForwardPath);
         Assert.Equal(@"C:\Work", history.BackPath);
-        // Container implementations are covered by visible navigation tests; opaque
-        // identities must remain separate even when another provider has the same id.
-        var selection = FileExplorerSelectionPolicy.NormalizeForOperation(new[]
+        string alias = storage.GetChild(storage.GetChild(root, "FOLDER"), "FILE.TXT").ToString();
+        string other = storage.GetChild(storage.GetChild(otherRoot, "Folder"), "file.txt").ToString();
+        var selection = new FileExplorerSelection(new[]
         {
-            new FileItem { FullPath = file }, new FileItem { FullPath = file.ToUpperInvariant() },
-            new FileItem { FullPath = @"C:\Work\file.txt" }
-        });
-        Assert.Equal(2, selection.Count);
+            new FileItem { FullPath = file }, new FileItem { FullPath = alias },
+            new FileItem { FullPath = other }, new FileItem { FullPath = @"C:\Work\file.txt" }
+        }, storage);
+        Assert.Equal([file, other, @"C:\Work\file.txt"], selection.TopLevel.Select(item => item.FullPath));
+        Assert.False(selection.HasClosedArchive(fixture.Provider));
+        fixture.Provider.CloseDocument(fixture.Owner, otherRoot);
+        Assert.True(selection.HasClosedArchive(fixture.Provider));
     }
 
     private static void Add(ZipArchive zip, string name, string text)

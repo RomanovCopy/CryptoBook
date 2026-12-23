@@ -24,7 +24,9 @@ public enum StorageProviderCapabilities
     Search = 1 << 10,
     Preview = 1 << 11,
     OpenExternally = 1 << 12,
-    Encrypt = 1 << 13
+    Encrypt = 1 << 13,
+    // Same-folder rename must fail if the new name is already occupied.
+    RenameWithoutOverwrite = 1 << 14
 }
 
 public sealed record StorageItemMetadata(

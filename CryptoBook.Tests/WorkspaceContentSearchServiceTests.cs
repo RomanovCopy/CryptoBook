@@ -23,6 +23,7 @@ namespace CryptoBook.Tests
             Path.GetTempPath(),
             "CryptoBook.ContentSearchIndexes",
             Guid.NewGuid().ToString("N"));
+        private WorkspaceSearchIndex? serviceIndex;
 
         public WorkspaceContentSearchServiceTests()
         {
@@ -59,6 +60,120 @@ namespace CryptoBook.Tests
             Assert.False(result.IsEncrypted);
         }
 
+        [Theory]
+        [InlineData("ж")]
+        [InlineData("жя")]
+        [InlineData("🙂ж")]
+        [InlineData("needle")]
+        public async Task SearchAsync_CombinesBestPlainAndEncryptedMatchesWithinOneLimit(string query)
+        {
+            const string text = "🙂ЖЯ\nneedle\t🙂жя NEEDLE";
+            foreach(string folder in new[] { "A", "B", "C" })
+            {
+                string directory = Directory.CreateDirectory(Path.Combine(testDirectory, folder)).FullName;
+                await File.WriteAllTextAsync(Path.Combine(directory, "same.txt"), text);
+            }
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "z.txt"), text);
+            string encrypted = Path.Combine(testDirectory, "first.cbook");
+            await File.WriteAllBytesAsync(encrypted, [1]);
+            var processor = new ProcessorStub(new Dictionary<string, string> { [encrypted] = text });
+            var key = new KeyRequestStub(allowed: true);
+            using var index = new WorkspaceSearchIndex(
+                new ContainerValidator(), [new PlainTextDocumentTextExtractor()],
+                new WorkspaceContentSearchOptions { MaxResults = 3, IndexDirectory = indexDirectory });
+            var service = new WorkspaceContentSearchService(new WorkspaceStub(testDirectory), index, processor, key);
+
+            for(int run = 1; run <= 2; run++)
+            {
+                WorkspaceContentSearchOutcome outcome = await service.SearchAsync(query);
+                Assert.True(outcome.IsTruncated);
+                Assert.Equal(["first.cbook", Path.Combine("A", "same.txt"), Path.Combine("B", "same.txt")],
+                    outcome.Results.Select(result => result.RelativePath));
+                Assert.True(outcome.Results[0].IsEncrypted);
+                Assert.All(outcome.Results, result =>
+                {
+                    Assert.Equal(2, result.MatchCount);
+                    Assert.Equal("🙂ЖЯ needle 🙂жя NEEDLE", result.Snippet);
+                });
+                Assert.Equal(run, key.RequestCount);
+                Assert.Equal(run, processor.DecryptCount);
+            }
+        }
+
+        [Fact]
+        public async Task SearchAsync_ReadsOnlyCurrentTextAndRetainsIndependentSnippets()
+        {
+            string prefix = new string('я', 65_536);
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "a.txt"), prefix + "Ж🙂ж");
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "b.txt"), "Ж");
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "c.txt"), "");
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "d.txt"), "test");
+            WorkspaceContentSearchService service = CreateService(
+                new NeverEncryptedValidator(), new ProcessorStub(), new KeyRequestStub(allowed: false));
+
+            var first = await service.SearchAsync("ж");
+            var second = await service.SearchAsync("test");
+
+            Assert.Collection(first.Results,
+                large =>
+                {
+                    Assert.Equal(2, large.MatchCount);
+                    Assert.Equal("…" + new string('я', 39) + "Ж🙂ж", large.Snippet);
+                },
+                small =>
+                {
+                    Assert.Equal(1, small.MatchCount);
+                    Assert.Equal("Ж", small.Snippet);
+                });
+            Assert.Equal("test", Assert.Single(second.Results).Snippet);
+        }
+
+        [Fact]
+        public async Task SearchAsync_TruncatesOnlyAfterAnExtraActualMatch()
+        {
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "a.txt"), "aAaAa");
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "b.txt"), "no match");
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()],
+                new WorkspaceContentSearchOptions { MaxResults = 1, IndexDirectory = indexDirectory });
+            var service = new WorkspaceContentSearchService(new WorkspaceStub(testDirectory), index,
+                new ProcessorStub(), new KeyRequestStub(allowed: false));
+
+            WorkspaceContentSearchOutcome exact = await service.SearchAsync("aa");
+            Assert.False(exact.IsTruncated);
+            Assert.Equal(2, Assert.Single(exact.Results).MatchCount);
+
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "z.txt"), "aa");
+            WorkspaceContentSearchOutcome truncated = await service.SearchAsync("aa");
+            Assert.True(truncated.IsTruncated);
+            Assert.Equal("a.txt", Assert.Single(truncated.Results).Name);
+        }
+
+        [Fact]
+        public void Matches_NeverExceedsLimitAndPreservesStableCultureOrder()
+        {
+            var options = new WorkspaceContentSearchOptions();
+            var matches = new WorkspaceSearchMatches("x", options);
+            var input = Enumerable.Range(0, 800).Reverse().Select(i => new
+            {
+                Name = i % 2 == 0 ? $"File{i / 8:D3}.txt" : $"file{i / 8:D3}.txt",
+                RelativePath = $"{i % 8 / 2}/file{i / 8:D3}.txt",
+                Path = $"full-{i}"
+            }).ToArray();
+
+            foreach(var item in input)
+            {
+                matches.AddIfMatched(item.Name, item.Path, item.RelativePath, "x", false, CancellationToken.None);
+                Assert.True(matches.Results.Count <= options.MaxResults);
+            }
+
+            Assert.True(matches.IsTruncated);
+            Assert.Equal(input.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(item => item.RelativePath, StringComparer.CurrentCultureIgnoreCase)
+                .Take(options.MaxResults).Select(item => item.Path),
+                matches.Results.Select(item => item.FullPath));
+        }
+
         [StaFact]
         public async Task SearchAsync_ExtractsVisibleTextFromRtfDocument()
         {
@@ -73,7 +188,7 @@ namespace CryptoBook.Tests
                 [new RtfDocumentFormatHandler(dispatcher)]);
             var validator = new NeverEncryptedValidator();
             var options = CreateOptions();
-            var index = new WorkspaceSearchIndex(
+            using var index = new WorkspaceSearchIndex(
                 validator,
                 [new FlowDocumentTextExtractor(
                     handlerRegistry,
@@ -131,7 +246,7 @@ namespace CryptoBook.Tests
             var handler = new XamlPackageDocumentFormatHandler(dispatcher);
             var templates = new FileTemplateRegistry([new XamlPackageFileTemplate()]);
             var formatHandlers = new DocumentFormatHandlerRegistry([handler]);
-            var index = new WorkspaceSearchIndex(new SecureFileValidator(),
+            using var index = new WorkspaceSearchIndex(new SecureFileValidator(),
                 [new PlainTextDocumentTextExtractor(), new FlowDocumentTextExtractor(formatHandlers, templates, dispatcher)],
                 CreateOptions());
             using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
@@ -216,12 +331,14 @@ namespace CryptoBook.Tests
             string second = Path.Combine(testDirectory, "second.txt");
             await File.WriteAllTextAsync(first, "needle one");
             await File.WriteAllTextAsync(second, "needle two");
+            var clock = new SearchClock();
             var extractor = new CountingTextExtractor();
             var validator = new NeverEncryptedValidator();
-            var index = new WorkspaceSearchIndex(
+            using var index = new WorkspaceSearchIndex(
                 validator,
                 [extractor],
-                CreateOptions());
+                CreateOptions(),
+                clock);
             var service = new WorkspaceContentSearchService(
                 new WorkspaceStub(testDirectory),
                 index,
@@ -235,12 +352,121 @@ namespace CryptoBook.Tests
             Assert.Equal(2, extractor.ExtractCount);
 
             await File.WriteAllTextAsync(first, "changed needle content");
+            clock.AdvanceSeconds(60);
             Assert.Equal(2, (await service.SearchAsync("needle")).Results.Count);
             Assert.Equal(3, extractor.ExtractCount);
 
             File.Delete(second);
+            clock.AdvanceSeconds(60);
             Assert.Single((await service.SearchAsync("needle")).Results);
             Assert.Equal(3, extractor.ExtractCount);
+        }
+
+        [Fact]
+        public async Task SearchAsync_SkipsUnchangedTreeUntilOneMinuteAfterLastScan()
+        {
+            var clock = new SearchClock();
+            var extractor = new CountingTextExtractor();
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [extractor], CreateOptions(), clock);
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "a.txt"), "needle");
+            int visits = 0;
+            var progress = new SearchProgress(() => visits++);
+
+            await index.SearchAsync(testDirectory, "needle", progress);
+            Assert.Equal(1, visits);
+            clock.AdvanceSeconds(59);
+            var (_, warm) = await index.SearchAsync(testDirectory, "e", progress);
+            Assert.Equal(3, Assert.Single(warm.Results).MatchCount);
+            Assert.Equal(1, visits);
+
+            clock.AdvanceSeconds(1);
+            await index.SearchAsync(testDirectory, "n", progress);
+            Assert.Equal(2, visits);
+            Assert.Equal(1, extractor.ExtractCount);
+        }
+
+        [Fact]
+        public async Task SearchAsync_TracksNestedChangesIncludingChangesDuringScan()
+        {
+            string nested = Directory.CreateDirectory(Path.Combine(testDirectory, "nested")).FullName;
+            string first = Path.Combine(nested, "first.txt");
+            string second = Path.Combine(nested, "second.txt");
+            await File.WriteAllTextAsync(first, "needle");
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()], CreateOptions(), new SearchClock());
+            var progress = new SearchProgress(() => File.WriteAllText(second, "needle"));
+
+            var (_, initial) = await index.SearchAsync(testDirectory, "needle", progress);
+            Assert.Single(initial.Results);
+            var added = await WaitForChangesAsync(results => results.Count == 2);
+            Assert.Equal(2, added.Results.Count);
+
+            string renamed = Path.Combine(testDirectory, "renamed");
+            Directory.Move(nested, renamed);
+            var moved = await WaitForChangesAsync(results =>
+                results.Count == 2 && results.All(result => Path.GetDirectoryName(result.FullPath) == renamed));
+            Assert.Equal(2, moved.Results.Count);
+            Assert.All(moved.Results, result => Assert.Equal(renamed, Path.GetDirectoryName(result.FullPath)));
+
+            File.Delete(Path.Combine(renamed, "first.txt"));
+            await File.WriteAllTextAsync(Path.Combine(renamed, "second.txt"), "updated text");
+            var changed = await WaitForChangesAsync(results => results.Count == 0);
+            Assert.Empty(changed.Results);
+
+            // Windows может доставить сигнал после записи. Часы индекса остановлены,
+            // чтобы периодическая сверка не могла заменить уведомление в этом тесте.
+            async Task<WorkspaceSearchMatches> WaitForChangesAsync(
+                Func<IReadOnlyList<WorkspaceContentSearchResult>, bool> ready)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                while(true)
+                {
+                    var (_, matches) = await index.SearchAsync(testDirectory, "needle");
+                    if(ready(matches.Results) || timeout.IsCancellationRequested)
+                        return matches;
+                    await Task.Delay(20);
+                }
+            }
+        }
+
+        [Fact]
+        public async Task SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange()
+        {
+            string file = Path.Combine(testDirectory, "a.txt");
+            await File.WriteAllTextAsync(file, "first");
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()], CreateOptions());
+            await index.SearchAsync(testDirectory, "first");
+            await File.WriteAllTextAsync(file, "second");
+            using var cancellation = new CancellationTokenSource();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => index.SearchAsync(
+                testDirectory, "second", new SearchProgress(cancellation.Cancel), cancellation.Token));
+            var (_, retried) = await index.SearchAsync(testDirectory, "second");
+            Assert.Equal("second", Assert.Single(retried.Results).Snippet);
+        }
+
+        [Fact]
+        public async Task SearchAsync_ResetsIndexWhenWorkspaceIsReplacedOrSwitched()
+        {
+            string root = Directory.CreateDirectory(Path.Combine(testDirectory, "workspace")).FullName;
+            string previous = Path.Combine(testDirectory, "previous");
+            string file = Path.Combine(root, "notes.txt");
+            await File.WriteAllTextAsync(file, "old");
+            DateTime timestamp = File.GetLastWriteTimeUtc(file);
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()], CreateOptions());
+            await index.SearchAsync(root, "old");
+
+            Directory.Move(root, previous);
+            Directory.CreateDirectory(root);
+            await File.WriteAllTextAsync(file, "new");
+            File.SetLastWriteTimeUtc(file, timestamp);
+            var (_, replaced) = await index.SearchAsync(root, "new");
+            Assert.Equal("new", Assert.Single(replaced.Results).Snippet);
+            var (_, switched) = await index.SearchAsync(previous, "old");
+            Assert.Equal("old", Assert.Single(switched.Results).Snippet);
         }
 
         [WpfFact]
@@ -280,13 +506,13 @@ namespace CryptoBook.Tests
             ISecureFileProcessor processor,
             IEncryptionKeyRequestService keyRequest)
         {
-            var index = new WorkspaceSearchIndex(
+            serviceIndex = new WorkspaceSearchIndex(
                 validator,
                 [new PlainTextDocumentTextExtractor()],
                 CreateOptions());
             return new WorkspaceContentSearchService(
                 new WorkspaceStub(testDirectory),
-                index,
+                serviceIndex,
                 processor,
                 keyRequest);
         }
@@ -301,10 +527,24 @@ namespace CryptoBook.Tests
 
         public void Dispose()
         {
+            serviceIndex?.Dispose();
             if(Directory.Exists(testDirectory))
                 Directory.Delete(testDirectory, recursive: true);
             if(Directory.Exists(indexDirectory))
                 Directory.Delete(indexDirectory, recursive: true);
+        }
+
+        private sealed class SearchClock: TimeProvider
+        {
+            private long seconds;
+            public override long TimestampFrequency => 1;
+            public override long GetTimestamp() => seconds;
+            public void AdvanceSeconds(int value) => seconds += value;
+        }
+
+        private sealed class SearchProgress(Action report): IProgress<WorkspaceContentSearchProgress>
+        {
+            public void Report(WorkspaceContentSearchProgress value) => report();
         }
 
         private sealed class CountingTextExtractor: IDocumentTextExtractor
@@ -344,6 +584,14 @@ namespace CryptoBook.Tests
                 string filePath,
                 CancellationToken cancellationToken = default) =>
                 Task.FromResult(false);
+        }
+
+        private sealed class ContainerValidator: ISecureFileValidator
+        {
+            public Task<bool> HasCryptoBookHeaderAsync(
+                string filePath,
+                CancellationToken cancellationToken = default) =>
+                Task.FromResult(Path.GetExtension(filePath) == ".cbook");
         }
 
         private sealed class AlwaysEncryptedValidator: ISecureFileValidator

@@ -230,36 +230,33 @@ namespace CryptoBook.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                var incoming = roots.ToDictionary(
-                    root => root.Location.ToString(),
-                    StringComparer.OrdinalIgnoreCase);
+                var incoming = new Dictionary<string, StorageItemMetadata>(StringComparer.Ordinal);
+                foreach(StorageItemMetadata root in roots)
+                    incoming.TryAdd(_storage.GetComparisonKey(root.Location), root);
                 for(int index = _writableDrives.Count - 1; index >= 0; index--)
                 {
                     IDriveItem existing = _writableDrives[index];
-                    if(existing.Location.IsLocal || incoming.ContainsKey(existing.FullPath))
+                    if(existing.Location.IsLocal)
                         continue;
-                    _writableDrives.RemoveAt(index);
-                    DriveDisconnected?.Invoke(existing.FullPath);
+                    if(!incoming.Remove(_storage.GetComparisonKey(existing.Location), out var metadata))
+                    {
+                        _writableDrives.RemoveAt(index);
+                        DriveDisconnected?.Invoke(existing.FullPath);
+                        continue;
+                    }
+
+                    existing.Name = metadata.Name;
+                    existing.Capabilities = metadata.Capabilities;
+                    existing.StatusText = metadata.StatusText;
+                    existing.DriveFormat =
+                        $"{metadata.Location.ProviderId.ToUpperInvariant()} • {metadata.StatusText}";
                 }
 
-                foreach(StorageItemMetadata metadata in roots)
+                foreach(StorageItemMetadata metadata in incoming.Values)
                 {
-                    IDriveItem? existing = _writableDrives.FirstOrDefault(root =>
-                        string.Equals(root.FullPath, metadata.Location.ToString(), StringComparison.OrdinalIgnoreCase));
-                    if(existing is null)
-                    {
-                        IDriveItem root = _itemFactory.CreateRoot(metadata);
-                        _writableDrives.Add(root);
-                        DriveConnected?.Invoke(root);
-                    }
-                    else
-                    {
-                        existing.Name = metadata.Name;
-                        existing.Capabilities = metadata.Capabilities;
-                        existing.StatusText = metadata.StatusText;
-                        existing.DriveFormat =
-                            $"{metadata.Location.ProviderId.ToUpperInvariant()} • {metadata.StatusText}";
-                    }
+                    IDriveItem root = _itemFactory.CreateRoot(metadata);
+                    _writableDrives.Add(root);
+                    DriveConnected?.Invoke(root);
                 }
             }));
         }

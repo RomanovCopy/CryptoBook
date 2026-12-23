@@ -245,7 +245,8 @@ public sealed class FileExplorerProgressTests
             ViewModel = new FileExplorerViewModel(Model,
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
                 (IMessageService)services[typeof(IMessageService)], Stub<IFilePropertiesService>(),
-                Stub<IWindowManager>(), new WindowContext(new Dictionary<string, object?>()));
+                Stub<IWindowManager>(), new WindowContext(new Dictionary<string, object?>()),
+                new StorageFacade([new LocalStorageProvider()]));
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem

@@ -9,5 +9,13 @@ namespace CryptoBook.Interfaces
             string destinationPath,
             bool isDirectory,
             CancellationToken cancellationToken);
+
+        Task<FileConflictDecision> ResolveAsync(
+            string sourcePath,
+            string destinationPath,
+            bool isDirectory,
+            bool canReplace,
+            CancellationToken cancellationToken) =>
+            ResolveAsync(sourcePath, destinationPath, isDirectory, cancellationToken);
     }
 }

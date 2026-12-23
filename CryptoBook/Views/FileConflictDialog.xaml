@@ -45,7 +45,18 @@
             <Button MinWidth="105"
                     Margin="0,0,8,0"
                     Content="{Binding [Explorer.Conflict.Replace], Source={StaticResource Res}}"
-                    Command="{Binding ReplaceCommand}"/>
+                    ToolTipService.ShowOnDisabled="True"
+                    Command="{Binding ReplaceCommand}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                        <Style.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="ToolTip" Value="{Binding [Explorer.UnsafeReplacement], Source={StaticResource Res}}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
             <Button MinWidth="105"
                     Margin="0,0,8,0"
                     Content="{Binding [Explorer.Conflict.Skip], Source={StaticResource Res}}"

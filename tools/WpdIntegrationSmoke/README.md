@@ -13,6 +13,12 @@ or card readers are present. Use `--storage` with a displayed storage name when
 the device exposes several storage containers. Omit `--decryption-only` to also
 run the existing raw transfer, directory, rename, and move checks.
 
+Use `--replacement-only` for the file operation coordinator. This checks cancellation
+after a real upload and after both renames, a same-size source change, replacement
+by copy and by move, a move within one device and a move back to an occupied
+Windows path. It checks both versions and removes
+only the generated test folder and local workspace.
+
 The decryption checks generate disposable encrypted TXT and PNG fixtures and
 use the application's codecs, export service, and MTP transfer engine to verify:
 

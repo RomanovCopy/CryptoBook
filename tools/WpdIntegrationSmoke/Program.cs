@@ -32,7 +32,8 @@ try
         .ToArray();
     if(matchingDevices.Length != 1)
         throw new InvalidOperationException(
-            $"Select exactly one MTP root with --device. Matches: {matchingDevices.Length}.");
+            $"Select exactly one MTP root with --device. Matches: {matchingDevices.Length}. " +
+            $"Available devices: {string.Join(", ", roots.Select(item => item.Name))}.");
     StorageItemMetadata deviceRoot = matchingDevices[0];
 
     IReadOnlyList<StorageItemMetadata> rootChildren = await provider.GetChildrenAsync(
@@ -88,6 +89,14 @@ try
     var localProvider = new LocalStorageProvider();
     var storage = new StorageFacade([localProvider, provider]);
     var engine = new TransferEngine(storage);
+
+    if(args.Contains("--replacement-only", StringComparer.OrdinalIgnoreCase))
+    {
+        await ReplacementIntegration.RunAsync(storage, provider, remoteTestFolder.Value, localRoot);
+        await DeleteRemoteTestFolderAsync();
+        Console.WriteLine("REMOTE_WPD_REPLACEMENT_TEST: PASS");
+        return 0;
+    }
 
     if(!args.Contains("--decryption-only", StringComparer.OrdinalIgnoreCase) &&
        !args.Contains("--security-only", StringComparer.OrdinalIgnoreCase))

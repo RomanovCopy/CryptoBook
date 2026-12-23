@@ -114,10 +114,7 @@ public sealed class LocalStorageProvider: IStorageProvider
     }
 
     public bool AreEquivalent(StorageLocation left, StorageLocation right) =>
-        string.Equals(
-            NormalizeComparable(left),
-            NormalizeComparable(right),
-            StringComparison.OrdinalIgnoreCase);
+        GetComparisonKey(left).Equals(GetComparisonKey(right), StringComparison.Ordinal);
 
     public string GetComparisonKey(StorageLocation location) => NormalizeComparable(location).ToUpperInvariant();
 

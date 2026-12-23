@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.6.4 - 2026-12-23
+
+- When a device supports safe replacement, File Explorer verifies the new file by size and SHA-256 before switching copies. Unsupported replacements are blocked.
+- Android folder scans reuse metadata. File Explorer respects case differences on case-sensitive storage and handles large selections faster.
+- Workspace search uses less memory. Opening a folder in an archive and checking its size reuse an index.
+- The AI assistant groups incoming text into short updates and displays the last fragment even if you stop generation.
+
+Full comparison: [v1.1.6.3...v1.1.6.4](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.6.3...v1.1.6.4)
+
 ## 1.1.6.3 - 2026-12-15
 
 - The local AI assistant reads the vocabulary once to plan memory use. With context reuse enabled, the first question uses memory already allocated during model warm-up.

@@ -93,6 +93,98 @@ public sealed class AndroidStorageProviderTests
     }
 
     [Fact]
+    public async Task Traversal_ReadsEachDirectoryOnce_AndReusesChildMetadata()
+    {
+        const string folder = "/storage/emulated/0/Download";
+        const string nested = folder + "/.nested";
+        var bridge = new BridgeStub
+        {
+            Devices = [new("device", "Pixel", AndroidDeviceState.Online)],
+            Metadata = new(folder, "Download", true, 0, null),
+            Children =
+            [
+                new(folder + "/a", "a", false, 1, null),
+                new(nested, ".nested", true, 0, null, true),
+                new(nested + "/.A", ".A", false, 5_000_000_000, null, true)
+            ]
+        };
+        var provider = new AndroidStorageProvider(bridge);
+        StorageLocation location = AndroidLocatorCodec.Encode("device", folder);
+
+        Assert.Equal(5_000_000_001, await provider.GetTotalSizeAsync(location));
+        Assert.Equal(1, bridge.DeviceRequests);
+        Assert.Equal([folder], bridge.MetadataRequests);
+        Assert.Equal([folder, nested], bridge.BrowsedPaths);
+
+        bridge.MetadataRequests.Clear();
+        bridge.BrowsedPaths.Clear();
+        var plan = await provider.BuildDeletionPlanAsync(location);
+        Assert.Equal(2, bridge.DeviceRequests);
+        Assert.Equal([folder], bridge.MetadataRequests);
+        Assert.Equal([folder, nested], bridge.BrowsedPaths);
+        Assert.Equal([folder + "/a", nested + "/.A", nested, folder],
+            plan.Select(item => provider.FormatDisplayPath(item.Location)));
+        Assert.Equal([1L, 5_000_000_000, 0, 0], plan.Select(item => item.Size));
+    }
+
+    [Fact]
+    public async Task Traversal_CancellationAfterListing_DoesNotReturnAPartialResult()
+    {
+        const string folder = "/storage/emulated/0/Download";
+        using var cancellation = new CancellationTokenSource();
+        var bridge = new BridgeStub
+        {
+            Devices = [new("device", "Pixel", AndroidDeviceState.Online)],
+            Metadata = new(folder, "Download", true, 0, null),
+            AfterListing = _ => cancellation.Cancel()
+        };
+        var provider = new AndroidStorageProvider(bridge);
+        StorageLocation location = AndroidLocatorCodec.Encode("device", folder);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            provider.GetTotalSizeAsync(location, cancellation.Token));
+        Assert.Equal([folder], bridge.BrowsedPaths);
+    }
+
+    [Fact]
+    public async Task Traversal_FromDeviceRoot_PropagatesDisconnectDuringNestedListing()
+    {
+        const string root = AndroidStorageProvider.SharedStorageRoot;
+        const string nested = root + "/dir";
+        var bridge = new BridgeStub
+        {
+            Devices = [new("device", "Pixel", AndroidDeviceState.Online)],
+            Children = [new(nested, "dir", true, 0, null)],
+            AfterListing = path =>
+            {
+                if(path == nested)
+                    throw new IOException("Device disconnected");
+            }
+        };
+        var provider = new AndroidStorageProvider(bridge);
+        StorageLocation location = AndroidLocatorCodec.Encode("device", root);
+
+        await Assert.ThrowsAsync<IOException>(() => provider.BuildDeletionPlanAsync(location));
+        Assert.Equal(1, bridge.DeviceRequests);
+        Assert.Empty(bridge.MetadataRequests);
+        Assert.Equal([root, nested], bridge.BrowsedPaths);
+    }
+
+    [Fact]
+    public async Task Traversal_DoesNotEnumerateUnauthorizedDevice()
+    {
+        var bridge = new BridgeStub
+        {
+            Devices = [new("device", "Pixel", AndroidDeviceState.Unauthorized)]
+        };
+        var provider = new AndroidStorageProvider(bridge);
+        StorageLocation location = AndroidLocatorCodec.Encode("device", AndroidStorageProvider.SharedStorageRoot);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => provider.GetTotalSizeAsync(location));
+        Assert.Empty(bridge.BrowsedPaths);
+    }
+
+    [Fact]
     public async Task TransferEngine_LocalToAndroid_UsesPush()
     {
         using var temporary = new TemporaryDirectory();
@@ -151,11 +243,15 @@ public sealed class AndroidStorageProviderTests
         Assert.True(bridge.PullCompletedBeforeDelete);
     }
 
-    private sealed class BridgeStub: IAndroidStorageBridge
+    internal sealed class BridgeStub: IAndroidStorageBridge
     {
         public IReadOnlyList<AndroidDeviceInfo> Devices { get; init; } = [];
         public IReadOnlyList<AndroidRemoteEntry> Children { get; init; } = [];
         public AndroidRemoteEntry? Metadata { get; init; }
+        public List<string> MetadataRequests { get; } = [];
+        public List<string> BrowsedPaths { get; } = [];
+        public int DeviceRequests { get; private set; }
+        public Action<string>? AfterListing { get; init; }
         public byte[] PulledContent { get; init; } = [];
         public string? LastPushedLocalPath { get; private set; }
         public string? LastPushedObjectId { get; private set; }
@@ -164,20 +260,37 @@ public sealed class AndroidStorageProviderTests
         private bool _pullCompleted;
 
         public Task<IReadOnlyList<AndroidDeviceInfo>> GetDevicesAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(Devices);
+            CancellationToken cancellationToken = default)
+        {
+            DeviceRequests++;
+            return Task.FromResult(Devices);
+        }
 
         public Task<AndroidRemoteEntry?> GetMetadataAsync(
             string serial,
             string objectId,
-            CancellationToken cancellationToken = default) => Task.FromResult(
+            CancellationToken cancellationToken = default)
+        {
+            MetadataRequests.Add(objectId);
+            return Task.FromResult(
                 Metadata is not null && Metadata.Path == objectId
                     ? Metadata
                     : Children.FirstOrDefault(entry => entry.Path == objectId));
+        }
 
         public Task<IReadOnlyList<AndroidRemoteEntry>> GetChildrenAsync(
             string serial,
             string containerObjectId,
-            CancellationToken cancellationToken = default) => Task.FromResult(Children);
+            CancellationToken cancellationToken = default)
+        {
+            BrowsedPaths.Add(containerObjectId);
+            string prefix = containerObjectId.TrimEnd('/') + "/";
+            var children = Children.Where(item =>
+                item.Path.StartsWith(prefix, StringComparison.Ordinal) &&
+                !item.Path[prefix.Length..].Contains('/')).ToArray();
+            AfterListing?.Invoke(containerObjectId);
+            return Task.FromResult<IReadOnlyList<AndroidRemoteEntry>>(children);
+        }
 
         public async Task PullAsync(
             string serial,

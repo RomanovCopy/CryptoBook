@@ -157,7 +157,7 @@ public sealed class DriveRefreshTests
             DispatchProxy.Create<IMessageService, PassiveProxy>(),
             DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
             DispatchProxy.Create<IWindowManager, PassiveProxy>(),
-            new WindowContext(new Dictionary<string, object?>()));
+            new WindowContext(new Dictionary<string, object?>()), new StorageFacade([new LocalStorageProvider()]));
         try
         {
             viewModel.Loaded.Execute(null);
@@ -399,13 +399,19 @@ public sealed class DriveRefreshTests
 
     public class RootsProxy: DispatchProxy
     {
+        private readonly StorageFacade storage = new([new LocalStorageProvider(),
+            new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+
         public Func<CancellationToken, Task<IReadOnlyList<StorageItemMetadata>>> ReadRoots { get; set; } =
             _ => Task.FromResult<IReadOnlyList<StorageItemMetadata>>([]);
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name == nameof(IStorageFacade.GetRootsAsync)
-                ? ReadRoots((CancellationToken)args![0]!)
-                : throw new NotSupportedException(targetMethod?.Name);
+            targetMethod?.Name switch
+            {
+                nameof(IStorageFacade.GetRootsAsync) => ReadRoots((CancellationToken)args![0]!),
+                nameof(IStorageFacade.GetComparisonKey) => storage.GetComparisonKey((StorageLocation)args![0]!),
+                _ => throw new NotSupportedException(targetMethod?.Name)
+            };
     }
 
     public class ExplorerModelProxy: PassiveProxy

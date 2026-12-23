@@ -1,10 +1,11 @@
 using CryptoBook.DTO;
+using CryptoBook.Interfaces;
 
 using System.IO;
 
 namespace CryptoBook.Models
 {
-    internal sealed class FileExplorerNavigationHistory
+    internal sealed class FileExplorerNavigationHistory(IStorageFacade storage)
     {
         private readonly List<string> _backPaths = [];
         private readonly List<string> _forwardPaths = [];
@@ -36,7 +37,7 @@ namespace CryptoBook.Models
             switch(mode)
             {
                 case FileExplorerNavigationMode.Standard:
-                    if(previous is not null && PathsEqual(previous, target))
+                    if(previous is not null && storage.PathsEqual(previous, target))
                         break;
                     if(previous is not null)
                         PushDistinct(_backPaths, previous);
@@ -45,13 +46,13 @@ namespace CryptoBook.Models
 
                 case FileExplorerNavigationMode.Back:
                     RemoveTarget(_backPaths, target);
-                    if(previous is not null && !PathsEqual(previous, target))
+                    if(previous is not null && !storage.PathsEqual(previous, target))
                         PushDistinct(_forwardPaths, previous);
                     break;
 
                 case FileExplorerNavigationMode.Forward:
                     RemoveTarget(_forwardPaths, target);
-                    if(previous is not null && !PathsEqual(previous, target))
+                    if(previous is not null && !storage.PathsEqual(previous, target))
                         PushDistinct(_backPaths, previous);
                     break;
 
@@ -65,23 +66,24 @@ namespace CryptoBook.Models
             }
         }
 
-        private static void RemoveTarget(List<string> paths, string target)
+        private void RemoveTarget(List<string> paths, string target)
         {
-            if(paths.Count > 0 && PathsEqual(paths[^1], target))
+            if(paths.Count > 0 && storage.PathsEqual(paths[^1], target))
                 paths.RemoveAt(paths.Count - 1);
         }
 
-        private static void PushDistinct(List<string> paths, string path)
+        private void PushDistinct(List<string> paths, string path)
         {
-            if(paths.Count == 0 || !PathsEqual(paths[^1], path))
+            if(paths.Count == 0 || !storage.PathsEqual(paths[^1], path))
                 paths.Add(path);
         }
 
-        private static string Normalize(string path) => path.Contains("://", StringComparison.Ordinal)
-            ? StorageLocation.Parse(path).ToString()
-            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-
-        private static bool PathsEqual(string left, string right) =>
-            string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        private static string Normalize(string path)
+        {
+            StorageLocation location = StorageLocation.Parse(path);
+            return location.IsLocal
+                ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(location.OpaqueId))
+                : location.ToString();
+        }
     }
 }

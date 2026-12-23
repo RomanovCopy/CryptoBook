@@ -106,8 +106,16 @@ public sealed class WindowsPortableDeviceBridge: IWpdStorageBridge
         IRandomAccessStreamWithContentType randomAccess = await RetryWhenBusyAsync(
             async () => await file.OpenReadAsync(),
             cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        return new WpdReadStream(randomAccess);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return new WpdReadStream(randomAccess);
+        }
+        catch
+        {
+            randomAccess.Dispose();
+            throw;
+        }
     }
 
     public Task<Stream> OpenWriteAsync(

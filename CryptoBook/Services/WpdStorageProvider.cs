@@ -14,10 +14,12 @@ public sealed class WpdStorageProvider:
     ILocalTransferProvider
 {
     private readonly IWpdStorageBridge _bridge;
+    private readonly DeviceStorageTraversal _traversal;
 
     public WpdStorageProvider(IWpdStorageBridge bridge)
     {
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+        _traversal = new DeviceStorageTraversal(this, ReadChildrenAsync);
     }
 
     public string Id => WpdLocatorCodec.ProviderId;
@@ -28,6 +30,7 @@ public sealed class WpdStorageProvider:
         StorageProviderCapabilities.Write |
         StorageProviderCapabilities.CreateContainer |
         StorageProviderCapabilities.Rename |
+        StorageProviderCapabilities.RenameWithoutOverwrite |
         StorageProviderCapabilities.Delete |
         StorageProviderCapabilities.CopyWithinProvider |
         StorageProviderCapabilities.MoveWithinProvider |
@@ -82,6 +85,14 @@ public sealed class WpdStorageProvider:
         CancellationToken cancellationToken = default)
     {
         await EnsureAvailableAsync(container, cancellationToken);
+        return await ReadChildrenAsync(container, includeHidden, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<StorageItemMetadata>> ReadChildrenAsync(
+        StorageLocation container,
+        bool includeHidden,
+        CancellationToken cancellationToken)
+    {
         (string deviceId, string relativePath) = WpdLocatorCodec.Decode(container);
         IReadOnlyList<WpdStorageEntry> entries = await _bridge.GetChildrenAsync(
             deviceId,
@@ -118,13 +129,8 @@ public sealed class WpdStorageProvider:
         return WpdLocatorCodec.Encode(deviceId, child);
     }
 
-    public bool AreEquivalent(StorageLocation left, StorageLocation right)
-    {
-        (string leftDevice, string leftPath) = WpdLocatorCodec.Decode(left);
-        (string rightDevice, string rightPath) = WpdLocatorCodec.Decode(right);
-        return leftDevice.Equals(rightDevice, StringComparison.OrdinalIgnoreCase) &&
-            leftPath.Equals(rightPath, StringComparison.OrdinalIgnoreCase);
-    }
+    public bool AreEquivalent(StorageLocation left, StorageLocation right) =>
+        GetComparisonKey(left).Equals(GetComparisonKey(right), StringComparison.Ordinal);
 
     public string GetComparisonKey(StorageLocation location)
     {
@@ -172,35 +178,15 @@ public sealed class WpdStorageProvider:
         }
     }
 
-    public async Task<long> GetTotalSizeAsync(
+    public Task<long> GetTotalSizeAsync(
         StorageLocation location,
-        CancellationToken cancellationToken = default)
-    {
-        StorageItemMetadata? metadata = await GetMetadataAsync(location, cancellationToken);
-        if(metadata is null)
-            return 0;
-        if(!metadata.IsContainer)
-            return metadata.Size;
+        CancellationToken cancellationToken = default) =>
+        _traversal.GetTotalSizeAsync(location, cancellationToken);
 
-        long total = 0;
-        foreach(StorageItemMetadata child in await GetChildrenAsync(
-            location,
-            includeHidden: true,
-            cancellationToken))
-        {
-            total += await GetTotalSizeAsync(child.Location, cancellationToken);
-        }
-        return total;
-    }
-
-    public async Task<IReadOnlyList<StorageDeletionEntry>> BuildDeletionPlanAsync(
+    public Task<IReadOnlyList<StorageDeletionEntry>> BuildDeletionPlanAsync(
         StorageLocation location,
-        CancellationToken cancellationToken = default)
-    {
-        var result = new List<StorageDeletionEntry>();
-        await AddDeletionEntriesAsync(location, result, cancellationToken);
-        return result;
-    }
+        CancellationToken cancellationToken = default) =>
+        _traversal.BuildDeletionPlanAsync(location, cancellationToken);
 
     public async Task<Stream> OpenRawReadAsync(
         StorageLocation location,
@@ -464,25 +450,6 @@ public sealed class WpdStorageProvider:
                 "Unlock the Android device and allow file access before browsing shared storage.");
         if(!device.IsAvailable)
             throw new IOException($"The MTP device is {device.StatusText}.");
-    }
-
-    private async Task AddDeletionEntriesAsync(
-        StorageLocation location,
-        ICollection<StorageDeletionEntry> result,
-        CancellationToken cancellationToken)
-    {
-        StorageItemMetadata? metadata = await GetMetadataAsync(location, cancellationToken);
-        if(metadata?.IsContainer == true)
-        {
-            foreach(StorageItemMetadata child in await GetChildrenAsync(
-                location,
-                includeHidden: true,
-                cancellationToken))
-            {
-                await AddDeletionEntriesAsync(child.Location, result, cancellationToken);
-            }
-        }
-        result.Add(new StorageDeletionEntry(location, metadata?.Size ?? 0));
     }
 
     private static void ValidateName(string name)

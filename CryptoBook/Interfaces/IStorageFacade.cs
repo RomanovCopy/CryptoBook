@@ -25,7 +25,10 @@ public interface IStorageFacade: IService
 
     StorageLocation? GetParent(StorageLocation location);
     StorageLocation GetChild(StorageLocation container, string name);
+    /// <summary>Provider-qualified identity for ordinal comparisons. Never use as a path.</summary>
+    string GetComparisonKey(StorageLocation location);
     bool AreEquivalent(StorageLocation left, StorageLocation right);
+    bool PathsEqual(string? left, string? right);
     bool IsDescendant(StorageLocation parent, StorageLocation candidate);
 
     Task<StorageLocation> CreateUniqueLocationAsync(

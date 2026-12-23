@@ -13,7 +13,7 @@ The workspace is your document folder, not the complete CryptoBook profile. Inst
 | Favorites, pinned and recent documents | `%LOCALAPPDATA%\CryptoBook\favorites.json`, `pinned-documents.json`, `recent-documents.json`; references and paths, not document copies |
 | AI preferences, template instructions and performance profiles | `ai-settings.json`, `ai-runtime-profiles.json` in that folder; GGUF and mmproj remain in the folders you chose |
 | Update checks and skipped version | `update-check.json` in that folder |
-| Search index for ordinary documents | `Search\*.db` in that folder: can contain ordinary-file text; decrypted protected-document text is not written there |
+| Search index for ordinary documents | Built in memory on the first search. No backup is needed. The index excludes decrypted text from protected documents |
 | Recovery-save diagnostics | `Logs\recovery.log` in that folder; check it for personal paths before sharing a report |
 | Crash recovery / key-reset snapshot | `Recovery` / `Lock` subfolders; distinct mechanisms that do not replace backups |
 

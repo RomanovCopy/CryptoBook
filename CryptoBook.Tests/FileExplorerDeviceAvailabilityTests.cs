@@ -115,6 +115,47 @@ public sealed class FileExplorerDeviceAvailabilityTests
     }
 
     [WpfFact]
+    public async Task FlatView_VisitsEquivalentMtpDirectoriesOnce()
+    {
+        var factory = new ItemFactory(new WpfDispatcherService(Dispatcher.CurrentDispatcher));
+        var bridge = new WpdStorageProviderTests.BridgeStub { Devices = [new("phone", "Phone")] };
+        foreach(string folder in new[] { "/Docs", "/DOCS" })
+        {
+            bridge.Entries[("phone", folder)] = new(folder, folder[1..], true, 0, null);
+            bridge.Entries[("phone", folder + "/note.txt")] = new(folder + "/note.txt", "note.txt", false, 1, null);
+        }
+        var provider = new WpdStorageProvider(bridge);
+        var storage = new StorageFacade([new LocalStorageProvider(), provider]);
+        var files = new FileManagerService([new WpdFileProviderAdapter(provider, factory)], storage);
+        using var flat = new FileExplorerFlatViewService(files, storage);
+        string root = WpdLocatorCodec.Encode("phone", "/").ToString();
+        flat.StartMonitoring(root);
+        var result = await flat.ScanAsync(root, includeHidden: false);
+        Assert.Equal("note.txt", Assert.Single(result.Files).Name);
+        Assert.Equal(0, result.SkippedDirectoryCount);
+        Assert.Equal(2, bridge.BrowsedPaths.Count);
+    }
+
+    [WpfFact]
+    public async Task CaseOnlyMtpChanges_PreserveDeviceAndDirectoryInstances()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.OpenAsync("/");
+        var root = Assert.Single(explorer.Manager.WritableDrives);
+        var download = Assert.Single(root.DirectoryChildren);
+        explorer.Bridge.Entries.Remove(("phone", "/Download"));
+        explorer.Bridge.Entries[("phone", "/DOWNLOAD")] = new("/DOWNLOAD", "DOWNLOAD", true, 0, null);
+        await explorer.OpenAsync("/");
+        Assert.Same(download, Assert.Single(root.DirectoryChildren));
+        Assert.Equal("DOWNLOAD", download.Name);
+
+        explorer.Devices[0] = new("PHONE", "Phone");
+        await explorer.Manager.RefreshAsync();
+        Assert.Same(root, Assert.Single(explorer.Manager.WritableDrives));
+        Assert.False(explorer.Model.IsCurrentDirectoryUnavailable);
+    }
+
+    [WpfFact]
     public async Task ClosedExplorer_UnsubscribesFromRootAndDriveCollectionChanges()
     {
         using var explorer = new ExplorerFixture();
@@ -169,7 +210,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 DispatchProxy.Create<IMessageService, PassiveProxy>(),
                 DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
                 DispatchProxy.Create<IWindowManager, PassiveProxy>(),
-                new WindowContext(new Dictionary<string, object?>()));
+                new WindowContext(new Dictionary<string, object?>()), storage);
         }
 
         public async Task OpenAsync(string path)
