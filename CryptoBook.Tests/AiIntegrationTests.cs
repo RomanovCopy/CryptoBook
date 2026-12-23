@@ -770,6 +770,67 @@ public sealed partial class AiIntegrationTests
         finally { if(Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
 
+    [WpfTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Chat_BatchesStreamUpdatesAndPublishesTheTailBeforeCompletion(bool fail)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "CryptoBook-AI-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var (vm, _, runtime, _) = CreateAssistant(directory);
+            using(vm)
+            {
+                var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                runtime.BeforeText = finish.Task;
+                runtime.CompleteImmediately = true;
+                runtime.ReplyText = " end";
+                if(fail) runtime.ErrorAfterText = new AiException("AI.WorkerFailed");
+                vm.Prompt = "question";
+                var sending = vm.Send.ExecuteAsync();
+                var answer = vm.Messages.Last();
+                var emitText = Assert.IsType<Action<string>>(runtime.EmitText);
+                var emitReasoning = Assert.IsType<Action<string>>(runtime.EmitReasoning);
+                var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var nextUpdate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                int textUpdates = 0, reasoningUpdates = 0;
+                bool onUiThread = true;
+                answer.PropertyChanged += (_, e) =>
+                {
+                    onUiThread &= dispatcher.CheckAccess();
+                    if(e.PropertyName == nameof(answer.Content)) textUpdates++;
+                    if(e.PropertyName == nameof(answer.Reasoning)) reasoningUpdates++;
+                    if(answer.Content.Length == 1024 && answer.Reasoning.Length == 1024) published.TrySetResult();
+                    if(textUpdates == 2) nextUpdate.TrySetResult();
+                };
+
+                for(int i = 0; i < 1024; i++)
+                {
+                    emitReasoning("р");
+                    emitText("A");
+                }
+                await published.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.True(vm.IsBusy);
+                Assert.Equal(1, textUpdates);
+                Assert.Equal(1, reasoningUpdates);
+
+                await Task.Run(() => emitText(" more"));
+                await nextUpdate.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.True(vm.IsBusy);
+                finish.SetResult();
+                await sending;
+                Assert.Equal(new string('A', 1024) + " more end", answer.Content);
+                Assert.Equal(new string('р', 1024), answer.Reasoning);
+                Assert.Equal(3, textUpdates);
+                Assert.Equal(1, reasoningUpdates);
+                Assert.True(onUiThread);
+                Assert.Equal(LocalizationManager.GetString(fail ? "AI.WorkerFailed" : "AI.Ready"), vm.Status);
+            }
+        }
+        finally { if(Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
     [WpfFact]
     public async Task Chat_CancellationWhileThinkingKeepsPartialAnalysisAndStopsTheRequest()
     {
@@ -2025,6 +2086,8 @@ public sealed partial class AiIntegrationTests
         public IReadOnlyList<AiTurn> LastConversation { get; private set; } = [];
         public bool CompleteImmediately { get; set; }
         public Task? BeforeText { get; set; }
+        public Action<string>? EmitText { get; private set; }
+        public Action<string>? EmitReasoning { get; private set; }
         public string ReasoningToEmit { get; set; } = "";
         public string ReplyText { get; set; } = "partial answer";
         public Exception? ErrorAfterText { get; set; }
@@ -2041,13 +2104,15 @@ public sealed partial class AiIntegrationTests
                 loadProgress?.Report(1);
                 LastUsageCallback = TokenUsageChanged;
                 if(UsageToEmit is not null) TokenUsageChanged?.Invoke(UsageToEmit);
+                EmitText = onText;
+                EmitReasoning = onReasoning;
                 if(ReasoningToEmit.Length > 0) onReasoning?.Invoke(ReasoningToEmit);
                 if(BeforeText is not null) await BeforeText.WaitAsync(cancellationToken);
                 if(ReplyText.Length > 0) onText(ReplyText);
                 if(ErrorAfterText is not null) throw ErrorAfterText;
                 if(!CompleteImmediately) await Task.Delay(Timeout.Infinite, cancellationToken);
             }
-            finally { IsBusy = false; }
+            finally { EmitText = EmitReasoning = null; IsBusy = false; }
         }
         public async Task LoadAsync(AiModelSettings settings, IProgress<float>? loadProgress, CancellationToken cancellationToken)
         {

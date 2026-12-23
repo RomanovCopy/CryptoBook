@@ -5,6 +5,7 @@ using CryptoBook.Security;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Text;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -528,46 +529,13 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         try
         {
             if(revisedQuestion is not null) await inference.ResetContextAsync(requestCancellation.Token);
-            var progress = new Progress<float>(value =>
-            {
-                if(!requestCancellation.IsCancellationRequested && !disposed && version == operationVersion)
-                    Status = value >= 1 ? LocalizationManager.GetString(answer.HasReasoning && answer.Content.Length == 0 ? "AI.Thinking"
-                        : hasImages && answer.Content.Length == 0 ? "AI.ProcessingImage" : "AI.Generating")
-                        : LocalizationManager.Format("AI.LoadProgress", (int)(value * 100));
-            });
-            await inference.GenerateAsync(settings, conversation, text =>
-            {
-                if(requestCancellation.IsCancellationRequested) return;
-                dispatcher.InvokeAsync(() =>
-                {
-                    if(!disposed && version == operationVersion)
-                    {
-                        answer.Content += text;
-                        if(!requestCancellation.IsCancellationRequested) Status = LocalizationManager.GetString("AI.Generating");
-                    }
-                }, DispatcherPriority.Normal);
-            }, progress, requestCancellation.Token, text =>
-            {
-                if(requestCancellation.IsCancellationRequested) return;
-                dispatcher.InvokeAsync(() =>
-                {
-                    if(!disposed && version == operationVersion)
-                    {
-                        answer.Reasoning += text;
-                        if(!requestCancellation.IsCancellationRequested && answer.Content.Length == 0) Status = LocalizationManager.GetString("AI.Thinking");
-                    }
-                }, DispatcherPriority.Normal);
-            });
-            // Drain queued stream fragments before evaluating the final answer.
-            await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await GenerateAnswerAsync(settings, conversation, answer, hasImages, version, requestCancellation.Token);
             if(version == operationVersion)
                 Status = LocalizationManager.GetString(string.IsNullOrWhiteSpace(answer.Content)
                     ? answer.HasReasoning ? "AI.ReasoningOnly" : "AI.EmptyAnswer" : "AI.Ready");
         }
         catch(AiRepetitionException error)
         {
-            // Keep ordering with queued fragments, without cancelling their dispatcher callbacks.
-            await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
             if(version == operationVersion && !disposed)
             {
                 var stop = error.Stop;
@@ -580,8 +548,6 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
         }
         catch(OperationCanceledException)
         {
-            // Keep fragments accepted before Stop, even if their UI callbacks were still queued.
-            if(!disposed) await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
             if(version == operationVersion) Status = LocalizationManager.GetString("AI.Stopped");
         }
         catch(Exception e) { if(version == operationVersion) Status = ErrorText(e); }
@@ -597,6 +563,61 @@ public sealed class AiAssistantViewModel : ViewModelBase, IDisposable
             if(string.IsNullOrWhiteSpace(answer.Content) && !answer.HasReasoning) Messages.Remove(answer);
             SelectLatestAnswer();
             IsBusy = false;
+        }
+    }
+
+    private async Task GenerateAnswerAsync(AiModelSettings settings, IReadOnlyList<AiTurn> conversation,
+        AiChatMessage answer, bool hasImages, long version, CancellationToken token)
+    {
+        var content = new StringBuilder();
+        var reasoning = new StringBuilder();
+        var sync = new object();
+
+        void Append(StringBuilder buffer, string text)
+        {
+            lock(sync)
+                if(!token.IsCancellationRequested) buffer.Append(text);
+        }
+
+        void UpdateProgress(float value)
+        {
+            if(disposed || version != operationVersion || token.IsCancellationRequested) return;
+            string phase;
+            lock(sync)
+                phase = content.Length > 0 ? "AI.Generating" : reasoning.Length > 0 ? "AI.Thinking"
+                    : hasImages ? "AI.ProcessingImage" : "AI.Generating";
+            Status = value >= 1 ? LocalizationManager.GetString(phase)
+                : LocalizationManager.Format("AI.LoadProgress", (int)(value * 100));
+        }
+
+        void Publish()
+        {
+            if(disposed || version != operationVersion) return;
+            string? text, thoughts;
+            lock(sync)
+            {
+                text = content.Length == answer.Content.Length ? null : content.ToString();
+                thoughts = reasoning.Length == answer.Reasoning.Length ? null : reasoning.ToString();
+            }
+            if(text is null && thoughts is null) return;
+            if(thoughts is not null) answer.Reasoning = thoughts;
+            if(text is not null) answer.Content = text;
+            UpdateProgress(1);
+        }
+
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(75), DispatcherPriority.Background,
+            (_, _) => Publish(), dispatcher);
+        try
+        {
+            await inference.GenerateAsync(settings, conversation, text => Append(content, text),
+                new Progress<float>(UpdateProgress), token, text => Append(reasoning, text));
+        }
+        finally
+        {
+            timer.Stop();
+            // Publish accepted fragments even after Stop, in order with queued progress and token usage.
+            if(!disposed && version == operationVersion)
+                await dispatcher.InvokeAsync(Publish, DispatcherPriority.Normal);
         }
     }
 
