@@ -390,24 +390,40 @@ namespace CryptoBook.Tests
             string second = Path.Combine(nested, "second.txt");
             await File.WriteAllTextAsync(first, "needle");
             using var index = new WorkspaceSearchIndex(
-                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()], CreateOptions());
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()], CreateOptions(), new SearchClock());
             var progress = new SearchProgress(() => File.WriteAllText(second, "needle"));
 
             var (_, initial) = await index.SearchAsync(testDirectory, "needle", progress);
             Assert.Single(initial.Results);
-            var (_, added) = await index.SearchAsync(testDirectory, "needle");
+            var added = await WaitForChangesAsync(results => results.Count == 2);
             Assert.Equal(2, added.Results.Count);
 
             string renamed = Path.Combine(testDirectory, "renamed");
             Directory.Move(nested, renamed);
-            var (_, moved) = await index.SearchAsync(testDirectory, "needle");
+            var moved = await WaitForChangesAsync(results =>
+                results.Count == 2 && results.All(result => Path.GetDirectoryName(result.FullPath) == renamed));
             Assert.Equal(2, moved.Results.Count);
             Assert.All(moved.Results, result => Assert.Equal(renamed, Path.GetDirectoryName(result.FullPath)));
 
             File.Delete(Path.Combine(renamed, "first.txt"));
             await File.WriteAllTextAsync(Path.Combine(renamed, "second.txt"), "updated text");
-            var (_, changed) = await index.SearchAsync(testDirectory, "needle");
+            var changed = await WaitForChangesAsync(results => results.Count == 0);
             Assert.Empty(changed.Results);
+
+            // Windows может доставить сигнал после записи. Часы индекса остановлены,
+            // чтобы периодическая сверка не могла заменить уведомление в этом тесте.
+            async Task<WorkspaceSearchMatches> WaitForChangesAsync(
+                Func<IReadOnlyList<WorkspaceContentSearchResult>, bool> ready)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                while(true)
+                {
+                    var (_, matches) = await index.SearchAsync(testDirectory, "needle");
+                    if(ready(matches.Results) || timeout.IsCancellationRequested)
+                        return matches;
+                    await Task.Delay(20);
+                }
+            }
         }
 
         [Fact]
