@@ -200,8 +200,12 @@ public sealed class FileExplorerProgressTests
             var coordinator = new FileOperationCoordinator(files, Progress,
                 Stub<IFileConflictResolver>(), recycleBin: Recycle);
             var drives = new ReadOnlyObservableCollection<IDriveItem>(new ObservableCollection<IDriveItem> { Root });
+            var storage = new StorageFacade([new LocalStorageProvider()]);
+            var selection = new ExplorerSelectionService(storage);
             var services = new Dictionary<Type, object>
             {
+                [typeof(IStorageFacade)] = storage,
+                [typeof(ExplorerSelectionService)] = selection,
                 [typeof(IFileManagerService)] = files,
                 [typeof(IDriveManagerService)] = Stub<IDriveManagerService>((method, _) =>
                     method.Name == "get_WritableDrives" ? drives : null),
@@ -246,7 +250,7 @@ public sealed class FileExplorerProgressTests
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
                 (IMessageService)services[typeof(IMessageService)], Stub<IFilePropertiesService>(),
                 Stub<IWindowManager>(), new WindowContext(new Dictionary<string, object?>()),
-                new StorageFacade([new LocalStorageProvider()]));
+                storage, selection);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem

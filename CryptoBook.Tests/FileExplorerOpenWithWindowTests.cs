@@ -25,13 +25,9 @@ namespace CryptoBook.Tests;
 [Collection("Settings UI")]
 public sealed class FileExplorerOpenWithWindowTests
 {
-    [WpfFact]
-    public Task OpenWith_ShowsRegisteredCommandsInTheFolderContextMenu() => WpfTestApplication.RunAsync(async app =>
+    private static ResourceDictionary[] InstallWindowResources(Application app)
     {
         MemorySettingsProvider.Install();
-        using var directory = new ArchiveTestDirectory();
-        Directory.CreateDirectory(Path.Combine(directory.Path, "Папка"));
-        File.WriteAllText(Path.Combine(directory.Path, "Текст.txt"), "test");
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         app.Resources["Res"] = new ResourceWrapper();
         app.Resources["CurrentMargin"] = new Thickness(10, 2, 10, 2);
@@ -45,6 +41,66 @@ public sealed class FileExplorerOpenWithWindowTests
         }).ToArray();
         foreach(var dictionary in dictionaries)
             app.Resources.MergedDictionaries.Add(dictionary);
+        return dictionaries;
+    }
+
+    [WpfFact]
+    public Task TwoExplorers_KeepSeparateSelectionsWhenOneWindowCloses() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dictionaries = InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "first.txt"), "first");
+        File.WriteAllText(Path.Combine(directory.Path, "second.txt"), "second");
+        using var container = new Startup().ConfigureServices(app);
+        var windows = container.Resolve<IWindowManager>();
+        FileExplorer OpenWindow()
+        {
+            Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
+            {
+                [FileExplorerService.InitialDirectoryContextKey] = directory.Path
+            });
+            var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
+            window.Show();
+            return window;
+        }
+
+        var left = OpenWindow();
+        var right = OpenWindow();
+        try
+        {
+            var first = Assert.IsType<FileExplorerViewModel>(left.DataContext);
+            var second = Assert.IsType<FileExplorerViewModel>(right.DataContext);
+            var leftList = Assert.IsType<ListView>(left.FindName("listview"));
+            var rightList = Assert.IsType<ListView>(right.FindName("listview"));
+            await WaitForAsync(() => leftList.Items.Count == 2 && rightList.Items.Count == 2);
+            leftList.SelectedIndex = 0;
+            rightList.SelectedIndex = 1;
+            Assert.Same(leftList.SelectedItem, Assert.Single(first.SelectedItemsSnapshot));
+            var snapshot = second.SelectedItemsSnapshot;
+            Assert.Same(rightList.SelectedItem, Assert.Single(snapshot));
+            left.Close();
+            Assert.Empty(first.SelectedItemsSnapshot);
+            Assert.Same(snapshot, second.SelectedItemsSnapshot);
+            Assert.True(second.CopyCommand.CanExecute(snapshot));
+            second.CopyCommand.Execute(snapshot);
+            Assert.Equal([snapshot[0].FullPath], container.Resolve<IFileClipboardService>().GetData().SourcePaths);
+        }
+        finally
+        {
+            if(left.IsVisible) left.Close();
+            right.Close();
+            foreach(var dictionary in dictionaries)
+                app.Resources.MergedDictionaries.Remove(dictionary);
+        }
+    });
+
+    [WpfFact]
+    public Task OpenWith_ShowsRegisteredCommandsInTheFolderContextMenu() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dictionaries = InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "Папка"));
+        File.WriteAllText(Path.Combine(directory.Path, "Текст.txt"), "test");
 
         var launcher = DispatchProxy.Create<IFileLauncherService, RecordingFolderLauncher>();
         using var container = new Startup().ConfigureServices(app, builder =>

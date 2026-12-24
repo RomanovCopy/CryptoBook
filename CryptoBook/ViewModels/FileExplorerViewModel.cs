@@ -24,6 +24,7 @@ namespace CryptoBook.ViewModels
         public const int FlatViewRefreshDebounceMilliseconds = 500;
 
         private readonly IFileExplorerModel _fileExplorerModel;
+        private readonly ExplorerSelectionService _selection;
         private readonly IMessageService _messageService;
         private readonly IWindowManager _windowManager;
         private readonly IFilePropertiesService _filePropertiesService;
@@ -158,9 +159,11 @@ namespace CryptoBook.ViewModels
             IFilePropertiesService filePropertiesService,
             IWindowManager windowManager,
             IWindowContext windowContext,
-            IStorageFacade storage)
+            IStorageFacade storage,
+            ExplorerSelectionService selection)
         {
             _fileExplorerModel = fileExplorerModel ?? throw new ArgumentNullException(nameof(fileExplorerModel));
+            _selection = selection ?? throw new ArgumentNullException(nameof(selection));
             Favorites = favorites ?? throw new ArgumentNullException(nameof(favorites));
             Preview = preview ?? throw new ArgumentNullException(nameof(preview));
             _flatViewService = flatViewService ??
@@ -198,6 +201,7 @@ namespace CryptoBook.ViewModels
                 FlatViewRefreshTimer_Tick,
                 _dispatcher);
             _fileExplorerModel.PropertyChanged += FileExplorerModel_PropertyChanged;
+            _selection.AvailabilityChanged += RefreshSelectionCommands;
             _fileExplorerModel.ViewRefreshRequested += SynchronizeViewAfterOperationAsync;
             _flatViewService.FilesChanged += FlatViewService_FilesChanged;
             Favorites.OpenRequested += Favorites_OpenRequested;
@@ -205,11 +209,19 @@ namespace CryptoBook.ViewModels
             RebuildChildrenView();
         }
 
+        private void RefreshSelectionCommands()
+        {
+            CommandManager.InvalidateRequerySuggested();
+            _openArchiveCommand?.RaiseCanExecuteChanged();
+        }
+
         private void FileExplorerModel_PropertyChanged(
             object? sender,
             PropertyChangedEventArgs e)
         {
             OnPropertyChanged(e.PropertyName);
+            if(e.PropertyName is nameof(SelectedItemsSnapshot) or nameof(IsCurrentDirectoryUnavailable))
+                RefreshSelectionCommands();
             if(e.PropertyName is nameof(SelectedItem) or nameof(IsCurrentDirectoryUnavailable))
                 RebuildChildrenView();
             if(e.PropertyName == nameof(IsCurrentDirectoryUnavailable) && IsCurrentDirectoryUnavailable)
@@ -510,7 +522,8 @@ namespace CryptoBook.ViewModels
             CanExecuteOpen);
         RelayCommand _openCommand;
 
-        public ICommand OpenWithCommand => _openWithCommand ??= new RelayCommand(_fileExplorerModel.Execute_OpenWithCommand, _fileExplorerModel.CanExecute_OpenWithCommand);
+        public ICommand OpenWithCommand => _openWithCommand ??= new RelayCommand(_fileExplorerModel.Execute_OpenWithCommand,
+            parameter => !IsCurrentDirectoryUnavailable && _selection.GetOpenWithFile(parameter) is not null);
         RelayCommand _openWithCommand;
 
         public sealed record FolderOpenWithMenuItem(string Name, ICommand? Command)
@@ -531,7 +544,7 @@ namespace CryptoBook.ViewModels
 
         private IReadOnlyList<FolderOpenWithMenuItem> CreateFolderOpenWithItems(object? selection)
         {
-            string? path = _fileExplorerModel.GetFolderOpenWithPath(selection);
+            string? path = IsCurrentDirectoryUnavailable ? null : _selection.GetFolderOpenWithPath(selection);
             if(path is null)
                 return [];
 
@@ -554,12 +567,13 @@ namespace CryptoBook.ViewModels
                     _ => !_isClosed && !IsCurrentDirectoryUnavailable))).ToArray();
         }
 
-        public ICommand RevealInExplorerCommand => _revealInExplorerCommand ??= new RelayCommand(_fileExplorerModel.Execute_RevealInExplorerCommand, _fileExplorerModel.CanExecute_RevealInExplorerCommand);
+        public ICommand RevealInExplorerCommand => _revealInExplorerCommand ??= new RelayCommand(_fileExplorerModel.Execute_RevealInExplorerCommand,
+            parameter => !IsCurrentDirectoryUnavailable && _selection.GetSingleItem(parameter) is { Location.IsLocal: true });
         RelayCommand _revealInExplorerCommand;
 
         public ICommand PropertiesCommand => _propertiesCommand ??=
-            new RelayCommand(ExecuteProperties, parameter => CanExecuteProperties(parameter) &&
-                GetSingleSelection(parameter) is { } item && !ArchiveStorageProvider.IsArchive(item.Location));
+            new RelayCommand(ExecuteProperties, parameter => !IsCurrentDirectoryUnavailable &&
+                _selection.GetSingleItem(parameter) is { } item && !ArchiveStorageProvider.IsArchive(item.Location));
         RelayCommand _propertiesCommand;
 
         public ICommand DetailedPropertiesCommand => _detailedPropertiesCommand ??=
@@ -568,30 +582,26 @@ namespace CryptoBook.ViewModels
 
         private void ExecuteDetailedProperties(object? parameter)
         {
-            var selection = FileExplorerSelectionPolicy.CreateSnapshot(parameter);
-            if(selection.Count != 1)
+            if(_selection.GetSingleItem(parameter) is not { } item)
                 return;
             Guid id = _windowManager.CreateWindow<CryptoBook.Views.FileDetailsWindow>(
                 new Dictionary<string, object?>
                 {
-                    [FileDetailsViewModel.TargetContextKey] = FileDetailsTarget.FromItem(selection[0])
+                    [FileDetailsViewModel.TargetContextKey] = FileDetailsTarget.FromItem(item)
                 });
             _windowManager.ShowWindow(id);
         }
 
         private bool CanExecuteProperties(object? parameter) =>
             !IsCurrentDirectoryUnavailable &&
-            FileExplorerSelectionPolicy.IsSingle(parameter);
+            _selection.GetSingleItem(parameter) is not null;
 
         private async void ExecuteProperties(object? parameter)
         {
-            IReadOnlyList<ISystemItem> selection =
-                FileExplorerSelectionPolicy.CreateSnapshot(parameter);
-            if(selection.Count != 1)
+            if(_selection.GetSingleItem(parameter) is not { } item)
                 return;
 
-            LaunchResult result = _filePropertiesService.Show(
-                selection[0].FullPath);
+            LaunchResult result = _filePropertiesService.Show(item.FullPath);
             if(!result.Success)
             {
                 await _messageService.ShowMessage(
@@ -600,19 +610,26 @@ namespace CryptoBook.ViewModels
             }
         }
 
-        public ICommand CopyPathCommand => _copyPathCommand ??= new RelayCommand(_fileExplorerModel.Execute_CopyPathCommand, _fileExplorerModel.CanExecute_CopyPathCommand);
+        private FileExplorerSelection AvailableSelection(object? parameter) =>
+            IsCurrentDirectoryUnavailable ? FileExplorerSelection.Empty : _selection.Resolve(parameter);
+
+        public ICommand CopyPathCommand => _copyPathCommand ??= new RelayCommand(_fileExplorerModel.Execute_CopyPathCommand,
+            parameter => AvailableSelection(parameter).CanCopyPath);
         RelayCommand _copyPathCommand;
 
-        public ICommand CutCommand => _cutCommand ??= new RelayCommand(_fileExplorerModel.Execute_CutCommand, _fileExplorerModel.CanExecute_CutCommand);
+        public ICommand CutCommand => _cutCommand ??= new RelayCommand(_fileExplorerModel.Execute_CutCommand,
+            parameter => AvailableSelection(parameter).CanCut);
         RelayCommand _cutCommand;
 
-        public ICommand CopyCommand => _copyCommand ??= new RelayCommand(_fileExplorerModel.Execute_CopyCommand, _fileExplorerModel.CanExecute_CopyCommand);
+        public ICommand CopyCommand => _copyCommand ??= new RelayCommand(_fileExplorerModel.Execute_CopyCommand,
+            parameter => AvailableSelection(parameter).CanCopy);
         RelayCommand _copyCommand;
 
         public ICommand PasteCommand => _pasteCommand ??= new RelayCommand(_fileExplorerModel.Execute_PasteCommand, _fileExplorerModel.CanExecute_PasteCommand);
         RelayCommand _pasteCommand;
 
-        public ICommand DeleteCommand => _deleteCommand ??= new RelayCommand(_fileExplorerModel.Execute_DeleteCommand, _fileExplorerModel.CanExecute_DeleteCommand);
+        public ICommand DeleteCommand => _deleteCommand ??= new RelayCommand(_fileExplorerModel.Execute_DeleteCommand,
+            parameter => AvailableSelection(parameter).CanDelete);
         public ICommand RestoreFilesCommand => _restoreFilesCommand ??= new RelayCommand(
             _fileExplorerModel.Execute_RestoreFilesCommand, _fileExplorerModel.CanExecute_RestoreFilesCommand);
         private RelayCommand? _restoreFilesCommand;
@@ -627,7 +644,8 @@ namespace CryptoBook.ViewModels
         public ICommand CreateDirectoryCommand => _createDirectoryCommand ??= new RelayCommand(_fileExplorerModel.Execute_CreateDirectoryCommand, _fileExplorerModel.CanExecute_CreateDirectoryCommand);
         RelayCommand _createDirectoryCommand;
 
-        public ICommand RenameClickCommand => _renameClickCommand ??= new RelayCommand(_fileExplorerModel.Execute_RenameClickCommand, _fileExplorerModel.CanExecute_RenameClickCommand);
+        public ICommand RenameClickCommand => _renameClickCommand ??= new RelayCommand(_fileExplorerModel.Execute_RenameClickCommand,
+            parameter => !IsCurrentDirectoryUnavailable && _selection.CanRename(parameter));
         RelayCommand _renameClickCommand;
 
         public ICommand BatchRenameCommand => _batchRenameCommand ??= new RelayCommand(
@@ -639,11 +657,10 @@ namespace CryptoBook.ViewModels
         private RelayCommand? _createArchiveCommand;
         public ICommand OpenArchiveCommand => _openArchiveCommand ??= new AsyncRelayCommand(async (parameter, token) =>
         {
-            var item = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot).Single();
-            await _fileExplorerModel.OpenArchiveAsync(item.FullPath, token);
+            if(_selection.GetSingleItem(parameter ?? SelectedItemsSnapshot) is { } item)
+                await _fileExplorerModel.OpenArchiveAsync(item.FullPath, token);
         }, parameter => !IsPickerMode && !IsCurrentDirectoryUnavailable &&
-            FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot) is { Count: 1 } selection &&
-            selection[0] is IFileItem archive && ArchivePathPolicy.IsSupportedArchive(archive.Name + archive.Extension));
+            _selection.CanOpenArchive(parameter ?? SelectedItemsSnapshot));
         private AsyncRelayCommand? _openArchiveCommand;
         public ICommand ExtractArchiveCommand => _extractArchiveCommand ??= new RelayCommand(
             parameter => OpenArchiveOperation(parameter, ArchiveAction.Extract), CanReadArchive);
@@ -653,20 +670,16 @@ namespace CryptoBook.ViewModels
         private RelayCommand? _testArchiveCommand;
 
         private bool CanCreateArchive(object? parameter) =>
-            _fileExplorerModel.CanExecute_CreateArchiveCommand(parameter ?? SelectedItemsSnapshot);
+            AvailableSelection(parameter ?? SelectedItemsSnapshot).CanCreateArchive;
 
-        private bool CanReadArchive(object? parameter)
-        {
-            var items = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot);
-            return items.Count == 1 && items[0] is IFileItem && CanCreateArchive(parameter) &&
-                ArchivePathPolicy.IsSupportedArchive(items[0].FullPath);
-        }
+        private bool CanReadArchive(object? parameter) =>
+            AvailableSelection(parameter ?? SelectedItemsSnapshot).CanReadArchive;
 
         private void OpenArchiveOperation(object? parameter, ArchiveAction action)
         {
-            if(action == ArchiveAction.Create ? !CanCreateArchive(parameter) : !CanReadArchive(parameter)) return;
-            string[] paths = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot)
-                .Select(item => item.FullPath).ToArray();
+            var selection = AvailableSelection(parameter ?? SelectedItemsSnapshot);
+            if(action == ArchiveAction.Create ? !selection.CanCreateArchive : !selection.CanReadArchive) return;
+            string[] paths = selection.OperationItems.Select(item => item.FullPath).ToArray();
             Guid dialog = _windowManager.CreateWindow<Views.ArchiveOperationWindow>(
                 new Dictionary<string, object?>
                 {
@@ -678,12 +691,13 @@ namespace CryptoBook.ViewModels
         }
 
         private bool CanBatchRename(object? parameter) =>
-            _fileExplorerModel.CanExecute_BatchRenameCommand(parameter ?? SelectedItemsSnapshot);
+            AvailableSelection(parameter ?? SelectedItemsSnapshot).CanBatchRename;
 
         private void ExecuteBatchRename(object? parameter)
         {
-            if(!CanBatchRename(parameter)) return;
-            var selectedKeys = FileExplorerSelectionPolicy.CreateSnapshot(parameter ?? SelectedItemsSnapshot)
+            var selection = AvailableSelection(parameter ?? SelectedItemsSnapshot);
+            if(!selection.CanBatchRename) return;
+            var selectedKeys = selection.OperationItems
                 .Select(item => _storage.GetComparisonKey(item.Location)).ToHashSet(StringComparer.Ordinal);
             // The displayed order defines the counter, independently of selection order.
             string[] paths = ChildrenView.OfType<IFileItem>()
@@ -705,7 +719,8 @@ namespace CryptoBook.ViewModels
         RelayCommand _renameFileCommand;
 
 
-        public ICommand MoveCommand => _moveCommand ??= new RelayCommand(_fileExplorerModel.Execute_MoveCommand, _fileExplorerModel.CanExecute_MoveCommand);
+        public ICommand MoveCommand => _moveCommand ??= new RelayCommand(_fileExplorerModel.Execute_MoveCommand,
+            parameter => AvailableSelection(parameter).CanMove);
         RelayCommand _moveCommand;
 
         public ICommand DropCommand => _dropCommand ??= new RelayCommand(
@@ -860,6 +875,7 @@ namespace CryptoBook.ViewModels
             _flatViewCancellationSource = null;
             cancellation?.Cancel();
             _fileExplorerModel.PropertyChanged -= FileExplorerModel_PropertyChanged;
+            _selection.AvailabilityChanged -= RefreshSelectionCommands;
             _fileExplorerModel.ViewRefreshRequested -= SynchronizeViewAfterOperationAsync;
             _flatViewService.FilesChanged -= FlatViewService_FilesChanged;
             _flatViewService.StopMonitoring();
@@ -883,17 +899,16 @@ namespace CryptoBook.ViewModels
             if(IsCurrentDirectoryUnavailable)
                 return false;
             if(!IsPickerMode)
-                return _fileExplorerModel.CanExecute_OpenCommand(parameter);
+                return _selection.CanOpen(parameter);
 
-            ISystemItem? item = GetSingleSelection(parameter);
+            ISystemItem? item = _selection.GetSingleOperationItem(parameter);
             return item is IContainerSystemItem ||
                 (_mode == FileExplorerMode.SelectFile && item is IFileItem);
         }
 
         private void ExecuteOpen(object? parameter)
         {
-            ISystemItem? item = GetSingleSelection(parameter);
-            if(IsPickerMode && item is IFileItem)
+            if(IsPickerMode && _selection.GetSingleOperationItem(parameter) is IFileItem)
             {
                 ConfirmSelection(null);
                 return;
@@ -904,8 +919,7 @@ namespace CryptoBook.ViewModels
 
         private void ExecuteListViewItemDoubleClick(object? parameter)
         {
-            ISystemItem? item = GetSingleSelection(parameter);
-            if(_mode == FileExplorerMode.SelectFile && item is IFileItem)
+            if(_mode == FileExplorerMode.SelectFile && _selection.GetSingleOperationItem(parameter) is IFileItem)
             {
                 ConfirmSelection(null);
                 return;
@@ -916,13 +930,10 @@ namespace CryptoBook.ViewModels
 
         private bool CanExecuteListViewItemDoubleClick(object? parameter)
         {
-            if(_mode != FileExplorerMode.SelectFolder)
-            {
-                return _fileExplorerModel
-                    .CanExecute_ListViewItemDoubleClickCommand(parameter);
-            }
-
-            return GetSingleSelection(parameter) is IContainerSystemItem;
+            if(IsCurrentDirectoryUnavailable) return false;
+            return _mode == FileExplorerMode.SelectFolder
+                ? _selection.GetSingleOperationItem(parameter) is IContainerSystemItem
+                : _selection.GetSingleItem(parameter) is not null;
         }
 
         private bool CanConfirmSelection() =>
@@ -930,9 +941,6 @@ namespace CryptoBook.ViewModels
             !IsCurrentDirectoryUnavailable &&
             !IsArchiveView &&
             !string.IsNullOrWhiteSpace(ResolvePickerSelection());
-
-        private ISystemItem? GetSingleSelection(object? parameter) =>
-            _fileExplorerModel.GetSingleOperationItem(parameter);
 
         private void ConfirmSelection(object? parameter)
         {

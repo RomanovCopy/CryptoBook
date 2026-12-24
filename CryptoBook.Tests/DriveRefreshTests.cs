@@ -149,6 +149,8 @@ public sealed class DriveRefreshTests
         var state = (ExplorerModelProxy)model;
         IFavoriteDirectoriesViewModel favorites =
             DispatchProxy.Create<IFavoriteDirectoriesViewModel, PassiveProxy>();
+        var storage = new StorageFacade([new LocalStorageProvider()]);
+        using var selection = new ExplorerSelectionService(storage);
         var viewModel = new FileExplorerViewModel(
             model,
             favorites,
@@ -157,7 +159,7 @@ public sealed class DriveRefreshTests
             DispatchProxy.Create<IMessageService, PassiveProxy>(),
             DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
             DispatchProxy.Create<IWindowManager, PassiveProxy>(),
-            new WindowContext(new Dictionary<string, object?>()), new StorageFacade([new LocalStorageProvider()]));
+            new WindowContext(new Dictionary<string, object?>()), storage, selection);
         try
         {
             viewModel.Loaded.Execute(null);

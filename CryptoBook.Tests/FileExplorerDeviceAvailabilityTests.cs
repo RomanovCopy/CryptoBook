@@ -71,7 +71,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
         Assert.NotEmpty(explorer.ViewModel.ChildrenView.Cast<ISystemItem>());
         var file = new FileItem { FullPath = WpdLocatorCodec.Encode("phone", "/Download/note.txt").ToString(), Capabilities = StorageProviderCapabilities.Read };
         explorer.Model.SelectedItemsSnapshot = [file];
-        Assert.True(explorer.Model.CanExecute_CopyCommand(new[] { file }));
+        Assert.True(explorer.ViewModel.CopyCommand.CanExecute(new[] { file }));
 
         explorer.Devices.Clear();
         await explorer.Manager.RefreshAsync();
@@ -80,7 +80,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
         Assert.Empty(explorer.Manager.WritableDrives);
         Assert.Empty(explorer.ViewModel.ChildrenView.Cast<ISystemItem>());
         Assert.True(explorer.Model.CanExecute_RetryNavigationCommand(null));
-        Assert.False(explorer.Model.CanExecute_CopyCommand(new[] { file }));
+        Assert.False(explorer.ViewModel.CopyCommand.CanExecute(new[] { file }));
         Assert.Empty(explorer.Model.SelectedItemsSnapshot);
 
         explorer.Devices.Add(new("phone", "Phone"));
@@ -194,12 +194,14 @@ public sealed class FileExplorerDeviceAvailabilityTests
             monitoring = new DriveMonitoringService(factory, () => []);
             Manager = new DriveManagerService(monitoring, dispatcher, storage, factory);
             var files = new FileManagerService([new WpdFileProviderAdapter(provider, factory)], storage);
+            var selection = new ExplorerSelectionService(storage);
             ConstructorInfo constructor = typeof(FileExplorerModel).GetConstructors().Single();
             object?[] services = constructor.GetParameters().Select(parameter =>
                 parameter.ParameterType == typeof(IFileManagerService) ? (object)files :
                 parameter.ParameterType == typeof(IDriveManagerService) ? Manager :
                 parameter.ParameterType == typeof(ISystemItemCreateService) ? factory :
                 parameter.ParameterType == typeof(IStorageFacade) ? storage :
+                parameter.ParameterType == typeof(ExplorerSelectionService) ? selection :
                 parameter.HasDefaultValue ? parameter.DefaultValue :
                 DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray();
             Model = (FileExplorerModel)constructor.Invoke(services);
@@ -210,7 +212,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 DispatchProxy.Create<IMessageService, PassiveProxy>(),
                 DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
                 DispatchProxy.Create<IWindowManager, PassiveProxy>(),
-                new WindowContext(new Dictionary<string, object?>()), storage);
+                new WindowContext(new Dictionary<string, object?>()), storage, selection);
         }
 
         public async Task OpenAsync(string path)

@@ -18,12 +18,8 @@ public sealed class FileExplorerCollectionPerformanceTests
         DirectoryItem container = CreateContainer();
         ISystemItem[] items = CreateItems(0, 10_000);
         int keyCalls = 0;
-        int resetEvents = 0;
-        ((INotifyCollectionChanged)container.Children).CollectionChanged += (_, args) =>
-        {
-            if(args.Action == NotifyCollectionChangedAction.Reset)
-                resetEvents++;
-        };
+        var actions = new List<NotifyCollectionChangedAction>();
+        ((INotifyCollectionChanged)container.Children).CollectionChanged += (_, args) => actions.Add(args.Action);
 
         FileOperationResult result = await container.AddChildAsync(
             items,
@@ -36,7 +32,8 @@ public sealed class FileExplorerCollectionPerformanceTests
         Assert.True(result.Success);
         Assert.Equal(10_000, container.Children.Count);
         Assert.InRange(keyCalls, 10_000, 20_000);
-        Assert.Equal(1, resetEvents);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Add: keys={keyCalls}, events={string.Join(", ", actions)}");
+        Assert.Equal([NotifyCollectionChangedAction.Reset], actions);
     }
 
     [Fact]
@@ -48,12 +45,8 @@ public sealed class FileExplorerCollectionPerformanceTests
             item => item.FullPath);
         ISystemItem[] incoming = CreateItems(5_000, 10_000);
         int keyCalls = 0;
-        int resetEvents = 0;
-        ((INotifyCollectionChanged)container.Children).CollectionChanged += (_, args) =>
-        {
-            if(args.Action == NotifyCollectionChangedAction.Reset)
-                resetEvents++;
-        };
+        var actions = new List<NotifyCollectionChangedAction>();
+        ((INotifyCollectionChanged)container.Children).CollectionChanged += (_, args) => actions.Add(args.Action);
 
         await container.SyncCollectionsAsync(
             incoming,
@@ -69,7 +62,8 @@ public sealed class FileExplorerCollectionPerformanceTests
         Assert.Equal("file-005000.txt", container.Children[0].Name);
         Assert.Equal("file-014999.txt", container.Children[^1].Name);
         Assert.InRange(keyCalls, 1, 160_000);
-        Assert.Equal(1, resetEvents);
+        TestContext.Current.TestOutputHelper?.WriteLine($"Sync: keys={keyCalls}, events={string.Join(", ", actions)}");
+        Assert.Equal([NotifyCollectionChangedAction.Reset], actions);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 
 using System.Collections;
@@ -10,6 +11,11 @@ namespace CryptoBook.Services
     {
         // Only snapshots created here are detached from a live (possibly mutable) list.
         private sealed class Snapshot(ISystemItem[] items): ReadOnlyCollection<ISystemItem>(items);
+
+        internal static bool Supports(ISystemItem item, StorageProviderCapabilities capability) =>
+            capability == StorageProviderCapabilities.None ||
+            item.Capabilities.HasFlag(capability) ||
+            (item.Capabilities == StorageProviderCapabilities.None && item.Location.IsLocal);
 
         internal static string? GetDeletionWarningKey(IReadOnlyList<ISystemItem> items)
         {
@@ -48,8 +54,7 @@ namespace CryptoBook.Services
                     _ = storage.GetComparisonKey(snapshot[0].Location);
                     return snapshot;
                 }
-                return Array.AsReadOnly(StorageSelection.TopLevel(storage,
-                    snapshot.Where(item => !string.IsNullOrWhiteSpace(item.FullPath)),
+                return Array.AsReadOnly(StorageSelection.TopLevel(storage, snapshot,
                     item => item.Location, item => item is IContainerSystemItem));
             }
             catch(Exception exception) when(

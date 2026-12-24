@@ -14,7 +14,14 @@ internal sealed class FileExplorerSelection
     internal IReadOnlyList<ISystemItem> TopLevel { get; } = [];
     internal bool ContainsDrive { get; }
     internal IReadOnlyList<ISystemItem> OperationItems => ContainsDrive ? [] : TopLevel;
+    internal bool CanCopyPath => TopLevel.Count > 0;
+    internal bool CanCopy => Supports(StorageProviderCapabilities.Read);
+    internal bool CanDelete => Supports(StorageProviderCapabilities.Delete);
+    internal bool CanCut => CanCopy && CanDelete;
+    internal bool CanEncrypt => Supports(StorageProviderCapabilities.Encrypt);
     internal bool CanCreateArchive { get; private set; }
+    internal bool CanReadArchive => CanCreateArchive && Items is [IFileItem file] &&
+        ArchivePathPolicy.IsSupportedArchive(file.FullPath);
     internal bool CanBatchRename { get; private set; }
     internal bool CanMove { get; private set; }
     internal bool CanDecrypt { get; private set; }
@@ -52,13 +59,13 @@ internal sealed class FileExplorerSelection
         return false;
     }
 
-    internal bool Supports(StorageProviderCapabilities required) =>
+    private bool Supports(StorageProviderCapabilities required) =>
         OperationItems.Count > 0 && _commonCapabilities.HasFlag(required);
 
     internal void RefreshPermissions()
     {
-        CanCreateArchive = _allLocal;
-        CanBatchRename = _allLocal && Items.Count >= 2;
+        CanCreateArchive = _allLocal && TopLevel.Count > 0;
+        CanBatchRename = CanCreateArchive && Items.Count >= 2;
         foreach(var item in Items)
         {
             if(!CanCreateArchive && !CanBatchRename) break;
@@ -91,7 +98,7 @@ internal sealed class FileExplorerSelection
                 : item is IFileItem && capabilities.HasFlag(StorageProviderCapabilities.Read);
             CanCreateProtectedCopy &= item is IFileItem || item is IDirectoryItem && local;
         }
-        CanMove &= Supports(StorageProviderCapabilities.Read | StorageProviderCapabilities.Delete);
-        CanCreateProtectedCopy &= Supports(StorageProviderCapabilities.Encrypt);
+        CanMove &= CanCut;
+        CanCreateProtectedCopy &= CanEncrypt;
     }
 }

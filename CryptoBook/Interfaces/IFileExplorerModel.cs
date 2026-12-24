@@ -26,7 +26,6 @@ namespace CryptoBook.Interfaces
         ISystemItem? SelectedItem { get; set; }
         ISystemItem? SelectedListItem { get; set; }
         IReadOnlyList<ISystemItem> SelectedItemsSnapshot { get; set; }
-        ISystemItem? GetSingleOperationItem(object? selection);
         IReadOnlyList<string> FlatFilePathsSnapshot { get; set; }
         ReadOnlyObservableCollection<IDriveItem>GetDrives { get; }
         IReadOnlyList<IContainerSystemItem> ArchiveDirectories => [];
@@ -45,16 +44,8 @@ namespace CryptoBook.Interfaces
         bool CanExecute_ApplyAddressCommand(object? obj);
         bool CanExecute_RetryNavigationCommand(object? obj);
         bool CanExecute_CurrentDocumentCommand(object? obj);
-        bool CanExecute_OpenCommand(object? obj);
-        bool CanExecute_OpenWithCommand(object? obj);
-        string? GetFolderOpenWithPath(object? selection);
         Task OpenFolderWithAsync(string path, string verb);
-        bool CanExecute_RevealInExplorerCommand(object? obj);
-        bool CanExecute_CopyPathCommand(object? obj);
-        bool CanExecute_CutCommand(object? obj);
-        bool CanExecute_CopyCommand(object? obj);
         bool CanExecute_PasteCommand(object? obj);
-        bool CanExecute_DeleteCommand(object? obj);
         bool CanExecute_SortedCommand(object? obj);
         bool CanExecute_EncryptingKeyCommand(object? obj);
         bool CanExecute_CreateProtectedCopyCommand(object? obj);
@@ -62,16 +53,11 @@ namespace CryptoBook.Interfaces
         bool CanExecute_DecryptCommand(object? obj);
         bool CanExecute_CreateFileCommand(object? obj);
         bool CanExecute_CreateDirectoryCommand(object? obj);
-        bool CanExecute_RenameClickCommand(object? obj);
-        bool CanExecute_BatchRenameCommand(object? obj);
-        bool CanExecute_CreateArchiveCommand(object? obj);
         bool CanExecute_RenameCommand(object? obj);
-        bool CanExecute_MoveCommand(object? obj);
         bool CanExecute_DropCommand(object? obj);
         bool CanExecure_RefreshCommand(object? obj);
         bool CanExecute_CancelRenameCommand(object? obj);
         bool CanExecute_TreeViewItemSelectedCommand (object? obj);
-        bool CanExecute_ListViewItemDoubleClickCommand(object? obj);
         bool CanExecute_ListViewSelectionChangedCommand(object? obj);
         bool CanExecute_WindowSizeChanged(object? obj);
 

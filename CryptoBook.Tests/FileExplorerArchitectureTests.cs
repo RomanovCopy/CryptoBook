@@ -1,6 +1,7 @@
 using Autofac;
 
 using CryptoBook.DTO;
+using CryptoBook.Infrastructure;
 using CryptoBook.Injections;
 using CryptoBook.Interfaces;
 using CryptoBook.Services;
@@ -36,12 +37,6 @@ public sealed class FileExplorerArchitectureTests
     {
         AssertConstructorUsesWorkspaceOpener(typeof(RecentDocumentsViewModel));
         AssertConstructorUsesWorkspaceOpener(typeof(PinnedDocumentsViewModel));
-
-        string modelSource = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "Models",
-            "FileExplorerModel.cs"));
-        Assert.Contains("_fileOpenService.OpenAsync(", modelSource);
     }
 
     [Fact]
@@ -70,20 +65,13 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook",
             "Views",
             "FileExplorer.xaml"));
-        string modelSource = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "Models",
-            "FileExplorerModel.cs"));
-
         Assert.Contains(
             "Command=\"{Binding CreateProtectedCopyCommand, UpdateSourceTrigger=PropertyChanged}\"",
             viewSource);
         Assert.Contains(
             "PlacementTarget.Tag.EncryptCommand",
             viewSource);
-        Assert.Contains(
-            ".CreateProtectedCopiesAsync(",
-            modelSource);
+        // FileExplorerProgressTests exercises the command through IFileSecurityService.
     }
 
     [Fact]
@@ -118,26 +106,43 @@ public sealed class FileExplorerArchitectureTests
             source);
     }
 
-    [Fact]
-    public void ManageMode_ClosesFileExplorerAfterOpeningFile()
+    [WpfFact]
+    public Task ManageMode_UsesWorkspaceOpenerAndClosesOnlyAfterSuccessfulOpen() => WpfTestApplication.RunAsync(app =>
     {
-        string source = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "Models",
-            "FileExplorerModel.cs"));
-        int methodStart = source.IndexOf(
-            "private async Task OpenFileAsync(",
-            StringComparison.Ordinal);
-        int methodEnd = source.IndexOf(
-            "public void Execute_ListViewSelectionChangedCommand",
-            methodStart,
-            StringComparison.Ordinal);
+        var windows = new WindowManagerStub();
+        var opener = new WorkspaceOpener();
+        var launcher = DispatchProxy.Create<IFileLauncherService, RecordingLauncher>();
+        using var container = new Startup().ConfigureServices(app);
+        using var scope = container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()));
+            builder.RegisterInstance<IWindowManager>(windows);
+            builder.RegisterInstance<IWorkspaceFileOpenService>(opener);
+            builder.RegisterInstance(launcher);
+        });
+        var vm = scope.Resolve<IFileExplorerViewModel>();
+        try
+        {
+            const string path = @"C:\work\protected.cbook";
+            vm.SelectedItemsSnapshot = [new FileItem { FullPath = path, Name = "protected", Extension = ".cbook" }];
+            var selected = vm.SelectedItemsSnapshot;
+            Assert.True(vm.OpenWithCommand.CanExecute(selected));
+            vm.OpenWithCommand.Execute(selected);
+            Assert.Equal([path], opener.OpenedWith);
+            Assert.Empty(windows.Closed);
 
-        Assert.True(methodStart >= 0);
-        Assert.True(methodEnd > methodStart);
-        string methodSource = source[methodStart..methodEnd];
-        Assert.Contains("CloseWindow(WindowId)", methodSource);
-    }
+            Assert.True(vm.OpenCommand.CanExecute(selected));
+            vm.OpenCommand.Execute(selected);
+            Assert.Equal([path], opener.Opened);
+            Assert.Empty(windows.Closed);
+            opener.Result = WorkspaceFileOpenResult.InternalSuccess();
+            vm.OpenCommand.Execute(selected);
+            Assert.Equal([path, path], opener.Opened);
+            Assert.Equal([vm.WindowId], windows.Closed);
+            Assert.Empty(((RecordingLauncher)launcher).Calls);
+        }
+        finally { vm.Closed.Execute(null); }
+    });
 
     [Fact]
     public void PropertiesCommand_UsesNativeShellPropertySheet()
@@ -173,22 +178,13 @@ public sealed class FileExplorerArchitectureTests
     }
 
     [Fact]
-    public void OpenWithCommand_UsesProtectedWorkspaceFlow()
+    public void WorkspaceOpener_UsesReadOnlyCopyAndNativeDialogForOpenWith()
     {
-        string modelSource = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "Models",
-            "FileExplorerModel.cs"));
         string serviceSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook",
             "Services",
             "WorkspaceFileOpenService.cs"));
 
-        Assert.Contains("_fileOpenService", modelSource);
-        Assert.Contains(".OpenWithAsync(", modelSource);
-        Assert.DoesNotContain(
-            "_fileLauncherService.Open(file.FullPath, \"openas\")",
-            modelSource);
         Assert.Contains("FileAttributes.ReadOnly", serviceSource);
         Assert.Contains("LaunchOpenWith(protectedCopyPath)", serviceSource);
 
@@ -463,12 +459,14 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook",
             "Models",
             "FileExplorerModel.cs"));
+        string selectionSource = File.ReadAllText(FindRepositoryFile(
+            "CryptoBook", "Services", "ExplorerSelectionService.cs"));
         string coordinatorSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook",
             "Services",
             "FileOperationCoordinator.cs"));
 
-        foreach(string source in new[] { modelSource, coordinatorSource })
+        foreach(string source in new[] { modelSource, selectionSource, coordinatorSource })
         {
             Assert.DoesNotContain("Path.Get", source);
             Assert.DoesNotContain("Path.Combine", source);
@@ -480,22 +478,51 @@ public sealed class FileExplorerArchitectureTests
         Assert.Contains("IStorageFacade", coordinatorSource);
     }
 
-    [Fact]
-    public void AndroidDeletion_RequiresExplicitPermanentDeleteConfirmation()
-    {
-        string modelSource = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "Models",
-            "FileExplorerModel.cs"));
+    [WpfTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public Task DeviceDeletion_RequiresExplicitConfirmationBeforeCallingCoordinator(bool android, bool confirm) =>
+        WpfTestApplication.RunAsync(app =>
+        {
+            var probe = new DeletionProbe(confirm);
+            using var container = new Startup().ConfigureServices(app);
+            using var scope = container.BeginLifetimeScope(builder =>
+            {
+                builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()));
+                builder.RegisterInstance<IMessageService>(probe);
+                builder.RegisterInstance<IFileOperationCoordinator>(probe);
+            });
+            var vm = scope.Resolve<IFileExplorerViewModel>();
+            try
+            {
+                var location = android ? AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/file.txt")
+                    : WpdLocatorCodec.Encode("phone", "/Download/file.txt");
+                vm.SelectedItemsSnapshot = [new FileItem { Location = location, Capabilities = StorageProviderCapabilities.Delete }];
+                Assert.True(vm.DeleteCommand.CanExecute(vm.SelectedItemsSnapshot));
+                vm.DeleteCommand.Execute(vm.SelectedItemsSnapshot);
+                Assert.Equal(LocalizationManager.GetString("Explorer.PermanentDeleteAndroidWarning"), probe.Warning);
+                Assert.True(probe.AllowCancel);
+                Assert.Equal(probe.DialogId, probe.ConfirmedDialog);
+                if(confirm)
+                    Assert.Equal([location.ToString()], probe.Deleted);
+                else
+                    Assert.Empty(probe.Deleted);
+                Assert.False(probe.DeletedBeforeConfirmation);
+            }
+            finally { vm.Closed.Execute(null); }
+        });
 
-        Assert.Contains("FileExplorerSelectionPolicy.GetDeletionWarningKey(items)", modelSource);
+    [Fact]
+    public void LocalDeletion_UsesRecoverableDeleteFlow()
+    {
         string coordinatorSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "FileOperationCoordinator.cs"));
         string localOperationsSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "LocalFileOperationService.cs"));
         Assert.Contains("_localOperations.DeleteAsync", coordinatorSource);
         Assert.Contains("Explorer.RecoverableDeleteWarning", localOperationsSource);
-        Assert.Contains("ShowConfirmation(confirmationId)", modelSource);
     }
 
     [Fact]
@@ -563,6 +590,73 @@ public sealed class FileExplorerArchitectureTests
         Assert.DoesNotContain(typeof(IDocumentSwitchCoordinator), parameterTypes);
     }
 
+    private sealed class WorkspaceOpener: IWorkspaceFileOpenService
+    {
+        public WorkspaceFileOpenResult Result { get; set; } = WorkspaceFileOpenResult.Cancel();
+        public List<string> Opened { get; } = [];
+        public List<string> OpenedWith { get; } = [];
+
+        public Task<WorkspaceFileOpenResult> OpenAsync(string filePath, CancellationToken cancellationToken = default)
+        {
+            Opened.Add(filePath);
+            return Task.FromResult(Result);
+        }
+
+        public Task<WorkspaceFileOpenResult> OpenWithAsync(string filePath, CancellationToken cancellationToken = default)
+        {
+            OpenedWith.Add(filePath);
+            return Task.FromResult(WorkspaceFileOpenResult.ExternalSuccess());
+        }
+    }
+
+    public class RecordingLauncher: DispatchProxy
+    {
+        public List<string> Calls { get; } = [];
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            Calls.Add(targetMethod!.Name);
+            return LaunchResult.Ok(targetMethod.Name, string.Empty);
+        }
+    }
+
+    private sealed class DeletionProbe(bool confirm): IMessageService, IFileOperationCoordinator
+    {
+        public Guid DialogId { get; } = Guid.NewGuid();
+        public Guid? ConfirmedDialog { get; private set; }
+        public string? Warning { get; private set; }
+        public bool AllowCancel { get; private set; }
+        public bool DeletedBeforeConfirmation { get; private set; }
+        public List<string> Deleted { get; } = [];
+
+        public Task<Guid> ShowMessage(string title, string message, bool isCanceled = false)
+        {
+            Warning = message;
+            AllowCancel = isCanceled;
+            return Task.FromResult(DialogId);
+        }
+
+        public bool ShowConfirmation(Guid id)
+        {
+            ConfirmedDialog = id;
+            return confirm;
+        }
+
+        public void CloseDialog(Guid id) { }
+        public Task<FileOperationBatchResult> TransferAsync(IEnumerable<string> sourcePaths, string destinationDirectory,
+            FileTransferKind operation, CancellationToken cancellationToken = default,
+            Func<Task>? synchronizeViewAsync = null) => throw new NotSupportedException();
+
+        public Task<FileOperationBatchResult> DeleteAsync(IEnumerable<string> sourcePaths,
+            CancellationToken cancellationToken = default, Func<Task>? synchronizeViewAsync = null,
+            Func<FileOperationBatchResult, Task>? synchronizeResultAsync = null,
+            Func<IReadOnlyList<string>, CancellationToken, Task>? prepareLocalDeletionAsync = null)
+        {
+            DeletedBeforeConfirmation |= ConfirmedDialog != DialogId;
+            Deleted.AddRange(sourcePaths);
+            return Task.FromResult(new FileOperationBatchResult([], Deleted.Count, 0, false, false));
+        }
+    }
+
     private sealed class WindowManagerStub: IWindowManager
     {
         public Type? CreatedType { get; private set; }
@@ -573,6 +667,7 @@ public sealed class FileExplorerArchitectureTests
         public int CreateCount { get; private set; }
         public Guid CreatedWindowId { get; private set; }
         public List<Guid> ActivatedWindowIds { get; } = [];
+        public List<Guid> Closed { get; } = [];
         private readonly HashSet<Guid> openWindowIds = [];
 
         public Guid CreateWindow<T>(
@@ -599,7 +694,11 @@ public sealed class FileExplorerArchitectureTests
         public void ShowWindow(Guid windowId) => ShowCount++;
         public void ShowWindowDialog(Guid windowId) => ShowDialogCount++;
         public void ActivateWindow(Guid windowId) => ActivatedWindowIds.Add(windowId);
-        public void CloseWindow(Guid windowId) => openWindowIds.Remove(windowId);
+        public void CloseWindow(Guid windowId)
+        {
+            Closed.Add(windowId);
+            openWindowIds.Remove(windowId);
+        }
         public bool IsWindowOpen(Guid windowId) => openWindowIds.Contains(windowId);
         public WindowHost? FindHostWindow(Guid windowId) => null;
     }
