@@ -69,6 +69,7 @@ namespace CryptoBook.Injections
                 .InstancePerLifetimeScope();
             builder.RegisterType<NewFileDialogModel>().As<INewFileDialogModel>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerSelectionService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerRefreshService>().InstancePerLifetimeScope();
             builder.RegisterType<FileExplorerModel>().As<IFileExplorerModel>().InstancePerLifetimeScope();
             builder.RegisterType<TitleBarModel>().As<ITitleBarModel>().InstancePerLifetimeScope();
             builder.RegisterType<MyFrameModel>().As<IMyFrameModel>().InstancePerLifetimeScope();
@@ -543,6 +544,7 @@ namespace CryptoBook.Injections
             builder.RegisterType<MediaPlaybackCoordinator>()
                 .As<IMediaPlaybackCoordinator>()
                 .SingleInstance();
+            builder.RegisterType<DeviceMediaService>().SingleInstance();
             builder.RegisterType<MediaSourcePreparationService>()
                 .As<IMediaSourcePreparationService>()
                 .InstancePerDependency();

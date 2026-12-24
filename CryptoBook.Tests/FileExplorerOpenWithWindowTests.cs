@@ -16,6 +16,8 @@ using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
+using FileDropRequest = CryptoBook.DTO.FileDropRequest;
+using FileTransferKind = CryptoBook.DTO.FileTransferKind;
 using LaunchResult = CryptoBook.DTO.LaunchResult;
 
 using Xunit;
@@ -70,6 +72,8 @@ public sealed class FileExplorerOpenWithWindowTests
         {
             var first = Assert.IsType<FileExplorerViewModel>(left.DataContext);
             var second = Assert.IsType<FileExplorerViewModel>(right.DataContext);
+            Assert.NotSame(windows.FindHostWindow(first.WindowId)!.Scope.Resolve<ExplorerRefreshService>(),
+                windows.FindHostWindow(second.WindowId)!.Scope.Resolve<ExplorerRefreshService>());
             var leftList = Assert.IsType<ListView>(left.FindName("listview"));
             var rightList = Assert.IsType<ListView>(right.FindName("listview"));
             await WaitForAsync(() => leftList.Items.Count == 2 && rightList.Items.Count == 2);
@@ -93,6 +97,72 @@ public sealed class FileExplorerOpenWithWindowTests
                 app.Resources.MergedDictionaries.Remove(dictionary);
         }
     });
+
+    [WpfFact]
+    public Task Copy_ProgressStaysOpenUntilTheFlatListIsRendered() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dictionaries = InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string source = Path.Combine(directory.Path, "test.txt");
+        File.WriteAllText(source, "test");
+        string destination = Directory.CreateDirectory(Path.Combine(directory.Path, "copies")).FullName;
+        string copy = Path.Combine(destination, "test.txt");
+        var render = new RenderGate();
+        using var container = new Startup().ConfigureServices(app, builder =>
+        {
+            builder.RegisterInstance<IViewRenderSynchronizationService>(render);
+            builder.RegisterInstance(DispatchProxy.Create<IMessageService, FileExplorerDeviceAvailabilityTests.PassiveProxy>());
+        });
+        var windows = container.Resolve<IWindowManager>();
+        Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
+        {
+            [FileExplorerService.InitialDirectoryContextKey] = destination
+        });
+        var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
+        try
+        {
+            window.Show();
+            var explorer = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+            var list = Assert.IsType<ListView>(window.FindName("listview"));
+            await WaitForAsync(() => explorer.CurrentPath == destination);
+            explorer.IsFlatViewEnabled = true;
+            await WaitForAsync(() => !explorer.IsFlatViewLoading);
+            render.Enabled = true;
+            explorer.DropCommand.Execute(new FileDropRequest([source], destination, FileTransferKind.Copy));
+
+            Assert.Same(window, await render.Started.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            var progress = Assert.Single(app.Windows.OfType<ProgressWindow>());
+            Assert.True(progress.IsVisible);
+            Assert.Equal("test", File.ReadAllText(copy));
+            var target = Assert.IsAssignableFrom<IContainerSystemItem>(explorer.SelectedItem);
+            Assert.Equal(copy, Assert.Single(target.Children).FullPath);
+            Assert.Equal(copy, Assert.Single(list.Items.OfType<IFileItem>()).FullPath);
+            render.Release.TrySetResult();
+            await WaitForAsync(() => !progress.IsVisible);
+        }
+        finally
+        {
+            render.Release.TrySetResult();
+            window.Close();
+            foreach(var dictionary in dictionaries)
+                app.Resources.MergedDictionaries.Remove(dictionary);
+        }
+    });
+
+    private sealed class RenderGate: IViewRenderSynchronizationService
+    {
+        public bool Enabled { get; set; }
+        public TaskCompletionSource<FrameworkElement> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task WaitForRenderAsync(FrameworkElement view, CancellationToken cancellationToken = default)
+        {
+            await new WpfViewRenderSynchronizationService().WaitForRenderAsync(view, cancellationToken);
+            if(!Enabled) return;
+            Started.TrySetResult(view);
+            await Release.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        }
+    }
 
     [WpfFact]
     public Task OpenWith_ShowsRegisteredCommandsInTheFolderContextMenu() => WpfTestApplication.RunAsync(async app =>

@@ -222,6 +222,8 @@ namespace CryptoBook.ViewModels
             OnPropertyChanged(e.PropertyName);
             if(e.PropertyName is nameof(SelectedItemsSnapshot) or nameof(IsCurrentDirectoryUnavailable))
                 RefreshSelectionCommands();
+            if(e.PropertyName is nameof(SelectedItem) or nameof(CurrentPath) or nameof(IsCurrentDirectoryUnavailable))
+                _refreshCommand?.RaiseCanExecuteChanged();
             if(e.PropertyName is nameof(SelectedItem) or nameof(IsCurrentDirectoryUnavailable))
                 RebuildChildrenView();
             if(e.PropertyName == nameof(IsCurrentDirectoryUnavailable) && IsCurrentDirectoryUnavailable)
@@ -687,7 +689,7 @@ namespace CryptoBook.ViewModels
                     [ArchiveOperationViewModel.ActionContextKey] = action
                 });
             _windowManager.ShowWindowDialog(dialog);
-            ExecuteRefresh(SelectedItem);
+            RefreshCommand.Execute(SelectedItem);
         }
 
         private bool CanBatchRename(object? parameter) =>
@@ -711,7 +713,7 @@ namespace CryptoBook.ViewModels
             Preview.Clear();
             SelectedListItem = null;
             SelectedItemsSnapshot = Array.Empty<ISystemItem>();
-            ExecuteRefresh(SelectedItem);
+            RefreshCommand.Execute(SelectedItem);
         }
 
 
@@ -728,10 +730,21 @@ namespace CryptoBook.ViewModels
             _fileExplorerModel.CanExecute_DropCommand);
         RelayCommand _dropCommand;
 
-        public ICommand RefreshCommand => _refreshCommand ??= new RelayCommand(
-            ExecuteRefresh,
-            _fileExplorerModel.CanExecure_RefreshCommand);
-        RelayCommand _refreshCommand;
+        public ICommand RefreshCommand => _refreshCommand ??= CreateRefreshCommand();
+        private AsyncRelayCommand? _refreshCommand;
+
+        private AsyncRelayCommand CreateRefreshCommand()
+        {
+            var command = new AsyncRelayCommand(ExecuteRefreshAsync,
+                parameter => !_isClosed &&
+                    (parameter is IContainerSystemItem || !string.IsNullOrWhiteSpace(CurrentPath)));
+            command.ExecutionFailed += (_, exception) =>
+            {
+                if(!_isClosed && exception is not OperationCanceledException)
+                    _ = _messageService.ShowMessage(LocalizationManager.GetString("Explorer.RefreshError"), exception.Message);
+            };
+            return command;
+        }
 
         public ICommand CancelFlatViewScanCommand =>
             _cancelFlatViewScanCommand ??= new RelayCommand(
@@ -746,11 +759,20 @@ namespace CryptoBook.ViewModels
             _flatViewCancellationSource?.Cancel();
         }
 
-        private void ExecuteRefresh(object? parameter)
+        private async Task ExecuteRefreshAsync(object? parameter, CancellationToken token)
         {
-            _fileExplorerModel.Execute_RefreshCommand(parameter);
-            if(IsFlatViewEnabled)
-                _ = RefreshFlatViewAsync();
+            if(IsCurrentDirectoryUnavailable)
+            {
+                if(!string.IsNullOrWhiteSpace(CurrentPath))
+                    await _fileExplorerModel.NavigateAsync(CurrentPath, FileExplorerNavigationMode.Standard, token);
+            }
+            else if((parameter as IContainerSystemItem ?? SelectedItem as IContainerSystemItem) is { } container)
+            {
+                await _fileExplorerModel.RefreshAsync(container, token);
+            }
+
+            if(!token.IsCancellationRequested && IsFlatViewEnabled)
+                await RefreshFlatViewAsync();
         }
 
         public ICommand CancelRenameCommand => _cancelRenameCommand ??= new RelayCommand(_fileExplorerModel.Execute_CancelRenameCommand, _fileExplorerModel.CanExecute_CancelRenameCommand);
@@ -867,6 +889,7 @@ namespace CryptoBook.ViewModels
         private void ExecuteClosed(object? parameter)
         {
             _isClosed = true;
+            _refreshCommand?.Cancel();
             _filterDebounceTimer.Stop();
             _flatViewRefreshTimer.Stop();
             _flatViewRefreshCoordinator.Reset();
@@ -953,7 +976,8 @@ namespace CryptoBook.ViewModels
                 _fileSelectionHandler(CreateMediaCatalogSelection(
                     selection,
                     IsFlatViewEnabled,
-                    _flatFiles));
+                    _flatFiles,
+                    SelectedListItem as IFileItem));
                 return;
             }
 
@@ -964,12 +988,15 @@ namespace CryptoBook.ViewModels
         internal static MediaCatalogSelection CreateMediaCatalogSelection(
             string selectedPath,
             bool includeFlatCatalog,
-            IEnumerable<IFileItem> flatFiles) =>
-            new(
-                selectedPath,
-                includeFlatCatalog
-                    ? flatFiles.Select(file => file.FullPath).ToArray()
-                    : Array.Empty<string>());
+            IEnumerable<IFileItem> flatFiles,
+            IFileItem? selectedFile = null)
+        {
+            if(includeFlatCatalog)
+                return new(selectedPath, flatFiles.Select(file => file.FullPath).ToArray());
+            if(selectedFile is not null && DeviceMediaService.CaptureFolder(selectedFile) is { } folder)
+                return folder;
+            return new(selectedPath, Array.Empty<string>());
+        }
 
         private string? ResolvePickerSelection()
         {
@@ -998,7 +1025,7 @@ namespace CryptoBook.ViewModels
             const string localPrefix = "local://";
             if(path.StartsWith(localPrefix, StringComparison.OrdinalIgnoreCase))
                 path = path[localPrefix.Length..];
-            if(File.Exists(path))
+            if(!DeviceMediaService.TryParse(path, out _) && File.Exists(path))
                 path = Path.GetDirectoryName(path) ?? path;
 
             return await _fileExplorerModel.NavigateAsync(

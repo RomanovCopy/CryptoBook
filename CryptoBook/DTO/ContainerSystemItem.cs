@@ -329,28 +329,39 @@ namespace CryptoBook.DTO
                 var toRemoveKeys = targetMap.Keys
                     .Where(k => !sourceMap.ContainsKey(k))
                     .ToHashSet(StringComparer.Ordinal);
-                var toAdd = sourceMap.Where(kv => !targetMap.ContainsKey(kv.Key))
-                                     .Select(kv => kv.Value)
-                                     .ToList();
-
-                var toUpdate = sourceMap.Where(kv => targetMap.ContainsKey(kv.Key))
-                                        .Select(kv => (existing: targetMap[kv.Key], incoming: kv.Value))
-                                        .ToList();
+                var toAdd = new List<ISystemItem>();
+                var toUpdate = new List<(ISystemItem existing, ISystemItem incoming)>();
+                foreach(var (key, incoming) in sourceMap)
+                {
+                    if(targetMap.TryGetValue(key, out var existing))
+                    {
+                        if((existing is IContainerSystemItem) == (incoming is IContainerSystemItem))
+                        {
+                            toUpdate.Add((existing, incoming));
+                            continue;
+                        }
+                        // По тому же пути файл мог смениться папкой или наоборот.
+                        // Заменяем узел вместе с обновлением DirectoryChildren.
+                        toRemoveKeys.Add(key);
+                    }
+                    toAdd.Add(incoming);
+                }
 
                 return (toRemoveKeys, toAdd, toUpdate);
             }, ct);
 
             await _dispatcherService.InvokeAsync(new Action(() =>
             {
-                var currentKeys = new HashSet<string>(
-                    _children.Select(keySelector),
-                    StringComparer.Ordinal);
+                var currentKeys = new HashSet<string>(_children.Count, StringComparer.Ordinal);
                 var synchronized = new List<ISystemItem>(_children.Count + plan.toAdd.Count);
                 foreach(ISystemItem item in _children)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if(!plan.toRemoveKeys.Contains(keySelector(item)))
-                        synchronized.Add(item);
+                    string key = keySelector(item);
+                    if(plan.toRemoveKeys.Contains(key))
+                        continue;
+                    synchronized.Add(item);
+                    currentKeys.Add(key);
                 }
 
                 foreach(var (existing, incoming) in plan.toUpdate)

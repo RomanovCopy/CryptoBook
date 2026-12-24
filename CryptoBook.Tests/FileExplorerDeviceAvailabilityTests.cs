@@ -14,6 +14,49 @@ namespace CryptoBook.Tests;
 public sealed class FileExplorerDeviceAvailabilityTests
 {
     [WpfFact]
+    public async Task DeviceMedia_OpenAndPickerUseLoadedFolderWithoutAnotherDeviceScan()
+    {
+        using var explorer = new ExplorerFixture();
+        foreach(string name in new[] { "A.jpg", "B.JPG", "C.mp4" })
+            explorer.Bridge.Entries[("phone", "/Download/" + name)] =
+                new("/Download/" + name, name, false, 5, null);
+        await explorer.OpenAsync("/Download");
+        explorer.Bridge.BrowsedPaths.Clear();
+        var folder = Assert.IsAssignableFrom<IContainerSystemItem>(explorer.Model.SelectedItem);
+        var files = folder.Children.OfType<IFileItem>().ToArray();
+        var photo = Assert.Single(files, file => file.Extension == ".jpg");
+        var video = Assert.Single(files, file => file.Extension == ".mp4");
+        var text = Assert.Single(files, file => file.Extension == ".txt");
+
+        Assert.True(explorer.ViewModel.OpenCommand.CanExecute(new[] { photo }));
+        Assert.True(explorer.ViewModel.OpenCommand.CanExecute(new[] { video }));
+        Assert.False(explorer.ViewModel.OpenCommand.CanExecute(new[] { text }));
+        Assert.False(explorer.ViewModel.OpenWithCommand.CanExecute(new[] { video }));
+        var catalog = FileExplorerViewModel.CreateMediaCatalogSelection(photo.FullPath, false, [], photo);
+        Assert.Equal(photo.FullPath, catalog.SelectedPath);
+        Assert.Equal(files.Where(file => file != text).Select(file => file.FullPath), catalog.FilePaths);
+        Assert.Empty(explorer.Bridge.BrowsedPaths);
+    }
+
+    [WpfFact]
+    public async Task RefreshCommand_UpdatesTreeTargetWithoutLeavingTheCurrentFolder()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.OpenAsync("/Download/Reports");
+        var current = Assert.IsAssignableFrom<IContainerSystemItem>(explorer.Model.SelectedItem);
+        var parent = Assert.IsAssignableFrom<IContainerSystemItem>(current.Parent);
+        explorer.Bridge.Entries[("phone", "/Download/New")] = new("/Download/New", "New", true, 0, null);
+        explorer.Bridge.BrowsedPaths.Clear();
+
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.RefreshCommand).ExecuteAsync(parent);
+
+        Assert.Equal(["/Download"], explorer.Bridge.BrowsedPaths);
+        Assert.Same(current, explorer.Model.SelectedItem);
+        Assert.Contains(current, parent.DirectoryChildren);
+        Assert.Contains(parent.DirectoryChildren, item => item.Name == "New" && item.Parent == parent);
+    }
+
+    [WpfFact]
     public async Task RepeatedNavigation_ReusesLoadedAncestorsAndRefreshesMissingChildren()
     {
         using var explorer = new ExplorerFixture();
@@ -131,7 +174,8 @@ public sealed class FileExplorerDeviceAvailabilityTests
         string root = WpdLocatorCodec.Encode("phone", "/").ToString();
         flat.StartMonitoring(root);
         var result = await flat.ScanAsync(root, includeHidden: false);
-        Assert.Equal("note.txt", Assert.Single(result.Files).Name);
+        var note = Assert.Single(result.Files);
+        Assert.Equal("note.txt", note.Name + note.Extension);
         Assert.Equal(0, result.SkippedDirectoryCount);
         Assert.Equal(2, bridge.BrowsedPaths.Count);
     }
@@ -202,6 +246,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 parameter.ParameterType == typeof(ISystemItemCreateService) ? factory :
                 parameter.ParameterType == typeof(IStorageFacade) ? storage :
                 parameter.ParameterType == typeof(ExplorerSelectionService) ? selection :
+                parameter.ParameterType == typeof(ExplorerRefreshService) ? new ExplorerRefreshService(files, storage) :
                 parameter.HasDefaultValue ? parameter.DefaultValue :
                 DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray();
             Model = (FileExplorerModel)constructor.Invoke(services);
@@ -276,8 +321,9 @@ public sealed class FileExplorerDeviceAvailabilityTests
         }
         public IFileItem CreateFile(StorageItemMetadata metadata, ISystemItem parent)
         {
-            var item = new FileItem();
+            var item = new FileItem { Extension = System.IO.Path.GetExtension(metadata.Name) };
             Apply(item, metadata, parent);
+            item.Name = System.IO.Path.GetFileNameWithoutExtension(metadata.Name);
             return item;
         }
         public IDirectoryItem CreateDirectory(string path, ISystemItem? parent) => throw new NotSupportedException();

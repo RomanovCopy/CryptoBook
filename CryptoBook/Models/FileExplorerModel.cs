@@ -24,6 +24,7 @@ namespace CryptoBook.Models
         public event Func<Task>? ViewRefreshRequested;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly IFileManagerService _fileManagerService;
+        private readonly ExplorerRefreshService _refresh;
         private readonly IStorageFacade _storage;
         private readonly ILocalFileSystemFacade _localFiles;
         private readonly IWindowManager _windowManager;
@@ -141,6 +142,7 @@ namespace CryptoBook.Models
             IFileManagerService? fileManagerService,
             IDriveManagerService? driveManagerService,
             ExplorerSelectionService selection,
+            ExplorerRefreshService refresh,
             IWindowManager? windowManager,
             IFileClipboardService fileClipboardService,
             IFolderPickerService folderPickerService,
@@ -163,6 +165,7 @@ namespace CryptoBook.Models
         {
             WindowId = Guid.NewGuid();
             _selection = selection ?? throw new ArgumentNullException(nameof(selection));
+            _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
             _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
             _storage = storageFacade ?? new StorageFacade([new LocalStorageProvider()]);
             _navigationHistory = new FileExplorerNavigationHistory(_storage);
@@ -285,11 +288,6 @@ namespace CryptoBook.Models
             {
                 return false;
             }
-        }
-        public bool CanExecure_RefreshCommand(object? obj)
-        {
-            return obj is IContainerSystemItem ||
-                   !string.IsNullOrWhiteSpace(CurrentPath);
         }
         public bool CanExecute_CancelRenameCommand(object? obj)
         {
@@ -502,17 +500,16 @@ namespace CryptoBook.Models
             {
                 try
                 {
+                    string destinationDirectory = CurrentPath;
                     FileTransferKind operation = clipboard.Operation == ClipboardOperationKind.Copy
                         ? FileTransferKind.Copy
                         : FileTransferKind.Move;
                     FileOperationBatchResult result = await _fileOperationCoordinator.TransferAsync(
                         clipboard.SourcePaths,
-                        CurrentPath,
+                        destinationDirectory,
                         operation,
                         synchronizeViewAsync: () => RefreshOperationContainersAsync(
-                            clipboard.SourcePaths,
-                            CurrentPath,
-                            CancellationToken.None));
+                            clipboard.SourcePaths, destinationDirectory));
                     if(result.Failure is not null)
                     {
                         await _messageService.ShowMessage(
@@ -564,9 +561,7 @@ namespace CryptoBook.Models
                 FileOperationBatchResult result = await _fileOperationCoordinator.DeleteAsync(
                     items.Select(item => item.FullPath),
                     synchronizeViewAsync: () => RefreshOperationContainersAsync(
-                        items.Select(item => item.FullPath),
-                        null,
-                        CancellationToken.None),
+                        items.Select(item => item.FullPath), null),
                     prepareLocalDeletionAsync: ReleaseArchiveSessionsForDeletionAsync);
                 if(result.Failure is not null)
                 {
@@ -617,7 +612,7 @@ namespace CryptoBook.Models
                 await _pinnedDocumentService.UpdatePathsAsync(result.RestoredPaths);
                 if(_recentDocumentService is not null)
                     await _recentDocumentService.UpdatePathsAsync(result.RestoredPaths);
-                await RefreshOperationContainersAsync([directory], directory, CancellationToken.None);
+                await RefreshOperationContainersAsync([directory], directory);
                 await _messageService.ShowMessage(LocalizationManager.GetString("Explorer.RestoreFiles"),
                     result.Failure?.ErrorMessage ?? LocalizationManager.GetString("Explorer.RestoreFilesDone"));
             }
@@ -703,9 +698,7 @@ namespace CryptoBook.Models
                         (progress, token) => _fileSecurityService.CreateProtectedCopiesAsync(
                             items, destinationDirectory, progress, token),
                         () => RefreshOperationContainersAsync(
-                            items.Select(item => item.FullPath),
-                            destinationDirectory,
-                            CancellationToken.None));
+                            items.Select(item => item.FullPath), destinationDirectory));
 
                 if(result.Canceled)
                     return;
@@ -819,7 +812,7 @@ namespace CryptoBook.Models
                     StorageItemKind.Container,
                     Capabilities: _storage.GetCapabilities(directoryLocation));
             var directoryItem = _systemItemCreateService.CreateDirectory(metadata, container);
-            await container.AddChildAsync([directoryItem], ItemComparisonKey, CancellationToken.None);
+            await container.AddChildAsync([directoryItem], _refresh.ItemComparisonKey, CancellationToken.None);
             await container.SortingAsync( SystemItemSortType.Name, 0, CancellationToken.None);
         }
         public async void Execute_RenameClickCommand(object? obj)
@@ -963,9 +956,7 @@ namespace CryptoBook.Models
                     destinationDirectory,
                     FileTransferKind.Move,
                     synchronizeViewAsync: () => RefreshOperationContainersAsync(
-                        items.Select(item => item.FullPath),
-                        destinationDirectory,
-                        CancellationToken.None));
+                        items.Select(item => item.FullPath), destinationDirectory));
                 if(result.Failure is not null)
                 {
                     await _messageService.ShowMessage(
@@ -982,31 +973,22 @@ namespace CryptoBook.Models
                     ex.Message);
             }
         }
-        public async void Execute_RefreshCommand(object? obj)
+        public async Task RefreshAsync(IContainerSystemItem container, CancellationToken cancellationToken = default)
         {
-            if(IsCurrentDirectoryUnavailable)
-            {
-                Execute_RetryNavigationCommand(obj);
-                return;
-            }
-
-            IContainerSystemItem? container = obj as IContainerSystemItem ??
-                SelectedItem as IContainerSystemItem;
-            if(container is null)
-                return;
-
             try
             {
-                await RefreshContainerAsync(container, CancellationToken.None);
-                if(_storage.PathsEqual(container.FullPath, CurrentPath))
+                await RefreshContainerAsync(container, cancellationToken);
+                if(!_closed && _storage.PathsEqual(container.FullPath, CurrentPath))
                     ClearNavigationFailure();
-            } catch(OperationCanceledException)
+            }
+            catch(OperationCanceledException)
             {
-                SetNavigationFailure(
-                    FileExplorerNavigationErrorKind.OperationCanceled,
-                    false);
-            } catch(Exception ex)
+                if(!_closed)
+                    SetNavigationFailure(FileExplorerNavigationErrorKind.OperationCanceled, false);
+            }
+            catch(Exception ex)
             {
+                if(_closed) return;
                 if(_storage.PathsEqual(container.FullPath, CurrentPath))
                 {
                     await HandleNavigationFailureAsync(
@@ -1124,9 +1106,7 @@ namespace CryptoBook.Models
                 }
                 else
                 {
-                    FileOperationResult result = await ContainerLoad(container, token);
-                    if(!result.Success)
-                        throw new IOException(result.ErrorMessage);
+                    await _refresh.EnsureLoadedAsync(container, IsHiddenFilesVisible, token);
                 }
 
                 string? previousPath = string.IsNullOrWhiteSpace(CurrentPath)
@@ -1240,11 +1220,7 @@ namespace CryptoBook.Models
             while(ancestry.Count > 0)
             {
                 StorageLocation childLocation = ancestry.Pop();
-                FileOperationResult loadResult = await ContainerLoad(
-                    current,
-                    cancellationToken);
-                if(!loadResult.Success)
-                    throw new IOException(loadResult.ErrorMessage);
+                await _refresh.EnsureLoadedAsync(current, IsHiddenFilesVisible, cancellationToken);
 
                 current.IsExpanded = true;
                 IContainerSystemItem? existing = current.Children
@@ -1478,9 +1454,7 @@ namespace CryptoBook.Models
                             container.FullPath,
                             FileExplorerNavigationMode.Standard);
                         break;
-                    case IFileItem file when !file.IsEditing && (ArchiveStorageProvider.IsArchive(file.Location) || FileExplorerSelectionPolicy.Supports(
-                        file,
-                        StorageProviderCapabilities.OpenExternally)):
+                    case IFileItem file when !file.IsEditing && ExplorerSelectionService.CanOpenFile(file):
                         await OpenFileAsync(file, _cancellationTokenSource.Token);
                         break;
                 }
@@ -1506,7 +1480,7 @@ namespace CryptoBook.Models
                 ? new MediaCatalogSelection(
                     file.FullPath,
                     FlatFilePathsSnapshot)
-                : null;
+                : DeviceMediaService.CaptureFolder(file);
             WorkspaceFileOpenResult result = await _fileOpenService.OpenAsync(
                 file.FullPath,
                 mediaCatalog,
@@ -1609,45 +1583,6 @@ namespace CryptoBook.Models
             CloseArchiveSessions();
             _archiveDirectories = [];
             _cancellationTokenSource.Dispose();
-        }
-
-
-        private string ItemComparisonKey(ISystemItem item) => _storage.GetComparisonKey(item.Location);
-
-        private async Task<FileOperationResult> ContainerLoad(IContainerSystemItem container, CancellationToken token)
-        {
-            if(container.IsLoaded)
-                return FileOperationResult.Ok();
-
-            var children = await _fileManagerService.BrowseAsync(
-                container.FullPath,
-                null,
-                token,
-                IsHiddenFilesVisible);
-
-            token.ThrowIfCancellationRequested();
-            foreach(var child in children)
-            {
-                // Связываем элементы с фактическим узлом дерева, а не с временным представлением провайдера.
-                child.Parent = container;
-            }
-
-            FileOperationResult result = await container.AddChildAsync(
-                children,
-                ItemComparisonKey,
-                token);
-            if(!result.Success)
-            {
-                // FileSystemWatcher may have added some entries during enumeration.
-                var existing = container.Children.Select(ItemComparisonKey).ToHashSet(StringComparer.Ordinal);
-                if(!children.All(item => existing.Contains(ItemComparisonKey(item))))
-                    return result;
-            }
-
-            // Ancestors are loaded here too. Navigation refreshes the destination and
-            // rechecks a parent if a requested child is missing from its snapshot.
-            container.IsLoaded = true;
-            return FileOperationResult.Ok();
         }
 
         private bool TryValidateDirectoryName(string name, out string error)
@@ -1897,7 +1832,7 @@ namespace CryptoBook.Models
                                 destinationDirectory,
                                 progress,
                                 token),
-                        () => RefreshFileSecurityItemsAsync([item], destinationDirectory));
+                        () => RefreshFileSecurityItemsAsync([item], destinationDirectory: destinationDirectory));
                 if(!directoryResult.Success)
                 {
                     string failures = string.Join(
@@ -2207,7 +2142,7 @@ namespace CryptoBook.Models
                                     destinationDirectory,
                                     progress,
                                     token),
-                    () => RefreshFileSecurityItemsAsync(items, destinationDirectory));
+                    () => RefreshFileSecurityItemsAsync(items, destinationDirectory: destinationDirectory));
 
             if(batchResult.Canceled)
                 return;
@@ -2287,22 +2222,14 @@ namespace CryptoBook.Models
 
         private async Task RefreshFileSecurityItemsAsync(
             IEnumerable<ISystemItem> items,
-            string? singleTargetPath = null)
+            string? targetPath = null,
+            string? destinationDirectory = null)
         {
             try
             {
-                var affectedKeys = new HashSet<string>(StringComparer.Ordinal);
-                foreach(ISystemItem item in items)
-                {
-                    // Синхронизация нужна, если FileSystemWatcher
-                    // пропустил быструю замену. Один загруженный каталог
-                    // обновляем один раз для всего пакета.
-                    AddAffectedContainerKeys(affectedKeys, item.FullPath, item is IDirectoryItem);
-                    if(!string.IsNullOrWhiteSpace(singleTargetPath))
-                        AddAffectedContainerKeys(affectedKeys, singleTargetPath, item is IDirectoryItem);
-                }
-
-                await RefreshAffectedContainersAsync(affectedKeys, CancellationToken.None);
+                var containers = _refresh.FindFileSecurityContainers(
+                    ExplorerRoots, items, targetPath, destinationDirectory);
+                await RefreshAffectedContainersAsync(containers);
             }
             catch(Exception ex)
             {
@@ -2390,29 +2317,9 @@ namespace CryptoBook.Models
             return _messageService.ShowConfirmation(messageId);
         }
 
-        private async Task RefreshContainerAsync( IContainerSystemItem container, CancellationToken token)
+        private async Task RefreshContainerAsync(IContainerSystemItem container, CancellationToken token)
         {
-            await container.FlushMonitoringAsync(token);
-            // Полный снимок устраняет пропущенные события FileSystemWatcher.
-            var children = await _fileManagerService.BrowseAsync(
-                container.FullPath,
-                null,
-                token,
-                IsHiddenFilesVisible);
-
-            foreach(var child in children)
-            {
-                child.Parent = container;
-            }
-
-            await container.SyncCollectionsAsync(
-                children,
-                ItemComparisonKey,
-                UpdateSystemItem,
-                token);
-
-            container.IsLoaded = true;
-            await container.FlushMonitoringAsync(token);
+            await _refresh.RefreshAsync(container, IsHiddenFilesVisible, token);
             await WaitForFileExplorerRenderAsync(token);
             if(_storage.PathsEqual(container.FullPath, CurrentPath))
                 await RefreshRecoveryAvailabilityAsync(token);
@@ -2429,63 +2336,38 @@ namespace CryptoBook.Models
                 token);
         }
 
-        private IEnumerable<IContainerSystemItem> EnumerateLoadedContainers()
-        {
-            var pending = new Stack<IContainerSystemItem>(
-                GetDrives.OfType<IContainerSystemItem>().Concat(ArchiveDirectories).Reverse());
-            var visited = new HashSet<IContainerSystemItem>();
+        private IEnumerable<IContainerSystemItem> ExplorerRoots => GetDrives.Concat(ArchiveDirectories);
 
-            while(pending.Count > 0)
-            {
-                var container = pending.Pop();
-                if(!visited.Add(container))
-                    continue;
-
-                if(container.IsLoaded)
-                    yield return container;
-
-                foreach(var child in container.Children.OfType<IContainerSystemItem>().Reverse())
-                {
-                    pending.Push(child);
-                }
-            }
-        }
-
-        private async Task RefreshOperationContainersAsync(
+        private Task RefreshOperationContainersAsync(
             IEnumerable<string> sourcePaths,
-            string? destinationDirectory,
-            CancellationToken token)
+            string? destinationDirectory) =>
+            RefreshAffectedContainersAsync(
+                _refresh.FindOperationContainers(ExplorerRoots, sourcePaths, destinationDirectory));
+
+        private async Task RefreshAffectedContainersAsync(IReadOnlyList<IContainerSystemItem> containers)
         {
-            var affectedKeys = new HashSet<string>(StringComparer.Ordinal);
-            foreach(string sourcePath in sourcePaths)
-                AddAffectedContainerKeys(affectedKeys, sourcePath, isDirectory: false);
-
-            if(!string.IsNullOrWhiteSpace(destinationDirectory))
-                affectedKeys.Add(_storage.GetComparisonKey(_storage.Resolve(destinationDirectory)));
-
-            await RefreshAffectedContainersAsync(affectedKeys, token);
-        }
-
-        private async Task RefreshAffectedContainersAsync(IReadOnlySet<string> affectedKeys, CancellationToken token)
-        {
-            var containers = EnumerateLoadedContainers()
-                .Where(container => affectedKeys.Contains(ItemComparisonKey(container)))
-                .ToArray();
-            foreach(IContainerSystemItem container in containers)
+            if(_closed) return;
+            // Отмена операции оставляет частичный результат. Обновление прерывает только закрытие окна.
+            CancellationToken token = _cancellationTokenSource.Token;
+            try
             {
-                await RefreshContainerAsync(container, token);
-            }
-            await RefreshViewAfterOperationAsync(token);
-        }
+                foreach(var container in containers)
+                    await _refresh.RefreshAsync(container, IsHiddenFilesVisible, token);
 
-        private async Task RefreshViewAfterOperationAsync(CancellationToken token)
-        {
-            if(ViewRefreshRequested is { } handlers)
-            {
-                foreach(Func<Task> refresh in handlers.GetInvocationList())
-                    await refresh();
+                if(containers.Any(container => _storage.PathsEqual(container.FullPath, CurrentPath)))
+                    await RefreshRecoveryAvailabilityAsync(token);
+
+                if(ViewRefreshRequested is { } handlers)
+                {
+                    foreach(Func<Task> refresh in handlers.GetInvocationList())
+                        await refresh();
+                }
+                token.ThrowIfCancellationRequested();
+                await WaitForFileExplorerRenderAsync(token);
             }
-            await WaitForFileExplorerRenderAsync(token);
+            catch(OperationCanceledException) when(token.IsCancellationRequested)
+            {
+            }
         }
 
         public async void Execute_DropCommand(object? obj)
@@ -2500,9 +2382,7 @@ namespace CryptoBook.Models
                     request.DestinationDirectory,
                     request.Operation,
                     synchronizeViewAsync: () => RefreshOperationContainersAsync(
-                        request.SourcePaths,
-                        request.DestinationDirectory,
-                        CancellationToken.None));
+                        request.SourcePaths, request.DestinationDirectory));
                 if(result.Failure is not null)
                 {
                     await _messageService.ShowMessage(
@@ -2522,41 +2402,6 @@ namespace CryptoBook.Models
                 await _messageService.ShowMessage(
                     LocalizationManager.GetString("Explorer.FileOperationError"),
                     ex.Message);
-            }
-        }
-
-        private void AddAffectedContainerKeys(
-            ISet<string> keys,
-            string itemPath,
-            bool isDirectory)
-        {
-            if(string.IsNullOrWhiteSpace(itemPath))
-                return;
-
-            StorageLocation location = _storage.Resolve(itemPath);
-            if(isDirectory)
-                keys.Add(_storage.GetComparisonKey(location));
-            if(_storage.GetParent(location) is StorageLocation parent)
-                keys.Add(_storage.GetComparisonKey(parent));
-        }
-
-        private static void UpdateSystemItem(ISystemItem existing, ISystemItem incoming)
-        {
-            existing.Name = incoming.Name;
-            existing.FullPath = incoming.FullPath;
-            existing.DisplayPath = incoming.DisplayPath;
-            existing.RootDirectory = incoming.RootDirectory;
-            existing.Size = incoming.Size;
-            existing.LastWriteTimeUtc = incoming.LastWriteTimeUtc;
-            existing.Parent = incoming.Parent;
-            existing.Capabilities = incoming.Capabilities;
-            existing.StatusText = incoming.StatusText;
-
-            if(existing is IFileItem existingFile && incoming is IFileItem incomingFile)
-            {
-                existingFile.Extension = incomingFile.Extension;
-                existingFile.IsHidden = incomingFile.IsHidden;
-                existingFile.IsReadOnly = incomingFile.IsReadOnly;
             }
         }
 

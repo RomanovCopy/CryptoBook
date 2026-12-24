@@ -30,6 +30,7 @@ namespace CryptoBook.Interfaces
         ReadOnlyObservableCollection<IDriveItem>GetDrives { get; }
         IReadOnlyList<IContainerSystemItem> ArchiveDirectories => [];
         Task RefreshDrivesAsync(CancellationToken cancellationToken = default);
+        Task RefreshAsync(IContainerSystemItem container, CancellationToken cancellationToken = default);
         Task<bool> NavigateAsync(
             string path,
             FileExplorerNavigationMode mode,
@@ -55,7 +56,6 @@ namespace CryptoBook.Interfaces
         bool CanExecute_CreateDirectoryCommand(object? obj);
         bool CanExecute_RenameCommand(object? obj);
         bool CanExecute_DropCommand(object? obj);
-        bool CanExecure_RefreshCommand(object? obj);
         bool CanExecute_CancelRenameCommand(object? obj);
         bool CanExecute_TreeViewItemSelectedCommand (object? obj);
         bool CanExecute_ListViewSelectionChangedCommand(object? obj);
@@ -90,7 +90,6 @@ namespace CryptoBook.Interfaces
         void Execute_RenameCommand(object? obj);
         void Execute_MoveCommand(object? obj);
         void Execute_DropCommand(object? obj);
-        void Execute_RefreshCommand(object? obj);
         void Execute_CancelRenameCommand(object? obj);
         void Execute_TreeViewItemSelectedCommand (object? obj);
         void Execute_ListViewItemDoubleClickCommand(object? obj);

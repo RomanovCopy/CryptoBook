@@ -22,6 +22,30 @@ public sealed class FileExplorerProgressTests
 {
     public FileExplorerProgressTests() => MemorySettingsProvider.Install();
 
+    [WpfFact]
+    public async Task RefreshCommand_AwaitsTheUpdatedContainerAndFlatList()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.LoadAsync();
+        string added = Path.Combine(explorer.Path, "new.txt");
+        File.WriteAllText(added, "test");
+        explorer.FlatView.GateNextScan = true;
+        var refresh = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.RefreshCommand);
+
+        Task pending = refresh.ExecuteAsync();
+        await explorer.FlatView.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(pending.IsCompleted);
+        Assert.False(refresh.CanExecute(explorer.Root));
+        Assert.Contains(explorer.Root.Children, item => item.FullPath == added);
+        Assert.DoesNotContain(added, explorer.Model.FlatFilePathsSnapshot);
+
+        explorer.FlatView.ReleaseScan.TrySetResult();
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(refresh.CanExecute(explorer.Root));
+        Assert.Contains(added, explorer.Model.FlatFilePathsSnapshot);
+        Assert.Contains(explorer.ViewModel.ChildrenView.Cast<ISystemItem>(), item => item.FullPath == added);
+    }
+
     [WpfTheory]
     [InlineData(ClipboardOperationKind.Copy, "Explorer.CopyError")]
     [InlineData(ClipboardOperationKind.Move, "Explorer.MoveError")]
@@ -206,6 +230,7 @@ public sealed class FileExplorerProgressTests
             {
                 [typeof(IStorageFacade)] = storage,
                 [typeof(ExplorerSelectionService)] = selection,
+                [typeof(ExplorerRefreshService)] = new ExplorerRefreshService(files, storage),
                 [typeof(IFileManagerService)] = files,
                 [typeof(IDriveManagerService)] = Stub<IDriveManagerService>((method, _) =>
                     method.Name == "get_WritableDrives" ? drives : null),

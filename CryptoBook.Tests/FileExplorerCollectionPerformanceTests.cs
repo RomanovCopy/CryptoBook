@@ -4,6 +4,7 @@ using CryptoBook.Services;
 
 using System.Collections.Specialized;
 using System.IO;
+using System.Reflection;
 using System.Windows.Threading;
 
 using Xunit;
@@ -12,6 +13,177 @@ namespace CryptoBook.Tests;
 
 public sealed class FileExplorerCollectionPerformanceTests
 {
+    [Fact]
+    public async Task ExplorerRefresh_TenThousandItems_BatchesAndRetainsMatchingObjects()
+    {
+        var storage = DispatchProxy.Create<IStorageFacade, FileExplorerSelectionCommandTests.CountingStorage>();
+        var calls = (FileExplorerSelectionCommandTests.CountingStorage)storage;
+        calls.Inner = new StorageFacade([new LocalStorageProvider()]);
+        var container = CreateContainer();
+        container.FullPath = @"C:\catalog";
+        var actions = new List<NotifyCollectionChangedAction>();
+        ((INotifyCollectionChanged)container.Children).CollectionChanged += (_, e) => actions.Add(e.Action);
+        var refresh = CreateRefreshService(storage, includeHidden =>
+            CreateItems(includeHidden ? 5_000 : 0, 10_000).ToList());
+
+        await refresh.EnsureLoadedAsync(container, false, CancellationToken.None);
+        Assert.True(container.IsLoaded);
+        Assert.Equal(10_000, container.Children.Count);
+        Assert.Equal([NotifyCollectionChangedAction.Reset], actions);
+        calls.Report("Explorer load");
+        Assert.InRange(calls.Keys, 1, 10_000);
+        var retained = Assert.IsType<FileItem>(container.Children[5_000]);
+        retained.IsEditing = true;
+        retained.IsReadOnly = true;
+        retained.Size = 123;
+        retained.StatusText = "old";
+        retained.Capabilities = StorageProviderCapabilities.Delete;
+
+        actions.Clear();
+        calls.Keys = 0;
+        await refresh.RefreshAsync(container, true, CancellationToken.None);
+        calls.Report("Explorer sync");
+        Assert.InRange(calls.Keys, 1, 35_000);
+        Assert.Equal([NotifyCollectionChangedAction.Reset], actions);
+        Assert.Equal(10_000, container.Children.Count);
+        Assert.All(container.Children, item => Assert.Same(container, item.Parent));
+        Assert.Same(retained, container.Children[0]);
+        Assert.True(retained.IsEditing);
+        Assert.False(retained.IsReadOnly);
+        Assert.Equal(0, retained.Size);
+        Assert.Null(retained.StatusText);
+        Assert.Equal(StorageProviderCapabilities.None, retained.Capabilities);
+        Assert.Equal("file-014999.txt", container.Children[^1].Name);
+    }
+
+    [Fact]
+    public async Task InitialLoad_AcceptsAnEntryAlreadyAddedByMonitoringAndReusesTheSnapshot()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider()]);
+        var root = CreateContainer();
+        root.FullPath = @"C:\catalog";
+        int reads = 0;
+        var refresh = CreateRefreshService(storage, _ =>
+        {
+            reads++;
+            return CreateItems(0, 2).ToList();
+        });
+        var existing = CreateItems(0, 1)[0];
+        existing.Parent = root;
+        await root.AddChildAsync([existing], refresh.ItemComparisonKey);
+
+        await refresh.EnsureLoadedAsync(root, false, CancellationToken.None);
+        await refresh.EnsureLoadedAsync(root, false, CancellationToken.None);
+
+        Assert.True(root.IsLoaded);
+        Assert.Equal(1, reads);
+        Assert.Equal(2, root.Children.Count);
+        Assert.Same(existing, root.Children[0]);
+        Assert.Same(root, root.Children[1].Parent);
+    }
+
+    [Fact]
+    public async Task ExplorerRefresh_ReplacementAtTheSamePathChangesTheTreeNodeKind()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider()]);
+        var root = CreateContainer();
+        root.FullPath = @"C:\catalog";
+        var file = new FileItem { FullPath = @"C:\catalog\item" };
+        var directory = CreateContainer();
+        directory.FullPath = file.FullPath;
+        ISystemItem current = file;
+        var refresh = CreateRefreshService(storage, _ => [current]);
+        await refresh.EnsureLoadedAsync(root, false, CancellationToken.None);
+
+        current = directory;
+        await refresh.RefreshAsync(root, false, CancellationToken.None);
+        Assert.Same(directory, Assert.Single(root.Children));
+        Assert.Same(directory, Assert.Single(root.DirectoryChildren));
+
+        current = file;
+        await refresh.RefreshAsync(root, false, CancellationToken.None);
+        Assert.Same(file, Assert.Single(root.Children));
+        Assert.Empty(root.DirectoryChildren);
+    }
+
+    [Fact]
+    public async Task ExplorerRefresh_DrainsMonitoringBeforeBrowseAndAfterApplyingSnapshot()
+    {
+        using var directory = new ArchiveTestDirectory();
+        string path = Path.Combine(directory.Path, "test.txt");
+        File.WriteAllText(path, "content");
+        var monitoring = new MonitoringStub();
+        var container = CreateContainer(monitoring, new LocalItemFactoryStub());
+        container.FullPath = directory.Path;
+        container.IsSelected = true;
+        var actions = new List<NotifyCollectionChangedAction>();
+        ((INotifyCollectionChanged)container.Children).CollectionChanged += (_, e) => actions.Add(e.Action);
+        var refresh = CreateRefreshService(new StorageFacade([new LocalStorageProvider()]), _ =>
+        {
+            var existing = Assert.Single(container.Children);
+            existing.PropertyChanged += (_, change) =>
+            {
+                if(change.PropertyName != nameof(ISystemItem.Size)) return;
+                File.Delete(path);
+                monitoring.Deleted!(new FileSystemEventArgs(WatcherChangeTypes.Deleted, directory.Path, "test.txt"));
+            };
+            return [new FileItem { FullPath = path, Name = "test.txt", Size = 42 }];
+        });
+
+        monitoring.Created!(new FileSystemEventArgs(WatcherChangeTypes.Created, directory.Path, "test.txt"));
+        await refresh.RefreshAsync(container, false, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Empty(container.Children);
+        Assert.Equal([NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Remove], actions);
+    }
+
+    [Fact]
+    public async Task AffectedContainers_UseProviderKeysAndVisitEachLoadedNodeOnce()
+    {
+        var storage = new StorageFacade([new LocalStorageProvider(),
+            new AndroidStorageProvider(new AndroidStorageProviderTests.BridgeStub()),
+            new WpdStorageProvider(new WpdStorageProviderTests.BridgeStub())]);
+        var refresh = CreateRefreshService(storage, _ => throw new InvalidOperationException());
+        DirectoryItem Folder(StorageLocation location)
+        {
+            var folder = CreateContainer();
+            folder.Location = location;
+            folder.IsLoaded = true;
+            return folder;
+        }
+        var root = Folder(AndroidLocatorCodec.Encode("phone", "/storage/emulated/0"));
+        var upper = Folder(storage.GetChild(root.Location, "Docs"));
+        var lower = Folder(storage.GetChild(root.Location, "docs"));
+        var unloaded = Folder(storage.GetChild(root.Location, "other"));
+        unloaded.IsLoaded = false;
+        var destination = Folder(WpdLocatorCodec.Encode("phone", "/Download"));
+        await root.AddChildAsync([upper, lower, unloaded], refresh.ItemComparisonKey);
+        string source = storage.GetChild(upper.Location, "file.txt").ToString();
+        string other = storage.GetChild(unloaded.Location, "file.txt").ToString();
+
+        var affected = refresh.FindOperationContainers([root, upper, destination],
+            [source, source, other], WpdLocatorCodec.Encode("phone", "/DOWNLOAD").ToString());
+        Assert.Equal([upper, destination], affected);
+
+        var file = new FileItem { FullPath = source };
+        var batch = refresh.FindFileSecurityContainers([root, destination],
+            [file, new FileItem { FullPath = other }], null, destination.FullPath);
+        Assert.Equal([upper, destination], batch);
+        var inPlace = refresh.FindFileSecurityContainers([root], [upper], null, null);
+        Assert.Equal([root, upper], inPlace);
+    }
+
+    private static ExplorerRefreshService CreateRefreshService(
+        IStorageFacade storage, Func<bool, List<ISystemItem>> browse)
+    {
+        var files = DispatchProxy.Create<IFileManagerService, FileExplorerProgressTests.PassiveProxy>();
+        ((FileExplorerProgressTests.PassiveProxy)files).Handler = (method, args) =>
+            method.Name == nameof(IFileManagerService.BrowseAsync)
+                ? Task.FromResult(browse((bool)args![3]!))
+                : throw new NotSupportedException(method.Name);
+        return new ExplorerRefreshService(files, storage);
+    }
+
     [Fact]
     public async Task AddChildAsync_TenThousandItems_UsesLinearLookupAndOneReset()
     {

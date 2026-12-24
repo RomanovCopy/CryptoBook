@@ -1,3 +1,4 @@
+using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 using CryptoBook.Security;
 using CryptoBook.Services;
@@ -33,6 +34,44 @@ namespace CryptoBook.Tests
 
             Assert.Equal(Path.GetFullPath(source), prepared.PlaybackPath);
             Assert.False(prepared.IsTemporary);
+        }
+
+        [Theory]
+        [InlineData(true, "Фото 1.jpg")]
+        [InlineData(true, "Клип 2.MP4")]
+        [InlineData(false, "Фото 1.JPG")]
+        [InlineData(false, "Клип 2.mp4")]
+        public async Task DeviceMedia_UsesSeekableProviderStreamAndReleasesIt(bool mtp, string name)
+        {
+            byte[] content = [10, 20, 30];
+            var wpd = new WpdStorageProviderTests.BridgeStub();
+            wpd.Content[("phone", "/Download/" + name)] = content;
+            var adb = new AndroidStorageProviderTests.BridgeStub { PulledContent = content };
+            var storage = new StorageFacade([new LocalStorageProvider(),
+                new WpdStorageProvider(wpd), new AndroidStorageProvider(adb)]);
+            var location = mtp
+                ? WpdLocatorCodec.Encode("phone", "/Download/" + name)
+                : AndroidLocatorCodec.Encode("phone", "/storage/emulated/0/Download/" + name);
+            var keyRequest = new StubKeyRequest(keyAvailable: false);
+            var service = new MediaSourcePreparationService(
+                new StubValidator(encrypted: true), new StubProcessor(), keyRequest,
+                deviceMedia: new DeviceMediaService(storage));
+
+            using var prepared = await service.PrepareAsync(location.ToString());
+
+            Assert.False(keyRequest.WasRequested);
+            Assert.False(prepared.IsEncrypted);
+            Assert.Equal(!mtp, prepared.IsTemporary);
+            Assert.Equal(location.ToString(), prepared.OriginalPath);
+            Assert.Equal(name, prepared.PlaybackPath);
+            Assert.Equal(Path.GetExtension(name), prepared.OriginalExtension);
+            Stream stream = Assert.IsAssignableFrom<Stream>(prepared.PlaybackStream);
+            stream.Seek(-1, SeekOrigin.End);
+            Assert.Equal(30, stream.ReadByte());
+            prepared.Dispose();
+            Assert.False(stream.CanRead);
+            Assert.Null(prepared.PlaybackStream);
+            Assert.False(wpd.CopyToLocalCalled);
         }
 
         [Fact]

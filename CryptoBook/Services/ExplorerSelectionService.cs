@@ -57,8 +57,11 @@ public sealed class ExplorerSelectionService: IDisposable
         GetSingleItem(parameter) is { } item &&
         (item is IContainerSystemItem
             ? FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.Browse)
-            : ArchiveStorageProvider.IsArchive(item.Location) || IsSupportedArchive(item) ||
-              FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.OpenExternally));
+            : IsSupportedArchive(item) || item is IFileItem file && CanOpenFile(file));
+
+    internal static bool CanOpenFile(IFileItem file) =>
+        ArchiveStorageProvider.IsArchive(file.Location) || DeviceMediaService.CanOpen(file) ||
+        FileExplorerSelectionPolicy.Supports(file, StorageProviderCapabilities.OpenExternally);
 
     internal bool CanOpenArchive(object? parameter) => IsSupportedArchive(GetSingleItem(parameter));
 
