@@ -74,6 +74,25 @@ namespace CryptoBook.Tests
         }
 
         [Fact]
+        public void RemovingClosedSessions_SkipsFallbackAndKeepsUnrelatedHistory()
+        {
+            var history = new FileExplorerNavigationHistory(storage);
+            var sessions = new ClosedArchiveSessions(new HashSet<string> { "outer", "inner" }, @"C:\Work");
+            history.Commit(@"C:\First", @"C:\Work", FileExplorerNavigationMode.Standard);
+            history.Commit(@"C:\Work", "archive://outer/", FileExplorerNavigationMode.Standard);
+            history.Commit("archive://outer/", @"C:\Work", FileExplorerNavigationMode.Standard);
+            history.Commit(@"C:\Work", "archive://inner/docs", FileExplorerNavigationMode.Standard);
+            history.Commit("archive://inner/docs", @"C:\Last", FileExplorerNavigationMode.Standard);
+            history.Commit(@"C:\Last", "archive://inner/docs", FileExplorerNavigationMode.Back);
+            history.Commit("archive://inner/docs", @"C:\Work", FileExplorerNavigationMode.Back);
+
+            history.RemoveWhere(sessions.Contains, @"C:\Work");
+
+            Assert.Equal([@"C:\First"], history.BackPaths);
+            Assert.Equal([@"C:\Last"], history.ForwardPaths);
+        }
+
+        [Fact]
         public void StandardNavigation_AfterBack_ClearsForwardHistory()
         {
             var history = new FileExplorerNavigationHistory(storage);

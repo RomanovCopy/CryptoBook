@@ -1,12 +1,12 @@
 # CryptoBook · Разделение ответственности в проводнике
 
-**Статус на 24.12.2026** — этапы 0–2 выполнены. Выделены [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs) и [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs). Результаты проверок приведены в конце документа. Этапы 3–8 остаются в плане.
+**Статус на 25.12.2026** — этапы 0–3 выполнены. Выделены [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs), [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs) и [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs). Результаты проверок приведены в конце документа. Этапы 4–8 остаются в плане.
 
 ## Как начать в новом чате
 
 Для продолжения можно отправить такое задание.
 
-> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–2. Выполни этап 3, сохрани поведение WPF и проверь изоляцию архивных сеансов двух окон. Покажи изменённые файлы, результаты проверок, ограничения и следующий шаг. Остальные этапы пока оставь в плане.
+> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–3. Выполни этап 4, выдели `ExplorerNavigationService`. Сохрани поведение WPF, историю, работу с архивами и устройствами. Покажи изменённые файлы, результаты проверок, ограничения и следующий шаг. Остальные этапы пока оставь в плане.
 
 Документ описывает предложенную последовательность работ. Объём реализации определяет запрос в новом чате. Перед продолжением сверь уже выполненные изменения с кодом и результатами проверок.
 
@@ -31,7 +31,7 @@
 | `FileExplorerViewModel` | Команды, привязки, взаимодействие с интерфейсом | Переработать |
 | `ExplorerNavigationService` | Навигация, история, адресная строка, доступность каталогов | Создать |
 | [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs) | Выделение, подписки, кеширование, доступность операций | Выделен на этапе 1 |
-| `ExplorerArchiveService` | Открытие архивов, управление сеансами, освобождение ресурсов | Создать |
+| [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs) | Открытие архивов, управление сеансами, освобождение ресурсов | Выделен на этапе 3 |
 | [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs) | Загрузка и синхронизация содержимого каталогов | Выделен на этапе 2 |
 | `ExplorerFileSecurityService` | Сценарии шифрования, расшифровки и создания защищённых копий | Создать |
 | `FileOperationCoordinator` | Копирование, перемещение, удаление, восстановление | Расширить при необходимости |
@@ -104,7 +104,7 @@
 
 **Риск средний.** Перенести из [архивной части модели](CryptoBook/Models/FileExplorerModel.Archives.cs) открытие и повторное использование архива, запрос пароля, регистрацию корня, освобождение сеансов перед удалением и при закрытии окна.
 
-Сейчас [NavigateAsync](CryptoBook/Models/FileExplorerModel.cs#L1146) может вызвать [OpenArchiveAsync](CryptoBook/Models/FileExplorerModel.Archives.cs#L29), который снова вызывает `NavigateAsync`. Разорвать эту связь. Сервис архивов возвращает расположение открытого корня. Вызывающая сторона на этапе 3, а затем сервис навигации на этапе 4, присоединяет корень к дереву и выполняет переход. При закрытии источника передать навигации сведения о закрытых сеансах и доступной родительской папке.
+До этапа 3 `NavigateAsync` мог вызвать `OpenArchiveAsync`, который снова вызывал `NavigateAsync`. Теперь сервис архивов возвращает расположение открытого корня. [Модель](CryptoBook/Models/FileExplorerModel.Archives.cs) присоединяет корень к дереву и выполняет переход. При закрытии источника навигация получает сведения о закрытых сеансах и родительской папке. На этапе 4 перенести присоединение корня и обработку закрытия в сервис навигации.
 
 **Приёмка.** Отмена ввода пароля не меняет текущую папку. Повторное открытие не дублирует узел. После удаления архива история не ведёт в закрытый сеанс. Закрытие одного проводника сохраняет сеансы другого.
 
@@ -231,7 +231,7 @@ $env:DOTNET_PROCESSOR_COUNT = '4'
 
 ### Результаты этапа 2 от 24.12.2026
 
-Ветка `updates`, исходный коммит `2150f5e7f995de58ec033f68f1dc585ec42b8e5c`, SDK .NET 10.0.404. До начала работы дерево было чистым. Изменения этапа 2, включая этот отчёт, оставлены без коммита.
+Ветка `updates`, исходный коммит `2150f5e7f995de58ec033f68f1dc585ec42b8e5c`, SDK .NET 10.0.404. До начала работы дерево было чистым. Изменения этапа 2 вошли в коммит `6770e28`.
 
 **Изменения.** [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs) зарегистрирован [в Autofac](CryptoBook/Injections/Startup.cs) через `InstancePerLifetimeScope`. Сервис загружает дочерние элементы, связывает их с узлом дерева, обновляет существующие объекты по ключам провайдера и дожидается событий мониторинга до и после синхронизации. Поиск затронутых каталогов обходит `DirectoryChildren` от дисков и корней архивов. Для пакетной расшифровки файлов теперь учитывается сама папка назначения.
 
@@ -297,4 +297,54 @@ git diff --check
 
 После исправления прошли 217 из 217 профильных тестов и 1 679 из 1 679 тестов полного прогона Release в 14 процессах. В число тестов входят 11 новых проверок открытия, навигации и освобождения потоков. Журналы — `artifacts/android-media-focused.log` и `artifacts/android-media-full.log`, отчёты TRX — `artifacts/TestResults/android-media-full/`.
 
-**Следующий шаг** — этап 3, выделение `ExplorerArchiveService`. Проверить отмену ввода пароля, повторное открытие, переход из закрытого сеанса и независимость окон. Этапы 3–8 не начаты.
+### Результаты этапа 3 от 25.12.2026
+
+Ветка `updates`, исходный коммит `6770e28ac6a3757f5277dd11c37eebab138a89e9`, SDK .NET 10.0.405. Перед началом рабочее дерево было чистым. Изменения этапа 3 и этот отчёт оставлены без коммита.
+
+**Изменения.** [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs) зарегистрирован [в Autofac](CryptoBook/Injections/Startup.cs) через `InstancePerLifetimeScope`. Каждый проводник получает отдельные сеансы и список корней. Сервис открывает архив, повторно использует существующий сеанс, запрашивает пароль, ведёт список корней и освобождает ресурсы перед удалением и при закрытии. Общий [ArchiveStorageProvider](CryptoBook/Services/ArchiveStorageProvider.cs) умеет освободить один указанный сеанс владельца, сохранив остальные.
+
+[FileExplorerModel](CryptoBook/Models/FileExplorerModel.cs) направляет переход по локальному пути архива и явное открытие в один последовательный метод `NavigateCoreAsync`. [Архивная часть модели](CryptoBook/Models/FileExplorerModel.Archives.cs) связывает корень с родителем в дереве и уведомляет привязки. При удалении исходной папки проводник выходит за пределы удаляемой ветви. [История](CryptoBook/Models/FileExplorerNavigationHistory.cs) исключает закрытые сеансы в обоих направлениях и пропускает уже открытую папку. [ViewModel](CryptoBook/ViewModels/FileExplorerViewModel.cs) отменяет и отключает `OpenArchiveCommand` при закрытии. Имена команд, контракт модели и разметка сохранены.
+
+**Регрессионные проверки**
+
+- [ArchiveExplorerWindowTests](CryptoBook.Tests/ArchiveExplorerWindowTests.cs) воспроизвёл на исходном коде ошибку «Каталог больше не существует» при переходе в `outer.zip!/inner.zip!/`. Вложенный ZIP имеет собственный корень, хотя провайдер у него общий с внешним архивом. Поиск корня теперь останавливается на границе сеанса. Для удаления папки с двумя открытыми архивами проверены переход до удаления, снятие блокировок и удаление временной копии. В этом сценарии имитация корзины переименовывает временную папку. Мониторинг может сохранить объект, поэтому проверяются оба пути.
+- В двух окнах WPF один ZIP открыт двойным щелчком и командой. Проверены повторное открытие по пути без дублирования узла, закрытие второго окна и чтение в первом. Проверены отмена ввода пароля без смены папки, повторный ввод пароля, изменение архива, удаление и восстановление тестового ZIP через корзину Windows. Команды вызваны программно, настройки хранились в памяти, ответы на подтверждения задавал тест.
+- [ArchiveSnapshotTests](CryptoBook.Tests/ArchiveSnapshotTests.cs) воспроизвёл отмену после создания временной копии, до возврата из окна прогресса. Теперь при отмене из команды или диалога новый сеанс освобождается, внешний ZIP остаётся доступен. Использованы реальные архивы и заглушка прогресса. [FileExplorerNavigationHistoryTests](CryptoBook.Tests/FileExplorerNavigationHistoryTests.cs) проверяет сохранение посторонних записей истории.
+- Обновлены [архитектурная проверка](CryptoBook.Tests/FileExplorerArchitectureTests.cs) и ручная сборка зависимостей в [тестах устройств](CryptoBook.Tests/FileExplorerDeviceAvailabilityTests.cs) и [прогресса](CryptoBook.Tests/FileExplorerProgressTests.cs).
+
+**Проверки Release.** Восстановление зависимостей и сборка выполнены с доступом MSBuild к реестру Windows SDK. Сборка прошла без ошибок и предупреждений.
+
+```powershell
+dotnet restore CryptoBook/CryptoBook.sln --locked-mode
+dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.ArchiveExplorerWindowTests -reporter verbose `
+    -result-trx artifacts/TestResults/solid-stage3-windows-recheck.trx
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.ArchiveBrowsingTests -class CryptoBook.Tests.ArchiveUpdatingTests `
+    -class CryptoBook.Tests.ArchiveSnapshotTests -class CryptoBook.Tests.FileExplorerDeviceAvailabilityTests `
+    -class CryptoBook.Tests.FileExplorerProgressTests -class CryptoBook.Tests.FileExplorerNavigationHistoryTests `
+    -class CryptoBook.Tests.FileExplorerSelectionCommandTests -class CryptoBook.Tests.FileExplorerArchitectureTests `
+    -reporter verbose -result-trx artifacts/TestResults/solid-stage3-related-recheck.trx
+./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage3-full
+git diff --check
+```
+
+До изменений прошли 96 из 96 профильных тестов и при отдельном повторе 2 из 2 оконных. При первом запуске одновременно с профильными тестами исходный оконный тест перестал продвигаться во время смены языка. Процесс остановлен, его тестовая папка удалена. Причина зависания не установлена. После переноса прошли 97 из 97 профильных и 3 из 3 оконных тестов. После добавления двух проверок поздней отмены отдельно прошли 4 из 4 тестов `ArchiveSnapshotTests`. Отчёты выборочных запусков — `artifacts/TestResults/solid-stage3-*.trx`, журналы — `artifacts/solid-stage3-*.log`. Воспроизведения ошибок сохранены с суффиксами `regression-before` и `cancel-before`.
+
+**Полный прогон** прошёл с первой попытки при штатном параллелизме xUnit в 8 потоков. По 14 отчётам TRX прошли все 1 683 теста без пропусков, включая четыре новые проверки. Зависание исходного оконного теста не повторилось. Журнал — `artifacts/solid-stage3-full.log`, отчёты — `artifacts/TestResults/solid-stage3-full/`. Проверка `git diff --check` прошла.
+
+**Физическое устройство.** На Samsung Galaxy S24 Ultra через Windows MTP проверено открытие одного ZIP в двух настоящих окнах WPF. Сначала использовался обычный ZIP, затем на итоговой сборке — защищённый паролем. Отмена запроса пароля сохранила папку и выделение на телефоне, временная копия была удалена. При повторном открытии в том же окне не было лишнего запроса пароля или второго узла.
+
+В обоих запусках каждое окно получило свою временную копию только для чтения. После закрытия первого окна второе открыло вложенный ZIP и вернулось через внешний архив в папку телефона. Содержимое вложенного файла и исходного ZIP сверено побайтно. Временные копии и созданные на телефоне папки удалены. Контрольное перечисление через Windows показало ноль тестовых папок до и после проверок.
+
+Команды вызывались программно с настройками в памяти. Проект для этих двух запусков находится локально в `artifacts/solid-stage3-device/`, журналы — `artifacts/solid-stage3-android.log` и `artifacts/solid-stage3-android-password.log`. Эти запуски не входят в 1 683 теста. Физическое отключение кабеля, ADB и ручной проход по интерфейсу не проверялись.
+
+```powershell
+dotnet restore artifacts/solid-stage3-device/WpdIntegrationSmoke.csproj --locked-mode
+dotnet build artifacts/solid-stage3-device/WpdIntegrationSmoke.csproj -c Release --no-restore
+dotnet run --project artifacts/solid-stage3-device/WpdIntegrationSmoke.csproj -c Release --no-build --no-restore
+dotnet run --project artifacts/solid-stage3-device/WpdIntegrationSmoke.csproj -c Release --no-build --no-restore -- --password
+```
+
+**Следующий шаг** — этап 4, выделение `ExplorerNavigationService`. Сохранить последовательность переходов, присоединение корней архивов к дереву и очистку истории после закрытия источника. Этапы 4–8 не начаты.

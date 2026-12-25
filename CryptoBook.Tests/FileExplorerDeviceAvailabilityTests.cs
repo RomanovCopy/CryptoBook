@@ -247,6 +247,9 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 parameter.ParameterType == typeof(IStorageFacade) ? storage :
                 parameter.ParameterType == typeof(ExplorerSelectionService) ? selection :
                 parameter.ParameterType == typeof(ExplorerRefreshService) ? new ExplorerRefreshService(files, storage) :
+                parameter.ParameterType == typeof(ExplorerArchiveService) ? new ExplorerArchiveService(storage,
+                    DispatchProxy.Create<IProgressDialogService, PassiveProxy>(), DispatchProxy.Create<IWindowManager, PassiveProxy>(),
+                    DispatchProxy.Create<IMessageService, PassiveProxy>()) :
                 parameter.HasDefaultValue ? parameter.DefaultValue :
                 DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray();
             Model = (FileExplorerModel)constructor.Invoke(services);

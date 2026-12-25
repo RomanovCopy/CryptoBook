@@ -12,6 +12,47 @@ namespace CryptoBook.Tests;
 
 public sealed class ArchiveSnapshotTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Explorer_CancelAfterMount_ReleasesOnlyNewSnapshot(bool cancelFromDialog)
+    {
+        using var directory = new ArchiveTestDirectory();
+        var archives = new ArchiveStorageProvider(directory.CreateService(),
+            DispatchProxy.Create<ISystemItemCreateService, ArchiveUpdatingTests.UnusedItems>());
+        var storage = new StorageFacade([new LocalStorageProvider(), archives]);
+        string archive = Path.Combine(directory.Path, "outer.zip");
+        await File.WriteAllBytesAsync(archive, Zip("inner.zip", Zip("note.txt", "test"u8.ToArray())));
+        Guid owner = Guid.NewGuid();
+        var outer = await archives.MountAsync(owner, archive, null, default);
+        var inner = archives.GetChild(outer, "inner.zip");
+        using var cancellation = new CancellationTokenSource();
+        using var explorer = new ExplorerArchiveService(storage, new CancelAfterMount(cancellation, cancelFromDialog),
+            DispatchProxy.Create<IWindowManager, ArchiveUpdatingTests.UnusedItems>(),
+            DispatchProxy.Create<IMessageService, ArchiveUpdatingTests.UnusedItems>(), archives);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            explorer.OpenAsync(owner, inner.ToString(), cancelFromDialog ? CancellationToken.None : cancellation.Token));
+
+        Assert.Null(archives.FindRoot(owner, inner.ToString(), storage));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(archives.Workspaces.Root));
+        Assert.True(archives.IsMounted(outer));
+        Assert.Single(await archives.GetChildrenAsync(outer));
+    }
+
+    private sealed class CancelAfterMount(CancellationTokenSource cancellation, bool cancelFromDialog):
+        IProgressDialogService, IProgressReporter
+    {
+        public async Task<T> RunAsync<T>(string operationName, Func<IProgressReporter, CancellationToken, Task<T>> operation)
+        {
+            var result = await operation(this, cancelFromDialog ? cancellation.Token : CancellationToken.None);
+            cancellation.Cancel();
+            return result;
+        }
+
+        public void Report(double? value, string? currentInfo = null) { }
+    }
+
     [Fact]
     public async Task PortableAndNestedArchives_AreReadOnly_KeepDisplayAndParent_AndRemoveSnapshots()
     {

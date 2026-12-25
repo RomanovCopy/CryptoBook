@@ -57,10 +57,13 @@ public sealed partial class ArchiveStorageProvider: IStorageProvider, IFileProvi
         finally { updateGate.Release(); }
     }, token);
 
-    internal void CloseOwner(Guid owner)
+    internal void CloseOwner(Guid owner) => CloseSessions(owner, null);
+
+    internal void CloseSessions(Guid owner, StorageLocation? onlyRoot)
     {
+        string? id = onlyRoot is { } root ? SessionId(root) : null;
         List<Exception> failures = [];
-        foreach(var pair in mounts.Where(pair => pair.Value.Owner == owner))
+        foreach(var pair in mounts.Where(pair => pair.Value.Owner == owner && (id is null || pair.Key == id)))
             if(mounts.TryRemove(pair.Key, out Mount? mount))
             {
                 mount.Session.Dispose();

@@ -70,6 +70,7 @@ namespace CryptoBook.Injections
             builder.RegisterType<NewFileDialogModel>().As<INewFileDialogModel>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerSelectionService>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerRefreshService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerArchiveService>().InstancePerLifetimeScope();
             builder.RegisterType<FileExplorerModel>().As<IFileExplorerModel>().InstancePerLifetimeScope();
             builder.RegisterType<TitleBarModel>().As<ITitleBarModel>().InstancePerLifetimeScope();
             builder.RegisterType<MyFrameModel>().As<IMyFrameModel>().InstancePerLifetimeScope();

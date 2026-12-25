@@ -264,6 +264,8 @@ public sealed class FileExplorerProgressTests
                     return method.Name == "ShowConfirmation" ? true : null;
                 })
             };
+            services[typeof(ExplorerArchiveService)] = new ExplorerArchiveService(storage, Progress,
+                Stub<IWindowManager>(), (IMessageService)services[typeof(IMessageService)]);
             ConstructorInfo constructor = Assert.Single(typeof(FileExplorerModel).GetConstructors());
             Model = (FileExplorerModel)constructor.Invoke(constructor.GetParameters().Select(parameter =>
                 services.TryGetValue(parameter.ParameterType, out object? service) ? service :

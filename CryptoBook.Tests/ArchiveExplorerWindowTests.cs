@@ -100,6 +100,68 @@ public sealed class ArchiveExplorerWindowTests
     });
 
     [WpfFact]
+    public Task DeletingSourceFolder_LeavesNestedArchiveBeforeRecycling() => WpfTestApplication.RunAsync(async app =>
+    {
+        MemorySettingsProvider.Install();
+        using var directory = new ArchiveTestDirectory();
+        var service = directory.CreateService();
+        string folder = Directory.CreateDirectory(Path.Combine(directory.Path, "source")).FullName;
+        string file = Path.Combine(directory.Path, "note.txt");
+        string inner = Path.Combine(directory.Path, "inner.zip");
+        string outer = Path.Combine(folder, "outer.zip");
+        await File.WriteAllTextAsync(file, "nested");
+        await service.CreateAsync([file], inner, ArchiveFormat.Zip);
+        await service.CreateAsync([inner], outer, ArchiveFormat.Zip);
+        var messages = new RecordingMessages { AllowConfirmation = true };
+        var progress = new FileOperationCoordinatorTests.ProgressDialogStub();
+        var recycle = new FolderRecycleBin(folder);
+        using var container = new Startup().ConfigureServices(app, builder =>
+        {
+            builder.RegisterInstance(service).AsSelf().As<IArchiveService>();
+            builder.RegisterInstance<IMessageService>(messages);
+            builder.RegisterInstance<IProgressDialogService>(progress);
+            builder.RegisterInstance<IRecycleBinService>(recycle);
+        });
+        using var scope = container.BeginLifetimeScope(builder =>
+            builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>())));
+        var model = scope.Resolve<IFileExplorerModel>();
+        var vm = scope.Resolve<IFileExplorerViewModel>();
+        var provider = scope.Resolve<ArchiveStorageProvider>();
+        try
+        {
+            await model.RefreshDrivesAsync();
+            Assert.True(await model.NavigateAsync(directory.Path, FileExplorerNavigationMode.Restore));
+            var parent = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem);
+            var source = parent.Children.Single(item => item.FullPath == folder);
+            Assert.True(await model.OpenArchiveAsync(outer));
+            var outerRoot = Assert.Single(vm.ArchiveDirectories);
+            var nestedFile = Assert.Single(outerRoot.Children.OfType<IFileItem>());
+            Assert.True(await model.OpenArchiveAsync(nestedFile.FullPath), string.Join(Environment.NewLine, messages.Errors));
+            var nestedRoot = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem);
+            Assert.Same(outerRoot, nestedRoot.Parent);
+            Assert.Equal("note", Assert.Single(nestedRoot.Children.OfType<IFileItem>()).Name);
+            string snapshot = provider.SourcePath(nestedRoot.Location);
+            recycle.BeforeRecycle = () => vm.CurrentPath;
+            vm.DeleteCommand.Execute(source);
+            await UntilAsync(() => !progress.IsOperationActive && (recycle.DirectoryAtRecycle is not null || messages.Errors.Count > 0));
+            Assert.Empty(messages.Errors);
+            Assert.Equal(directory.Path, recycle.DirectoryAtRecycle);
+            Assert.Same(parent, vm.SelectedItem);
+            Assert.False(vm.IsCurrentDirectoryUnavailable);
+            Assert.Empty(vm.ArchiveDirectories);
+            Assert.False(provider.IsMounted(outerRoot.Location));
+            Assert.False(provider.IsMounted(nestedRoot.Location));
+            Assert.False(File.Exists(snapshot));
+            Assert.False(Directory.Exists(folder));
+            Assert.DoesNotContain(parent.Children, item => item.FullPath == folder);
+            Assert.Single(parent.Children, item => item.FullPath == folder + "-recycled");
+            Assert.False(vm.BackCommand.CanExecute(null));
+            Assert.False(vm.ForwardCommand.CanExecute(null));
+        }
+        finally { vm.Closed.Execute(null); }
+    });
+
+    [WpfFact]
     public Task VisibleExplorer_BrowsesPreviewsCopiesAndNavigates_AndPromptsForPassword() => WpfTestApplication.RunAsync(async app =>
     {
         MemorySettingsProvider.Install();
@@ -178,17 +240,38 @@ public sealed class ArchiveExplorerWindowTests
                 "The opened archive was not selected and visible under its parent in the folder tree.",
                 () => TreeSelectionIssue(tree, archiveDirectory, sourceParent));
             Assert.Null(TreeSelectionIssue(tree, archiveDirectory, sourceParent));
-            using(var otherScope = container.BeginLifetimeScope(builder =>
-                builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()))))
+            var archives = container.Resolve<ArchiveStorageProvider>();
+            Guid otherId = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
             {
-                var other = otherScope.Resolve<IFileExplorerViewModel>();
-                try
-                {
-                    Assert.Empty(other.ArchiveDirectories);
-                    Assert.Same(vm.GetDrives, other.GetDrives);
-                }
-                finally { other.Closed.Execute(null); }
+                [FileExplorerService.InitialDirectoryContextKey] = directory.Path
+            });
+            var otherWindow = Assert.IsType<FileExplorer>(windows.FindHostWindow(otherId)!.Window);
+            var other = Assert.IsType<FileExplorerViewModel>(otherWindow.DataContext);
+            try
+            {
+                Assert.NotSame(scope.Resolve<ExplorerArchiveService>(), DiScope.GetScope(otherWindow)!.Resolve<ExplorerArchiveService>());
+                otherWindow.Show();
+                await UntilAsync(() => other.CurrentPath == directory.Path);
+                Assert.Empty(other.ArchiveDirectories);
+                Assert.Same(vm.GetDrives, other.GetDrives);
+                var otherFile = other.ChildrenView.OfType<IFileItem>().Single(item => item.FullPath == archive);
+                await Assert.IsAssignableFrom<IAsyncCommand>(other.OpenArchiveCommand).ExecuteAsync(otherFile);
+                var otherRoot = Assert.Single(other.ArchiveDirectories);
+                Assert.NotEqual(root, other.CurrentPath);
+                Assert.Equal(otherRoot.FullPath, other.CurrentPath);
+                Assert.True(archives.IsMounted(otherRoot.Location));
+                Assert.True(await model.NavigateAsync(archive, FileExplorerNavigationMode.Standard));
+                Assert.Equal(root, vm.CurrentPath);
+                Assert.Same(archiveDirectory, Assert.Single(vm.ArchiveDirectories));
+                otherWindow.Close();
+                Assert.False(archives.IsMounted(otherRoot.Location));
+                Assert.Empty(other.ArchiveDirectories);
+                Assert.False(other.OpenArchiveCommand.CanExecute(otherFile));
             }
+            finally { if(otherWindow.IsVisible) otherWindow.Close(); }
+            Assert.True(archives.IsMounted(archiveDirectory.Location));
+            Assert.Single(await archives.GetChildrenAsync(archiveDirectory.Location));
+            Assert.Same(archiveDirectory, vm.SelectedItem);
             Assert.EndsWith("Документы.zip!/", vm.CurrentDisplayPath);
             Assert.False(vm.CanUseFlatView);
             var inner = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem).Children.OfType<IContainerSystemItem>().Single();
@@ -391,6 +474,20 @@ public sealed class ArchiveExplorerWindowTests
             Assert.DoesNotContain(inner.Children, item => item.Name == "Переименованный");
             Assert.True(await model.NavigateAsync(directory.Path, FileExplorerNavigationMode.Standard));
             Console.WriteLine("ARCHIVE_UI: edited archive recycled, restored and reopened");
+            var beforeCancel = vm.SelectedItem;
+            var rootsBeforeCancel = vm.ArchiveDirectories;
+            var cancelTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) =>
+            {
+                if(app.Windows.OfType<ArchivePasswordWindow>().FirstOrDefault()?.DataContext is ArchivePasswordViewModel prompt)
+                    prompt.CancelCommand.Execute(null);
+            }, Dispatcher.CurrentDispatcher);
+            try { Assert.False(await model.NavigateAsync(protectedArchive, FileExplorerNavigationMode.Standard)); }
+            finally { cancelTimer.Stop(); }
+            Assert.Equal(directory.Path, vm.CurrentPath);
+            Assert.Same(beforeCancel, vm.SelectedItem);
+            Assert.Same(rootsBeforeCancel, vm.ArchiveDirectories);
+            Assert.Null(archives.FindRoot(vm.WindowId, protectedArchive, scope.Resolve<IStorageFacade>()));
+            using(var unlocked = File.Open(protectedArchive, FileMode.Open, FileAccess.Write, FileShare.None)) { }
             int attempts = 0;
             var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) =>
             {
@@ -435,7 +532,6 @@ public sealed class ArchiveExplorerWindowTests
                 await secureFiles.EncryptStreamAsync(plaintext, ".txt", protectedDocument);
             string documentArchive = Path.Combine(directory.Path, "protected-document.zip");
             await service.CreateAsync([protectedDocument], documentArchive, ArchiveFormat.Zip);
-            var archives = container.Resolve<ArchiveStorageProvider>();
             Guid documentOwner = Guid.NewGuid();
             var documentRoot = await archives.MountAsync(documentOwner, documentArchive, null, default);
             var protectedEntry = Assert.Single(await archives.GetChildrenAsync(documentRoot));
@@ -566,6 +662,19 @@ public sealed class ArchiveExplorerWindowTests
         public override void Write(string? message) { if(!string.IsNullOrEmpty(message)) Errors.Add(message); }
         public override void WriteLine(string? message) => Write(message);
     }
+    private sealed class FolderRecycleBin(string folder): IRecycleBinService
+    {
+        internal Func<string> BeforeRecycle { get; set; } = null!;
+        internal string? DirectoryAtRecycle { get; private set; }
+        public Task<FileOperationResult> RecycleAsync(string path, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal(folder, path);
+            DirectoryAtRecycle = BeforeRecycle();
+            Directory.Move(folder, folder + "-recycled");
+            return Task.FromResult(FileOperationResult.Ok());
+        }
+    }
+
     private sealed class RecordingRecycleBin: IRecycleBinService
     {
         private readonly WindowsRecycleBinService native = new();

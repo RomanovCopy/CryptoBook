@@ -46,14 +46,8 @@ namespace CryptoBook.Models
         private readonly IPinnedDocumentService _pinnedDocumentService;
         private readonly IRecentDocumentService? _recentDocumentService;
         private readonly FileExplorerNavigationHistory _navigationHistory;
-        private IReadOnlyList<IContainerSystemItem> _archiveDirectories = [];
-        public IReadOnlyList<IContainerSystemItem> ArchiveDirectories
-        {
-            get => _archiveDirectories;
-            private set => SetProperty(ref _archiveDirectories, value);
-        }
-        private readonly ArchiveStorageProvider? _archives;
-        private bool _archiveOpening;
+        private readonly ExplorerArchiveService _archives;
+        public IReadOnlyList<IContainerSystemItem> ArchiveDirectories => _archives.Directories;
         private bool _closed;
         private bool _hasPendingRecovery;
         private bool _isRestoringFiles;
@@ -143,6 +137,7 @@ namespace CryptoBook.Models
             IDriveManagerService? driveManagerService,
             ExplorerSelectionService selection,
             ExplorerRefreshService refresh,
+            ExplorerArchiveService archives,
             IWindowManager? windowManager,
             IFileClipboardService fileClipboardService,
             IFolderPickerService folderPickerService,
@@ -166,6 +161,7 @@ namespace CryptoBook.Models
             WindowId = Guid.NewGuid();
             _selection = selection ?? throw new ArgumentNullException(nameof(selection));
             _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
+            _archives = archives ?? throw new ArgumentNullException(nameof(archives));
             _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
             _storage = storageFacade ?? new StorageFacade([new LocalStorageProvider()]);
             _navigationHistory = new FileExplorerNavigationHistory(_storage);
@@ -192,8 +188,6 @@ namespace CryptoBook.Models
                 GetDecryptionTemporaryRoot());
             GetDrives = _driveManagerService.WritableDrives;
             ((INotifyCollectionChanged)_driveManagerService.WritableDrives).CollectionChanged += Drives_CollectionChanged;
-            try { _archives = _storage.GetProvider(new StorageLocation(ArchiveStorageProvider.ProviderId, "session")) as ArchiveStorageProvider; }
-            catch(NotSupportedException) { }
         }
 
         public async Task RefreshDrivesAsync(CancellationToken cancellationToken = default)
@@ -206,9 +200,7 @@ namespace CryptoBook.Models
 
         public bool CanExecute_BackCommand(object? obj) => _navigationHistory.CanGoBack;
         public bool CanExecute_ForwardCommand(object? obj) => _navigationHistory.CanGoForward;
-        public bool CanExecute_UpCommand(object? obj) =>
-            !string.IsNullOrWhiteSpace(CurrentPath) &&
-            _storage.GetParent(_storage.Resolve(CurrentPath)) is not null;
+        public bool CanExecute_UpCommand(object? obj) => GetCurrentParent() is not null;
         public bool CanExecute_ApplyAddressCommand(object? obj) =>
             !string.IsNullOrWhiteSpace(AddressText);
         public bool CanExecute_RetryNavigationCommand(object? obj) =>
@@ -321,17 +313,17 @@ namespace CryptoBook.Models
                 await NavigateAsync(path, FileExplorerNavigationMode.Forward);
         }
 
+        private StorageLocation? GetCurrentParent()
+        {
+            if(_closed || string.IsNullOrWhiteSpace(CurrentPath)) return null;
+            StorageLocation location = _storage.Resolve(CurrentPath);
+            return _archives.IsClosed(location) ? null : _storage.GetParent(location);
+        }
+
         public async void Execute_UpCommand(object? obj)
         {
-            StorageLocation? parent = string.IsNullOrWhiteSpace(CurrentPath)
-                ? null
-                : _storage.GetParent(_storage.Resolve(CurrentPath));
-            if(parent is not null)
-            {
-                await NavigateAsync(
-                    _storage.Format(parent.Value),
-                    FileExplorerNavigationMode.Standard);
-            }
+            if(GetCurrentParent() is { } parent)
+                await NavigateAsync(_storage.Format(parent), FileExplorerNavigationMode.Standard);
         }
 
         public async void Execute_ApplyAddressCommand(object? obj)
@@ -339,7 +331,7 @@ namespace CryptoBook.Models
             string address = AddressText;
             try
             {
-                if(_archives is not null && ArchiveStorageProvider.TrySplitDisplayPath(address, out string archive, out _))
+                if(_archives.IsAvailable && ArchiveStorageProvider.TrySplitDisplayPath(address, out string archive, out _))
                 {
                     if(await OpenArchiveAsync(archive))
                         await NavigateAsync(_storage.Format(_storage.ResolveDisplayPath(_storage.Resolve(CurrentPath), address)),
@@ -562,7 +554,8 @@ namespace CryptoBook.Models
                     items.Select(item => item.FullPath),
                     synchronizeViewAsync: () => RefreshOperationContainersAsync(
                         items.Select(item => item.FullPath), null),
-                    prepareLocalDeletionAsync: ReleaseArchiveSessionsForDeletionAsync);
+                    prepareLocalDeletionAsync: (paths, token) =>
+                        _archives.ReleaseForDeletionAsync(paths, CurrentPath, OnArchiveSessionsClosedAsync, token));
                 if(result.Failure is not null)
                 {
                     await _messageService.ShowMessage(
@@ -790,8 +783,8 @@ namespace CryptoBook.Models
                 return;
             }
 
-            FileOperationResult? result = ArchiveStorageProvider.IsArchive(directoryLocation) && _archives is not null
-                ? await RunArchiveChangeAsync((progress, token) => _archives.CreateContainerWithProgressAsync(directoryLocation, progress, token))
+            FileOperationResult? result = ArchiveStorageProvider.IsArchive(directoryLocation) && _archives.IsAvailable
+                ? await _archives.CreateDirectoryAsync(directoryLocation, _cancellationTokenSource.Token)
                 : await _fileManagerService.CreateDirectoryAsync(container.FullPath, directoryName, CancellationToken.None);
             if(result is null) return;
 
@@ -867,8 +860,8 @@ namespace CryptoBook.Models
                     : _storage.Format(_storage.GetChild(
                         directory.Value,
                         newName));
-                var res = ArchiveStorageProvider.IsArchive(systemItem.Location) && _archives is not null
-                    ? await RunArchiveChangeAsync((progress, token) => _archives.RenameWithProgressAsync(systemItem.Location, newName, progress, token))
+                var res = ArchiveStorageProvider.IsArchive(systemItem.Location) && _archives.IsAvailable
+                    ? await _archives.RenameAsync(systemItem.Location, newName, _cancellationTokenSource.Token)
                     : await _fileManagerService.RenameAsync(oldPath, newName, CancellationToken.None);
                 if(res is null)
                 {
@@ -1060,11 +1053,20 @@ namespace CryptoBook.Models
                 await OpenSelectionAsync(item);
         }
 
-        public async Task<bool> NavigateAsync(
+        public Task<bool> NavigateAsync(
             string path,
             FileExplorerNavigationMode mode,
             CancellationToken cancellationToken = default)
         {
+            bool openArchive = _archives.IsAvailable && StorageLocation.TryParse(path, out var source) && source.IsLocal &&
+                ArchivePathPolicy.IsSupportedArchive(source.OpaqueId) && _localFiles.FileExists(source.OpaqueId);
+            return NavigateCoreAsync(path, mode, openArchive, cancellationToken);
+        }
+
+        private async Task<bool> NavigateCoreAsync(
+            string path, FileExplorerNavigationMode mode, bool openArchive, CancellationToken cancellationToken)
+        {
+            if(_closed) return false;
             if(string.IsNullOrWhiteSpace(path))
             {
                 await ShowNavigationErrorAsync(
@@ -1073,10 +1075,6 @@ namespace CryptoBook.Models
                         "Explorer.DirectoryPathRequired"));
                 return false;
             }
-            if(_archives is not null && StorageLocation.TryParse(path, out var localArchive) && localArchive.IsLocal &&
-                ArchivePathPolicy.IsSupportedArchive(localArchive.OpaqueId) && _localFiles.FileExists(localArchive.OpaqueId))
-                return await OpenArchiveAsync(localArchive.OpaqueId, cancellationToken);
-
             var lockTaken = false;
             try
             {
@@ -1088,6 +1086,12 @@ namespace CryptoBook.Models
                 await _gate.WaitAsync(token);
                 lockTaken = true;
 
+                if(openArchive)
+                {
+                    var root = await OpenArchiveRootAsync(path, token);
+                    if(root is null) return false;
+                    path = _storage.Format(root.Value);
+                }
                 StorageLocation requestedLocation = _storage.Resolve(path);
                 if(ArchiveStorageProvider.IsArchive(requestedLocation)) IsFlatViewEnabled = false;
                 StorageItemMetadata? targetMetadata = await _storage.GetMetadataAsync(
@@ -1131,7 +1135,7 @@ namespace CryptoBook.Models
                 container.IsExpanded = true;
                 ObserveCurrentContainerAvailability(container);
                 string? persistentDirectory = ArchiveStorageProvider.IsArchive(requestedLocation)
-                    ? _archives!.PersistentDirectory(requestedLocation) : targetPath;
+                    ? _archives.PersistentDirectory(requestedLocation) : targetPath;
                 if(persistentDirectory is not null)
                     Properties.Settings.Default.LastDirectory_FileExplorer = persistentDirectory;
                 await RefreshRecoveryAvailabilityAsync(token);
@@ -1140,18 +1144,19 @@ namespace CryptoBook.Models
             }
             catch(OperationCanceledException)
             {
-                if(!IsCurrentDirectoryUnavailable)
+                if(!_closed && !IsCurrentDirectoryUnavailable)
                 {
                     SetNavigationFailure(
                         FileExplorerNavigationErrorKind.OperationCanceled,
                         false);
                 }
-                if(cancellationToken.IsCancellationRequested)
+                if(!openArchive && cancellationToken.IsCancellationRequested)
                     throw;
                 return false;
             }
             catch(Exception ex)
             {
+                if(_closed) return false;
                 await HandleNavigationFailureAsync(
                     path,
                     FileExplorerNavigationErrorClassifier.Classify(
@@ -1198,7 +1203,8 @@ namespace CryptoBook.Models
             StorageLocation rootLocation = target;
             StorageLocation? parent;
             while((parent = _storage.GetParent(rootLocation)) is not null &&
-                parent.Value.ProviderId == rootLocation.ProviderId)
+                parent.Value.ProviderId == rootLocation.ProviderId &&
+                !ExplorerArchiveService.CrossesSessionBoundary(rootLocation, parent.Value))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ancestry.Push(rootLocation);
@@ -1277,6 +1283,11 @@ namespace CryptoBook.Models
             }
             catch(FormatException)
             {
+                return path;
+            }
+            catch(DirectoryNotFoundException)
+            {
+                // The archive can be released before WPF finishes switching folders.
                 return path;
             }
         }
@@ -1443,7 +1454,7 @@ namespace CryptoBook.Models
             {
                 switch(item)
                 {
-                    case IFileItem archive when _archives is not null &&
+                    case IFileItem archive when _archives.IsAvailable &&
                         ArchivePathPolicy.IsSupportedArchive(archive.Name + archive.Extension):
                         await OpenArchiveAsync(archive.FullPath, _cancellationTokenSource.Token);
                         break;
@@ -1580,8 +1591,7 @@ namespace CryptoBook.Models
                 _currentContainerAvailabilitySource = null;
             }
             _cancellationTokenSource.Cancel();
-            CloseArchiveSessions();
-            _archiveDirectories = [];
+            _archives.Dispose();
             _cancellationTokenSource.Dispose();
         }
 

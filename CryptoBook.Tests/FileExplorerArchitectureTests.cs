@@ -463,12 +463,14 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook", "Services", "ExplorerSelectionService.cs"));
         string refreshSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "ExplorerRefreshService.cs"));
+        string archiveSource = File.ReadAllText(FindRepositoryFile(
+            "CryptoBook", "Services", "ExplorerArchiveService.cs"));
         string coordinatorSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook",
             "Services",
             "FileOperationCoordinator.cs"));
 
-        foreach(string source in new[] { modelSource, selectionSource, refreshSource, coordinatorSource })
+        foreach(string source in new[] { modelSource, selectionSource, refreshSource, archiveSource, coordinatorSource })
         {
             Assert.DoesNotContain("Path.Get", source);
             Assert.DoesNotContain("Path.Combine", source);

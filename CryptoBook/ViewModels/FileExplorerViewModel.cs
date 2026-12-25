@@ -661,7 +661,7 @@ namespace CryptoBook.ViewModels
         {
             if(_selection.GetSingleItem(parameter ?? SelectedItemsSnapshot) is { } item)
                 await _fileExplorerModel.OpenArchiveAsync(item.FullPath, token);
-        }, parameter => !IsPickerMode && !IsCurrentDirectoryUnavailable &&
+        }, parameter => !_isClosed && !IsPickerMode && !IsCurrentDirectoryUnavailable &&
             _selection.CanOpenArchive(parameter ?? SelectedItemsSnapshot));
         private AsyncRelayCommand? _openArchiveCommand;
         public ICommand ExtractArchiveCommand => _extractArchiveCommand ??= new RelayCommand(
@@ -890,6 +890,8 @@ namespace CryptoBook.ViewModels
         {
             _isClosed = true;
             _refreshCommand?.Cancel();
+            _openArchiveCommand?.Cancel();
+            _openArchiveCommand?.RaiseCanExecuteChanged();
             _filterDebounceTimer.Stop();
             _flatViewRefreshTimer.Stop();
             _flatViewRefreshCoordinator.Reset();
