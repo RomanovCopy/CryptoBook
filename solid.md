@@ -1,12 +1,12 @@
 # CryptoBook · Разделение ответственности в проводнике
 
-**Статус на 26.12.2026** — этапы 0–5 выполнены. Выделены [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs), [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs), [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs), [ExplorerNavigationService](CryptoBook/Services/ExplorerNavigationService.cs) и [ExplorerFileSecurityService](CryptoBook/Services/ExplorerFileSecurityService.cs). Результаты проверок приведены в конце документа. Этапы 6–8 остаются в плане.
+**Статус на 26.12.2026** — этапы 0–6 выполнены. Выделены сервисы выделения, обновления, архивов, навигации, защиты файлов, файловых операций, создания и переименования, обновления ссылок на документы. Результаты проверок приведены в конце документа. В плане остаются этапы 7 и 8.
 
 ## Как начать в новом чате
 
 Для продолжения можно отправить такое задание.
 
-> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–5. Выполни этап 6, заверши разделение файловых операций. Сохрани подтверждения, восстановление, обновление ссылок на документы и совместимость с медиаплеером. Проверь на тестовых файлах. Покажи изменённые файлы, результаты проверок, ограничения и следующий шаг. Остальные этапы пока оставь в плане.
+> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–6. Выполни этап 7, заверши перенос команд во ViewModel. Сохрани привязки WPF, режимы выбора, открытие через IWorkspaceFileOpenService и отмену при закрытии. Проверь доступность команд и быстрые действия пользователя. Покажи изменённые файлы, результаты проверок, ограничения и следующий шаг. Этап 8 пока оставь в плане.
 
 Документ описывает предложенную последовательность работ. Объём реализации определяет запрос в новом чате. Перед продолжением сверь уже выполненные изменения с кодом и результатами проверок.
 
@@ -34,7 +34,10 @@
 | [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs) | Открытие архивов, управление сеансами, освобождение ресурсов | Выделен на этапе 3 |
 | [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs) | Загрузка и синхронизация содержимого каталогов | Выделен на этапе 2 |
 | [ExplorerFileSecurityService](CryptoBook/Services/ExplorerFileSecurityService.cs) | Сценарии шифрования, расшифровки и создания защищённых копий | Выделен на этапе 5 |
-| `FileOperationCoordinator` | Копирование, перемещение, удаление, восстановление | Расширить при необходимости |
+| [ExplorerFileOperationService](CryptoBook/Services/ExplorerFileOperationService.cs) | Буфер обмена, переносы, удаление, восстановление и синхронизация окна | Выделен на этапе 6 |
+| [ExplorerItemEditService](CryptoBook/Services/ExplorerItemEditService.cs) | Диалоги создания, создание папок и редактирование имени | Выделен на этапе 6 |
+| [ExplorerDocumentLinkService](CryptoBook/Services/ExplorerDocumentLinkService.cs) | Ссылки открытого, закреплённых и недавних документов после переименования и восстановления | Выделен на этапе 6 |
+| [FileOperationCoordinator](CryptoBook/Services/FileOperationCoordinator.cs) | Копирование, перемещение, удаление и восстановление для проводника и медиаплеера | Общий экземпляр, контракт сохранён |
 
 ### Что уже реализовано
 
@@ -73,7 +76,7 @@
 
 [FileExplorerArchitectureTests](CryptoBook.Tests/FileExplorerArchitectureTests.cs) проверяет защищённое открытие файлов и подтверждение безвозвратного удаления на устройстве через команды. Для части других гарантий остались проверки исходного кода. При следующих переносах по возможности проверять поведение через вызов команды и наблюдаемый результат.
 
-[FileExplorerDeviceAvailabilityTests](CryptoBook.Tests/FileExplorerDeviceAvailabilityTests.cs#L472) и [FileExplorerProgressTests](CryptoBook.Tests/FileExplorerProgressTests.cs#L305) создают модель через рефлексию. При изменении конструктора проверить подстановку реальных сервисов и заглушек. С этапа 4 [DriveRefreshTests](CryptoBook.Tests/DriveRefreshTests.cs#L146) использует реальную модель и имитацию MTP из тестов доступности устройств.
+[FileExplorerDeviceAvailabilityTests](CryptoBook.Tests/FileExplorerDeviceAvailabilityTests.cs) и [FileExplorerProgressTests](CryptoBook.Tests/FileExplorerProgressTests.cs) с этапа 6 создают модель прямым вызовом конструктора. При изменении конструктора проверить подстановку реальных сервисов и заглушек. С этапа 4 [DriveRefreshTests](CryptoBook.Tests/DriveRefreshTests.cs#L146) использует реальную модель и имитацию MTP из тестов доступности устройств.
 
 **Готово, когда** известны исходный коммит, результаты сборки и тестов, отдельно записаны существующие сбои. Для сравнения сохранить число обращений к провайдеру при выделении и число уведомлений коллекции при обновлении. Команды приведены в конце документа.
 
@@ -81,7 +84,7 @@
 
 **Риск низкий. Первый этап изменения кода проводника.**
 
-1. Перенести [создание снимка, подписки и обработку изменений](CryptoBook/Models/FileExplorerModel.cs#L92), [получение объектов для операций](CryptoBook/Models/FileExplorerModel.cs#L2608) и относящиеся к выделению [условия доступности команд](CryptoBook/Models/FileExplorerModel.cs#L226).
+1. Перенести [создание снимка, подписки и обработку изменений](CryptoBook/Services/ExplorerSelectionService.cs#L27), [получение объектов для операций](CryptoBook/Services/ExplorerSelectionService.cs#L38) и относящиеся к выделению [условия доступности команд](CryptoBook/Services/FileExplorerSelection.cs).
 2. Переиспользовать `FileExplorerSelection` и `FileExplorerSelectionPolicy`. Сохранить различие между всеми выделенными строками, верхнеуровневыми объектами и допустимыми объектами операции. Команда из дерева может передать собственный элемент.
 3. При смене пути пересчитывать состав операции, при изменении прав, родителя или режима редактирования обновлять разрешения. Повторный `CanExecute` на том же снимке не должен заново обходить родителей. Учитывать закрытый архив даже без уведомления от элемента.
 4. Отделить правила выделения от состояния окна, ключа и буфера обмена. При смене выделения и закрытии окна снять подписки. Обновить WPF-команды при изменении доступности.
@@ -92,7 +95,7 @@
 
 ### Этап 2. Выделить ExplorerRefreshService
 
-**Риск средний.** Перенести [первичную загрузку](CryptoBook/Models/FileExplorerModel.cs#L1682), [обновление контейнеров](CryptoBook/Models/FileExplorerModel.cs#L2458), поиск затронутых каталогов и обновление существующих элементов. Для сравнения использовать ключи провайдера. Сохранить обработку событий мониторинга до и после синхронизации.
+**Риск средний.** Перенести [первичную загрузку](CryptoBook/Services/ExplorerRefreshService.cs#L18), [обновление контейнеров](CryptoBook/Services/ExplorerRefreshService.cs#L36), поиск затронутых каталогов и обновление существующих элементов. Для сравнения использовать ключи провайдера. Сохранить обработку событий мониторинга до и после синхронизации.
 
 Во ViewModel оставить [обновление ChildrenView и плоского списка](CryptoBook/ViewModels/FileExplorerViewModel.cs#L313). Завершения обновления и отрисовки нужно дождаться до закрытия окна прогресса, в том числе при отмене с частичным результатом.
 
@@ -130,13 +133,13 @@
 
 ### Этап 6. Завершить разделение файловых операций
 
-**Риск повышенный.** Разобрать [буфер обмена, удаление и восстановление](CryptoBook/Models/FileExplorerModel.cs#L390), [создание и переименование](CryptoBook/Models/FileExplorerModel.cs#L575), [перемещение](CryptoBook/Models/FileExplorerModel.cs#L762) и [перетаскивание](CryptoBook/Models/FileExplorerModel.cs#L1047). Сохранить существующий [контракт координатора](CryptoBook/Interfaces/IFileOperationCoordinator.cs) там, где он уже покрывает сценарий. Для создания и переименования использовать `IFileManagerService` и операции провайдера архивов.
+**Риск повышенный.** Разобрать [буфер обмена, перемещение и перетаскивание](CryptoBook/Services/ExplorerFileOperationService.cs), [удаление и восстановление](CryptoBook/Services/ExplorerFileOperationService.cs#L102), [создание и переименование](CryptoBook/Services/ExplorerItemEditService.cs). Сохранить существующий [контракт координатора](CryptoBook/Interfaces/IFileOperationCoordinator.cs) там, где он уже покрывает сценарий. Для создания и переименования использовать `IFileManagerService` и операции провайдера архивов.
 
 Учитывать, что координатор также использует [медиаплеер](CryptoBook/Models/MediaPlayerModel.cs#L36). Сохранить вызов освобождения архивов перед удалением, журнал локальных операций, подтверждения для разных хранилищ и обновление путей открытого, закреплённых и недавних документов.
 
 **Приёмка.** Проверить конфликты имён, недоступную корзину, запрет переноса в собственный подкаталог, отмену, частичные результаты и восстановление после сбоя. Ошибка обновления интерфейса не должна скрывать уже выполненные изменения файлов.
 
-**Тесты** — [FileOperationCoordinatorTests](CryptoBook.Tests/FileOperationCoordinatorTests.cs), [LocalOperationRecoveryTests](CryptoBook.Tests/LocalOperationRecoveryTests.cs), [DeviceFileReplacementTests](CryptoBook.Tests/DeviceFileReplacementTests.cs), [BatchRenameDocumentLinksTests](CryptoBook.Tests/BatchRenameDocumentLinksTests.cs).
+**Тесты** — [ExplorerFileOperationTests](CryptoBook.Tests/ExplorerFileOperationTests.cs), [FileOperationCoordinatorTests](CryptoBook.Tests/FileOperationCoordinatorTests.cs), [LocalOperationRecoveryTests](CryptoBook.Tests/LocalOperationRecoveryTests.cs), [DeviceFileReplacementTests](CryptoBook.Tests/DeviceFileReplacementTests.cs), [BatchRenameDocumentLinksTests](CryptoBook.Tests/BatchRenameDocumentLinksTests.cs).
 
 ### Этап 7. Завершить перенос команд во ViewModel
 
@@ -152,7 +155,7 @@
 
 **Риск низкий после переноса поведения.** Удалить неиспользуемые зависимости и дублирование. Оставить наблюдаемое состояние окна, каталога, выделения, параметров отображения и ошибок. Учесть [IModel](CryptoBook/Interfaces/IModel.cs), который требует методы жизненного цикла окна. При изменении наследования `IFileExplorerModel` проверить потребителей и не менять контракт остальных моделей без необходимости.
 
-Проверить [загрузку и сохранение настроек](CryptoBook/Models/FileExplorerModel.cs#L904), отписку, закрытие во время операции и повторное открытие. Прогнать [WindowLayoutDefaultsTests](CryptoBook.Tests/WindowLayoutDefaultsTests.cs) и полный комплект Release-тестов.
+Проверить [загрузку и сохранение настроек](CryptoBook/Models/FileExplorerModel.cs#L406), отписку, закрытие во время операции и повторное открытие. Прогнать [WindowLayoutDefaultsTests](CryptoBook.Tests/WindowLayoutDefaultsTests.cs) и полный комплект Release-тестов.
 
 **Целевой результат.** В модели нет асинхронных методов команд `async void` и прикладных файловых операций. Навигацию, выделение и архивные сеансы можно тестировать независимо. Предварительные ориентиры для модели — 200–400 строк и 0–4 параметра конструктора. Это оценка, а не критерий готовности. Не объединять несвязанные зависимости в один объект ради уменьшения числа параметров.
 
@@ -440,4 +443,48 @@ git diff --check
 
 При первом полном прогоне после настройки x64 прошёл 1 701 тест из 1 702. Снова проявился отмеченный на этапе 4 сбой `SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange`. Отдельно прошли все 20 тестов поиска. Повторный запуск `./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage5-full-x64-recheck` дал 1 702 из 1 702 без пропусков в 14 процессах. Поиск и его тесты не изменялись. Журналы — `artifacts/solid-stage5-full-x64.log`, `artifacts/solid-stage5-search-x64.log` и `artifacts/solid-stage5-full-x64-recheck.log`. После полного прогона ещё раз проверена сборка Debug из IDE, в списке ошибок 0 записей.
 
-**Следующий шаг** — этап 6, разделение оставшихся файловых операций. Этапы 6–8 не начаты.
+### Результаты этапа 6 от 26.12.2026
+
+Ветка `updates`, базовый коммит `aef4781299beddba37153bf1fe8bc4d5810b237d` включает этап 5. Перед началом рабочее дерево было чистым. Изменения этапа 6 и отчёт оставлены без коммита. SDK .NET 10.0.404. Сверены 14 отчётов контрольного прогона этапа 5, прошли все 1 702 теста.
+
+**Изменённые файлы**
+
+- [ExplorerFileOperationService](CryptoBook/Services/ExplorerFileOperationService.cs) обслуживает файловый и текстовый буферы, вставку, перемещение, перетаскивание, удаление и восстановление. Перед локальным удалением он передаёт координатору вызов освобождения архивов через сервис навигации. Сохранены отдельные подтверждения для архивов, устройств и локальных файлов. [IFileClipboardService](CryptoBook/Interfaces/IFileClipboardService.cs) и [FileClipboardService](CryptoBook/Services/FileClipboardService.cs) позволяют очистить после переноса только тот снимок, с которого началась вставка.
+- [ExplorerItemEditService](CryptoBook/Services/ExplorerItemEditService.cs) открывает диалог нового файла, создаёт папки, выполняет и отменяет переименование. Для папок и переименования сохранены `IFileManagerService` и операции архивов. [FileNameValidation](CryptoBook/Services/FileNameValidation.cs) содержит общую проверку зарезервированных имён. [ExplorerDocumentLinkService](CryptoBook/Services/ExplorerDocumentLinkService.cs) обновляет ссылки открытого, закреплённых и недавних документов после переименования и восстановления. [Startup.cs](CryptoBook/Injections/Startup.cs) создаёт три новых сервиса отдельно для каждого проводника.
+- В [FileExplorerModel](CryptoBook/Models/FileExplorerModel.cs) осталось 508 строк вместо 1 082, конструктор сократился с 20 до 11 параметров. Из [IFileExplorerModel](CryptoBook/Interfaces/IFileExplorerModel.cs) убраны 13 методов команд и 7 проверок доступности. Модель сообщает об изменении `HasPendingRecovery`, наличие журнала проверяет [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs). [FileExplorerViewModel](CryptoBook/ViewModels/FileExplorerViewModel.cs) создаёт асинхронные команды с обработкой ошибок и отменой при закрытии. Копирование, вырезание и открытие диалога нового файла остались синхронными. Имена команд и XAML сохранены.
+- [FileOperationCoordinator](CryptoBook/Services/FileOperationCoordinator.cs) остался общим с медиаплеером, сигнатуры `IFileOperationCoordinator` и журнал локальных операций не менялись. [FileOperationBatchResult](CryptoBook/DTO/FileOperationBatchResult.cs) отдельно возвращает ошибку обновления представления. [PinnedDocumentService](CryptoBook/Services/PinnedDocumentService.cs) и [RecentDocumentService](CryptoBook/Services/RecentDocumentService.cs) при пакетном обновлении проверяют, какая из исходных ссылок действительно присутствует в списке.
+- Добавлены [ExplorerFileOperationTests](CryptoBook.Tests/ExplorerFileOperationTests.cs), расширены [FileOperationCoordinatorTests](CryptoBook.Tests/FileOperationCoordinatorTests.cs) и [FileExplorerArchitectureTests](CryptoBook.Tests/FileExplorerArchitectureTests.cs). Обновлены [FileExplorerCollectionPerformanceTests](CryptoBook.Tests/FileExplorerCollectionPerformanceTests.cs), [FileExplorerDeviceAvailabilityTests](CryptoBook.Tests/FileExplorerDeviceAvailabilityTests.cs) и [FileExplorerProgressTests](CryptoBook.Tests/FileExplorerProgressTests.cs). Две последние группы теперь создают модель напрямую. В [ArchiveExplorerWindowTests](CryptoBook.Tests/ArchiveExplorerWindowTests.cs) добавлено ожидание завершения команд.
+
+**Исправления и проверки на временных данных**
+
+- После успешного локального переноса исключение из обновления списка прерывало возврат результата. Исходный сбой воспроизведён в `artifacts/TestResults/solid-stage6-refresh-before.trx`. Теперь проверены фактическое содержимое, число завершённых операций, очистка буфера вырезания и отдельное предупреждение об обновлении. При удалении сбой обновления списка больше не мешает передать результат обработчику медиаплеера до закрытия прогресса.
+- При восстановлении журнал сопоставляет временные имена с исходными. Если в быстром доступе оставалась ссылка на исходное имя, обработка отсутствующей временной ссылки могла её удалить. Воспроизведение — `artifacts/TestResults/solid-stage6-links-before.trx`. Проверены сохранение исходных ссылок, перенос ссылок с временного имени, отказ от восстановления, занятое имя без перезаписи и повторное восстановление. Сбой имитировался закрытием журнала без завершения операции. При блокировке файла закреплений переименование сохраняется, обновляются открытый документ и недавние документы, выводится предупреждение.
+- Проверены конфликт имён при вставке с отменой и сохранением обоих файлов, выбор папки и отказ от него, запрет переноса в себя и в подкаталог, закрытие во время выбора назначения, создание папки, недопустимые и занятые имена, сохранение и смена расширения, отмена редактирования и изоляция двух окон. При имитации неизвестной ёмкости корзины отказ от безвозвратного удаления сохраняет источник. В тесте частичной отмены удалено 75 из 200 файлов, оставшиеся 125 сверены с деревом и плоским списком.
+- Первый оконный прогон архивов дал 2 из 3. После закрытия окна прогресса проверка повторной вставки успевала опросить ещё выполняющуюся команду. После перехода на `await ExecuteAsync` прошли 3 из 3, включая диалог конфликта и повторную вставку. Отчёты — `artifacts/TestResults/solid-stage6-archives.trx` и `artifacts/TestResults/solid-stage6-archives-await.trx`. Отдельно прошли все 4 теста [FileExplorerOpenWithWindowTests](CryptoBook.Tests/FileExplorerOpenWithWindowTests.cs) в `artifacts/TestResults/solid-stage6-windows.trx`.
+- Оконные тесты программно открывали WPF-окна. Тестовый ZIP удалялся через корзину Windows, затем восстанавливался и открывался заново. В новых тестах команд использованы временные файлы и JSON-хранилища, настройки в памяти, имитация дисков, мониторинга, диалогов, текстового буфера и прогресса. Android и MTP проверялись с имитацией транспорта. Физические устройства, ручное перетаскивание мышью и ручной проход по интерфейсу не проверялись.
+
+**Проверки Release**
+
+```powershell
+dotnet restore CryptoBook/CryptoBook.sln --locked-mode
+dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.FileOperationCoordinatorTests -class CryptoBook.Tests.LocalOperationRecoveryTests `
+    -class CryptoBook.Tests.DeviceFileReplacementTests -class CryptoBook.Tests.BatchRenameDocumentLinksTests `
+    -class CryptoBook.Tests.FileExplorerProgressTests -class CryptoBook.Tests.FileExplorerDeviceAvailabilityTests `
+    -class CryptoBook.Tests.FileExplorerSelectionCommandTests -class CryptoBook.Tests.FileExplorerArchitectureTests `
+    -class CryptoBook.Tests.MediaPlayerDeletionTests -class CryptoBook.Tests.FileExplorerCollectionPerformanceTests `
+    -class CryptoBook.Tests.AsyncRelayCommandTests -class CryptoBook.Tests.ExplorerFileOperationTests `
+    -class CryptoBook.Tests.PinnedDocumentTests -class CryptoBook.Tests.RecentDocumentTests `
+    -class CryptoBook.Tests.WindowsRecycleBinTests -class CryptoBook.Tests.BatchRenameTests `
+    -class CryptoBook.Tests.MediaPlayerModelTests -class CryptoBook.Tests.ExplorerFileSecurityTests `
+    -reporter verbose -result-trx artifacts/TestResults/solid-stage6-focused-final.trx
+./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage6-full
+git diff --check
+```
+
+Восстановление зависимостей и сборка выполнены с доступом к Windows SDK вне песочницы. Исходная и итоговая сборки прошли без ошибок и предупреждений. До изменений прошли 173 из 173 тестов первых 11 классов. Итоговый профильный прогон дал 273 из 273. При выделении 1 001 строки десять опросов команд и копирование в буфер не добавили вызовов `GetComparisonKey` и `GetParent`. Для 10 000 элементов добавление и синхронизация дали по одному `Reset`, 10 000 и 35 000 вычислений ключа соответственно. Журналы находятся в `artifacts/solid-stage6-*.log`, профильные отчёты — в `artifacts/TestResults/solid-stage6-*.trx`.
+
+**Полный прогон** прошёл с первой попытки при штатном параллелизме xUnit в 16 потоков. В 14 отчётах TRX прошли все 1 715 тестов без пропусков. Сравнение имён тестов с контрольным запуском этапа 5 подтвердило сохранение всех 1 702 проверок и добавление 13 новых. Журнал — `artifacts/solid-stage6-full.log`, отчёты — `artifacts/TestResults/solid-stage6-full/`. Проверка `git diff --check` прошла.
+
+**Следующий шаг** — [этап 7](#этап-7-завершить-перенос-команд-во-viewmodel). В модели остаются пять команд `async void` для открытия, «Открыть с помощью», показа в системном проводнике, сортировки и двойного щелчка. При переносе проверить быстрые повторные действия, режимы выбора, предпросмотр и закрытие окна. Этапы 7 и 8 не начаты.

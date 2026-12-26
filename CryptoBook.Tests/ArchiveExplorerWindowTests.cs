@@ -305,10 +305,10 @@ public sealed class ArchiveExplorerWindowTests
             Assert.True(vm.CreateDirectoryCommand.CanExecute(null));
             Assert.False(vm.Favorites.AddCurrentDirectoryCommand.CanExecute(vm.CurrentPath));
             var renameFile = inner.Children.OfType<IFileItem>().Single(item => item.Name == "Другой");
-            vm.RenameClickCommand.Execute(new[] { renameFile });
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.RenameClickCommand).ExecuteAsync(new[] { renameFile });
             Assert.True(renameFile.IsEditing);
             renameFile.Name = "Переименованный";
-            vm.RenameCommand.Execute(renameFile);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.RenameCommand).ExecuteAsync(renameFile);
             await UntilAsync(() => !renameFile.IsEditing && !app.Windows.OfType<ProgressWindow>().Any());
             Assert.EndsWith("Переименованный.txt", Uri.UnescapeDataString(renameFile.FullPath));
             var directoryTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) =>
@@ -318,7 +318,7 @@ public sealed class ArchiveExplorerWindowTests
                 ((TextBox)dialog.FindName("DirectoryNameTextBox")).Text = "Новая папка";
                 Descendants<Button>(dialog).Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }, Dispatcher.CurrentDispatcher);
-            try { vm.CreateDirectoryCommand.Execute(null); }
+            try { await Assert.IsAssignableFrom<IAsyncCommand>(vm.CreateDirectoryCommand).ExecuteAsync(); }
             finally { directoryTimer.Stop(); }
             await UntilAsync(() => inner.Children.OfType<IContainerSystemItem>().Any(item => item.Name == "Новая папка") &&
                 !app.Windows.OfType<ProgressWindow>().Any());
@@ -408,7 +408,8 @@ public sealed class ArchiveExplorerWindowTests
             Assert.True(await model.NavigateAsync(destination, FileExplorerNavigationMode.Standard));
             Assert.Equal(destination, vm.CurrentPath);
             Assert.True(vm.PasteCommand.CanExecute(null));
-            vm.PasteCommand.Execute(null);
+            var paste = Assert.IsAssignableFrom<IAsyncCommand>(vm.PasteCommand);
+            await paste.ExecuteAsync();
             await UntilAsync(() => File.Exists(Path.Combine(destination, "Текст.txt")));
             Assert.Equal("Просмотр внутри архива 🔐", await File.ReadAllTextAsync(Path.Combine(destination, "Текст.txt")));
             await UntilAsync(() => !app.Windows.OfType<ProgressWindow>().Any());
@@ -426,7 +427,7 @@ public sealed class ArchiveExplorerWindowTests
             }, Dispatcher.CurrentDispatcher);
             try
             {
-                vm.PasteCommand.Execute(null);
+                await paste.ExecuteAsync();
                 await UntilAsync(() => Directory.GetFiles(destination, "*.txt").Length == 2 && !app.Windows.OfType<ProgressWindow>().Any(),
                     "Second paste did not complete.", () => $"Conflict shown: {conflictShown}. Current path: {vm.CurrentDisplayPath}. " +
                         $"Destination files: {Directory.GetFiles(destination).Length}. Errors: {string.Join(", ", messages.Errors)}");
@@ -457,7 +458,8 @@ public sealed class ArchiveExplorerWindowTests
             localArchive = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem).Children
                 .OfType<IFileItem>().Single(item => item.FullPath == archive);
             int deletePrompts = messages.Confirmations.Count;
-            vm.DeleteCommand.Execute(new[] { localArchive });
+            var delete = Assert.IsAssignableFrom<IAsyncCommand>(vm.DeleteCommand);
+            await delete.ExecuteAsync(new[] { localArchive });
             await UntilAsync(() => messages.Confirmations.Count == deletePrompts + 1 && !app.Windows.OfType<ProgressWindow>().Any());
             Assert.True(File.Exists(archive));
             Assert.Same(archiveDirectory, Assert.Single(vm.ArchiveDirectories));
@@ -471,7 +473,7 @@ public sealed class ArchiveExplorerWindowTests
             messages.AllowConfirmation = true;
             try
             {
-                vm.DeleteCommand.Execute(new[] { localArchive });
+                await delete.ExecuteAsync(new[] { localArchive });
                 await UntilAsync(() => recycleBin.Result is not null && !app.Windows.OfType<ProgressWindow>().Any());
                 Assert.True(recycleBin.Result!.Success, recycleBin.Result.Failure?.ErrorMessage);
                 Assert.Equal(1, recycleBin.Result.CompletedCount);

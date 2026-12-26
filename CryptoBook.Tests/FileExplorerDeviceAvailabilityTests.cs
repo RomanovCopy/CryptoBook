@@ -460,43 +460,41 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 new AndroidFileProviderAdapter(android, factory)], storage);
             var selection = new ExplorerSelectionService(storage);
             var display = new StoragePathDisplayService(storage);
-            var refresh = new ExplorerRefreshService(files, storage);
+            var coordinator = DispatchProxy.Create<IFileOperationCoordinator, PassiveProxy>();
+            var refresh = new ExplorerRefreshService(files, storage, coordinator);
             var messages = DispatchProxy.Create<IMessageService, PassiveProxy>();
             var progress = DispatchProxy.Create<IProgressDialogService, PassiveProxy>();
             var windows = DispatchProxy.Create<IWindowManager, PassiveProxy>();
             var archives = new ExplorerArchiveService(storage, progress, windows, messages);
             var document = DispatchProxy.Create<IDocumentSession, PassiveProxy>();
             ((PassiveProxy)document).FilePath = documentPath;
-            var navigation = new ExplorerNavigationService(Manager, storage, new LocalFileSystemFacade(), display,
-                refresh, archives, factory, document, messages);
-            ConstructorInfo constructor = typeof(FileExplorerModel).GetConstructors().Single();
-            object?[] services = constructor.GetParameters().Select(parameter =>
-                parameter.ParameterType == typeof(IFileManagerService) ? (object)files :
-                parameter.ParameterType == typeof(ExplorerNavigationService) ? navigation :
-                parameter.ParameterType == typeof(StoragePathDisplayService) ? display :
-                parameter.ParameterType == typeof(IDocumentSession) ? document :
-                parameter.ParameterType == typeof(IMessageService) ? messages :
-                parameter.ParameterType == typeof(ISystemItemCreateService) ? factory :
-                parameter.ParameterType == typeof(IStorageFacade) ? storage :
-                parameter.ParameterType == typeof(ExplorerSelectionService) ? selection :
-                parameter.ParameterType == typeof(ExplorerRefreshService) ? refresh :
-                parameter.ParameterType == typeof(ExplorerArchiveService) ? archives :
-                parameter.HasDefaultValue ? parameter.DefaultValue :
-                DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray();
-            Model = (FileExplorerModel)constructor.Invoke(services);
             var local = new LocalFileSystemFacade();
-            var dialogs = new ExplorerFileSecurityDialogs(windows, DispatchProxy.Create<IFolderPickerService, PassiveProxy>(),
+            var navigation = new ExplorerNavigationService(Manager, storage, local, display,
+                refresh, archives, factory, document, messages);
+            Model = new FileExplorerModel(navigation, display, selection, refresh, archives, windows, messages,
+                DispatchProxy.Create<IViewRenderSynchronizationService, PassiveProxy>(),
+                DispatchProxy.Create<IWorkspaceFileOpenService, PassiveProxy>(),
+                DispatchProxy.Create<IFileLauncherService, PassiveProxy>(), storage);
+            var folders = DispatchProxy.Create<IFolderPickerService, PassiveProxy>();
+            var dialogs = new ExplorerFileSecurityDialogs(windows, folders,
                 DispatchProxy.Create<ITextInputService, PassiveProxy>(), messages, storage, local, display);
             var security = new ExplorerFileSecurityService(Model, refresh, dialogs,
                 DispatchProxy.Create<IFileSecurityService, PassiveProxy>(), DispatchProxy.Create<IDecryptionExportService, PassiveProxy>(),
                 DispatchProxy.Create<IKeyProvider, PassiveProxy>(), progress, messages, storage, local, files);
+            var links = new ExplorerDocumentLinkService(document, DispatchProxy.Create<IPinnedDocumentService, PassiveProxy>(),
+                DispatchProxy.Create<IRecentDocumentService, PassiveProxy>(), storage, Model, messages);
+            var operations = new ExplorerFileOperationService(Model, refresh, navigation, links, coordinator,
+                storage, new FileClipboardService(storage), DispatchProxy.Create<ITextClipboardService, PassiveProxy>(),
+                folders, messages);
+            var edit = new ExplorerItemEditService(Model, archives, links, refresh, files, storage, local, factory, windows, messages);
             ViewModel = new FileExplorerViewModel(Model,
                 DispatchProxy.Create<IFavoriteDirectoriesViewModel, PassiveProxy>(),
                 DispatchProxy.Create<IFilePreviewViewModel, PassiveProxy>(),
                 DispatchProxy.Create<IFileExplorerFlatViewService, PassiveProxy>(),
                 messages,
                 DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
-                windows, new WindowContext(new Dictionary<string, object?>()), storage, selection, navigation, security);
+                windows, new WindowContext(new Dictionary<string, object?>()), storage, selection, navigation, security,
+                operations, edit);
         }
 
         public async Task OpenAsync(string path)

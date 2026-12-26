@@ -40,13 +40,8 @@ namespace CryptoBook.Interfaces
         Task<bool> OpenArchiveAsync(string path, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
         Task OpenFolderWithAsync(string path, string verb);
-        bool CanExecute_PasteCommand(object? obj);
+        bool HasPendingRecovery { get; }
         bool CanExecute_SortedCommand(object? obj);
-        bool CanExecute_CreateFileCommand(object? obj);
-        bool CanExecute_CreateDirectoryCommand(object? obj);
-        bool CanExecute_RenameCommand(object? obj);
-        bool CanExecute_DropCommand(object? obj);
-        bool CanExecute_CancelRenameCommand(object? obj);
         bool CanExecute_ListViewSelectionChangedCommand(object? obj);
         bool CanExecute_WindowSizeChanged(object? obj);
 
@@ -54,21 +49,7 @@ namespace CryptoBook.Interfaces
         void Execute_OpenCommand(object? obj);
         void Execute_OpenWithCommand(object? obj);
         void Execute_RevealInExplorerCommand(object? obj);
-        void Execute_CopyPathCommand(object? obj);
-        void Execute_CutCommand(object? obj);
-        void Execute_CopyCommand(object? obj);
-        void Execute_PasteCommand(object? obj);
-        void Execute_DeleteCommand(object? obj);  
-        void Execute_RestoreFilesCommand(object? obj) { }
-        bool CanExecute_RestoreFilesCommand(object? obj) => false;
         void Execute_SortedCommand(object? obj);
-        void Execute_CreateFileCommand(object? obj);
-        void Execute_CreateDirectoryCommand(object? obj);
-        void Execute_RenameClickCommand(object? obj);
-        void Execute_RenameCommand(object? obj);
-        void Execute_MoveCommand(object? obj);
-        void Execute_DropCommand(object? obj);
-        void Execute_CancelRenameCommand(object? obj);
         void Execute_ListViewItemDoubleClickCommand(object? obj);
         void Execute_ListViewSelectionChangedCommand(object? obj);
         void Execute_WindowSizeChanged(object? obj);

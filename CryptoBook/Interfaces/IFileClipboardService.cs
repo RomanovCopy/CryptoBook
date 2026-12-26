@@ -25,5 +25,8 @@ namespace CryptoBook.Interfaces
         // Очистить буфер явно (например, после успешного Cut+Paste)
         void Clear();
 
+        // Завершение вставки не должно очищать более новый буфер другого окна.
+        void ClearIfCurrent(ClipboardData source);
+
     }
 }

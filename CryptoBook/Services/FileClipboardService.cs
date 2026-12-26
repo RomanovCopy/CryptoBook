@@ -32,6 +32,15 @@ namespace CryptoBook.Services
                 _clipboard = new ClipboardData();
         }
 
+        public void ClearIfCurrent(ClipboardData source)
+        {
+            lock(_sync)
+            {
+                if(ReferenceEquals(_clipboard, source))
+                    _clipboard = new ClipboardData();
+            }
+        }
+
         private void Set(
             IEnumerable<string> sourcePaths,
             ClipboardOperationKind operation)

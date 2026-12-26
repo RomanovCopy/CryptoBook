@@ -74,6 +74,9 @@ namespace CryptoBook.Injections
             builder.RegisterType<ExplorerNavigationService>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerFileSecurityDialogs>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerFileSecurityService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerFileOperationService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerItemEditService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerDocumentLinkService>().InstancePerLifetimeScope();
             builder.RegisterType<FileExplorerModel>()
                 .As<IFileExplorerModel>().As<IExplorerOperationHost>().InstancePerLifetimeScope();
             builder.RegisterType<TitleBarModel>().As<ITitleBarModel>().InstancePerLifetimeScope();

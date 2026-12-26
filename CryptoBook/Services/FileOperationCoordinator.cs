@@ -62,10 +62,12 @@ namespace CryptoBook.Services
                     : "Explorer.Moving");
             var results = new List<FileOperationResult>(plans.Items.Count);
             int completed = 0;
+            string? refreshError = null;
+            FileOperationBatchResult outcome;
 
             try
             {
-                return await _progressDialog.RunAsync(
+                outcome = await _progressDialog.RunAsync(
                     operationName,
                     async (progress, dialogToken) =>
                     {
@@ -148,23 +150,21 @@ namespace CryptoBook.Services
                         }
                         finally
                         {
-                            try { await SynchronizeViewAsync(progress, synchronizeViewAsync); }
-                            catch(Exception) when(results.Any(result => !result.Success))
-                            {
-                                // A disconnected device can also fail refresh. Preserve the recovery instructions.
-                            }
+                            refreshError = await SynchronizeViewAsync(progress, synchronizeViewAsync);
                         }
                     });
             }
             catch(OperationCanceledException)
             {
-                return new FileOperationBatchResult(
+                outcome = new FileOperationBatchResult(
                     results,
                     completed,
                     plans.SkippedCount,
                     true,
                     completed > 0);
             }
+            outcome.ViewRefreshError = refreshError;
+            return outcome;
         }
 
         public async Task<FileOperationBatchResult> DeleteAsync(
@@ -251,7 +251,9 @@ namespace CryptoBook.Services
                         }
                         finally
                         {
-                            await SynchronizeViewAsync(progress, synchronizeViewAsync);
+                            string? refreshError = await SynchronizeViewAsync(progress, synchronizeViewAsync);
+                            if(operationResult is not null)
+                                operationResult.ViewRefreshError = refreshError;
                             if(synchronizeResultAsync is not null && operationResult is not null)
                             {
                                 progress.Report(null, LocalizationManager.GetString("Explorer.RefreshingAfterOperation"));
@@ -265,7 +267,10 @@ namespace CryptoBook.Services
                 return new FileOperationBatchResult(operationResult?.Results ?? results,
                     operationResult?.CompletedCount ?? completed, 0, true,
                     operationResult?.HasPartialChanges ?? completed > 0)
-                { PermanentlyDeletedCount = operationResult?.PermanentlyDeletedCount ?? permanentlyDeleted };
+                {
+                    PermanentlyDeletedCount = operationResult?.PermanentlyDeletedCount ?? permanentlyDeleted,
+                    ViewRefreshError = operationResult?.ViewRefreshError
+                };
             }
             catch(Exception exception)
             {
@@ -275,21 +280,30 @@ namespace CryptoBook.Services
                 return new FileOperationBatchResult(failures,
                     operationResult?.CompletedCount ?? completed, 0, false,
                     operationResult?.HasPartialChanges ?? completed > 0)
-                { PermanentlyDeletedCount = operationResult?.PermanentlyDeletedCount ?? permanentlyDeleted };
+                {
+                    PermanentlyDeletedCount = operationResult?.PermanentlyDeletedCount ?? permanentlyDeleted,
+                    ViewRefreshError = operationResult?.ViewRefreshError
+                };
             }
         }
 
-        private static async Task SynchronizeViewAsync(
+        private static async Task<string?> SynchronizeViewAsync(
             IProgressReporter progress,
             Func<Task>? synchronizeViewAsync)
         {
             if(synchronizeViewAsync is null)
-                return;
+                return null;
 
-            progress.Report(
-                null,
-                LocalizationManager.GetString("Explorer.RefreshingAfterOperation"));
-            await synchronizeViewAsync();
+            try
+            {
+                progress.Report(null, LocalizationManager.GetString("Explorer.RefreshingAfterOperation"));
+                await synchronizeViewAsync();
+                return null;
+            }
+            catch(Exception exception)
+            {
+                return exception.Message;
+            }
         }
 
         public Task<FileOperationBatchResult> RestoreAsync(string directory,

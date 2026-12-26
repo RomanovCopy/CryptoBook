@@ -182,11 +182,16 @@ namespace CryptoBook.Services
             await InitializeAsync(cancellationToken);
             var mapping = paths.ToDictionary(p => Normalize(p.Key), p => Normalize(p.Value),
                 StringComparer.OrdinalIgnoreCase);
-            var targets = mapping.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
             await gate.WaitAsync(cancellationToken);
             var previous = items;
             try
             {
+                // Recovery also maps private staging paths. Only an existing source link
+                // can displace a link that already points to the restored name.
+                var targets = items.Where(item => mapping.ContainsKey(item.Path))
+                    .Select(item => mapping[item.Path]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                if(targets.Count == 0) return;
+
                 items = items.Where(item => mapping.ContainsKey(item.Path) || !targets.Contains(item.Path))
                     .Select(item => mapping.TryGetValue(item.Path, out string? path)
                         ? item with { Path = path } : item).ToList();

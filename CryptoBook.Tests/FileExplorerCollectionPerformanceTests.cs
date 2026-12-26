@@ -181,7 +181,8 @@ public sealed class FileExplorerCollectionPerformanceTests
             method.Name == nameof(IFileManagerService.BrowseAsync)
                 ? Task.FromResult(browse((bool)args![3]!))
                 : throw new NotSupportedException(method.Name);
-        return new ExplorerRefreshService(files, storage);
+        return new ExplorerRefreshService(files, storage,
+            DispatchProxy.Create<IFileOperationCoordinator, FileExplorerProgressTests.PassiveProxy>());
     }
 
     [Fact]

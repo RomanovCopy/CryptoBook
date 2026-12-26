@@ -55,7 +55,7 @@ public sealed class FileExplorerProgressTests
             ? throw new IOException("archive transfer failed") : null);
         using var explorer = new ExplorerFixture(coordinator);
         explorer.Clipboard = new ClipboardData { SourcePaths = ["archive://session/file.txt"], Operation = operation };
-        explorer.Model.Execute_PasteCommand(null);
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.PasteCommand).ExecuteAsync();
         var message = await explorer.MessageRaised.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(CryptoBook.Infrastructure.LocalizationManager.GetString(expectedKey), message.Title);
         Assert.Equal("archive transfer failed", message.Message);
@@ -102,13 +102,14 @@ public sealed class FileExplorerProgressTests
         explorer.Recycle.CancelAfter = cancel ? 75 : int.MaxValue;
         ISystemItem[] selection = explorer.Root.Children.ToArray();
 
-        explorer.Model.Execute_DeleteCommand(selection);
+        Task deletion = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.DeleteCommand).ExecuteAsync(selection);
         await explorer.FlatView.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(explorer.Progress.Active);
         Assert.False(explorer.Progress.Completed.Task.IsCompleted);
         explorer.FlatView.ReleaseScan.TrySetResult();
         await explorer.Progress.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await deletion.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Null(explorer.Progress.Error);
         Assert.False(explorer.Progress.Active);
@@ -250,78 +251,62 @@ public sealed class FileExplorerProgressTests
                 ? Task.FromResult(ReadFiles()) : null);
             FlatView = new FlatViewStub(ReadFiles);
             Recycle = new RecycleStub(Progress.Cancellation, FlatView);
-            var coordinator = new FileOperationCoordinator(files, Progress,
-                Stub<IFileConflictResolver>(), recycleBin: Recycle);
-            var drives = new ReadOnlyObservableCollection<IDriveItem>(new ObservableCollection<IDriveItem> { Root });
             var storage = new StorageFacade([new LocalStorageProvider()]);
-            var selection = new ExplorerSelectionService(storage);
-            var services = new Dictionary<Type, object>
+            var coordinator = coordinatorOverride ?? new FileOperationCoordinator(files, Progress,
+                Stub<IFileConflictResolver>(), storage, recycleBin: Recycle);
+            var drives = new ReadOnlyObservableCollection<IDriveItem>(new ObservableCollection<IDriveItem> { Root });
+            var driveManager = Stub<IDriveManagerService>((method, _) => method.Name == "get_WritableDrives" ? drives : null);
+            var clipboard = Stub<IFileClipboardService>((method, _) => method.Name == "GetData" ? Clipboard : null);
+            var keys = Stub<IKeyProvider>((method, _) => method.Name == "get_HasKey" ? true : null);
+            var folders = Stub<IFolderPickerService>((method, _) =>
             {
-                [typeof(IStorageFacade)] = storage,
-                [typeof(ExplorerSelectionService)] = selection,
-                [typeof(ExplorerRefreshService)] = new ExplorerRefreshService(files, storage),
-                [typeof(IFileManagerService)] = files,
-                [typeof(IDriveManagerService)] = Stub<IDriveManagerService>((method, _) =>
-                    method.Name == "get_WritableDrives" ? drives : null),
-                [typeof(IProgressDialogService)] = Progress,
-                [typeof(IFileOperationCoordinator)] = coordinatorOverride ?? coordinator,
-                [typeof(IFileClipboardService)] = Stub<IFileClipboardService>((method, _) => method.Name == "GetData" ? Clipboard : null),
-                [typeof(IKeyProvider)] = Stub<IKeyProvider>((method, _) => method.Name == "get_HasKey" ? true : null),
-                [typeof(IFolderPickerService)] = Stub<IFolderPickerService>((method, _) =>
+                if(method.Name != "PickFolderAsync") return null;
+                FolderPickCount++;
+                return Task.FromResult(PickedDirectory);
+            });
+            var fileSecurity = Stub<IFileSecurityService>((method, args) => method.Name switch
+            {
+                "EncryptAsync" when args![0] is IReadOnlyList<ISystemItem> items =>
+                    EncryptAction!(items, (CancellationToken)args[^1]!),
+                "CreateProtectedCopiesAsync" => ProtectedCopyAction!(
+                    (IReadOnlyList<ISystemItem>)args![0]!, (string)args[1]!, (CancellationToken)args[^1]!),
+                _ => null
+            });
+            var messages = Stub<IMessageService>((method, args) =>
+            {
+                if(method.Name == "ShowMessage")
                 {
-                    if(method.Name != "PickFolderAsync")
-                        return null;
-                    FolderPickCount++;
-                    return Task.FromResult(PickedDirectory);
-                }),
-                [typeof(IFileSecurityService)] = Stub<IFileSecurityService>((method, args) =>
-                    method.Name switch
-                    {
-                        "EncryptAsync" when args![0] is IReadOnlyList<ISystemItem> items =>
-                            EncryptAction!(items, (CancellationToken)args[^1]!),
-                        "CreateProtectedCopiesAsync" => ProtectedCopyAction!(
-                            (IReadOnlyList<ISystemItem>)args![0]!, (string)args[1]!, (CancellationToken)args[^1]!),
-                        _ => null
-                    }),
-                [typeof(IMessageService)] = Stub<IMessageService>((method, args) =>
-                {
-                    if(method.Name == "ShowMessage")
-                    {
-                        MessageRaised.TrySetResult(((string)args![0]!, (string)args[1]!));
-                        return Task.FromResult(Guid.NewGuid());
-                    }
-                    return method.Name == "ShowConfirmation" ? true : null;
-                })
-            };
-            services[typeof(ExplorerArchiveService)] = new ExplorerArchiveService(storage, Progress,
-                Stub<IWindowManager>(), (IMessageService)services[typeof(IMessageService)]);
-            var display = new StoragePathDisplayService(storage);
-            services[typeof(StoragePathDisplayService)] = display;
-            var navigation = new ExplorerNavigationService((IDriveManagerService)services[typeof(IDriveManagerService)],
-                storage, new LocalFileSystemFacade(), display, (ExplorerRefreshService)services[typeof(ExplorerRefreshService)],
-                (ExplorerArchiveService)services[typeof(ExplorerArchiveService)], Stub<ISystemItemCreateService>(),
-                Stub<IDocumentSession>(), (IMessageService)services[typeof(IMessageService)]);
-            services[typeof(ExplorerNavigationService)] = navigation;
-            ConstructorInfo constructor = Assert.Single(typeof(FileExplorerModel).GetConstructors());
-            Model = (FileExplorerModel)constructor.Invoke(constructor.GetParameters().Select(parameter =>
-                services.TryGetValue(parameter.ParameterType, out object? service) ? service :
-                parameter.HasDefaultValue ? parameter.DefaultValue :
-                DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray());
-            Model.SelectedItem = Root;
-            typeof(FileExplorerModel).GetProperty(nameof(Model.CurrentPath))!.SetValue(Model, Path);
+                    MessageRaised.TrySetResult(((string)args![0]!, (string)args[1]!));
+                    return Task.FromResult(Guid.NewGuid());
+                }
+                return method.Name == "ShowConfirmation" ? true : null;
+            });
             var windows = Stub<IWindowManager>();
+            var document = Stub<IDocumentSession>();
+            var factory = Stub<ISystemItemCreateService>();
             var local = new LocalFileSystemFacade();
-            var messages = (IMessageService)services[typeof(IMessageService)];
-            var dialogs = new ExplorerFileSecurityDialogs(windows,
-                (IFolderPickerService)services[typeof(IFolderPickerService)], Stub<ITextInputService>(),
-                messages, storage, local, display);
-            var security = new ExplorerFileSecurityService(Model, (ExplorerRefreshService)services[typeof(ExplorerRefreshService)],
-                dialogs, (IFileSecurityService)services[typeof(IFileSecurityService)], Stub<IDecryptionExportService>(),
-                (IKeyProvider)services[typeof(IKeyProvider)], Progress, messages, storage, local, files);
+            var display = new StoragePathDisplayService(storage);
+            var selection = new ExplorerSelectionService(storage);
+            var refresh = new ExplorerRefreshService(files, storage, coordinator);
+            var archives = new ExplorerArchiveService(storage, Progress, windows, messages);
+            var navigation = new ExplorerNavigationService(driveManager, storage, local, display, refresh,
+                archives, factory, document, messages);
+            Model = new FileExplorerModel(navigation, display, selection, refresh, archives, windows, messages,
+                Stub<IViewRenderSynchronizationService>(), Stub<IWorkspaceFileOpenService>(), Stub<IFileLauncherService>(), storage);
+            ((IExplorerNavigationHost)Model).ShowDirectory(Root, Path, Path, null);
+
+            var dialogs = new ExplorerFileSecurityDialogs(windows, folders, Stub<ITextInputService>(), messages, storage, local, display);
+            var security = new ExplorerFileSecurityService(Model, refresh, dialogs, fileSecurity,
+                Stub<IDecryptionExportService>(), keys, Progress, messages, storage, local, files);
+            var links = new ExplorerDocumentLinkService(document, Stub<IPinnedDocumentService>(),
+                Stub<IRecentDocumentService>(), storage, Model, messages);
+            var operations = new ExplorerFileOperationService(Model, refresh, navigation, links, coordinator,
+                storage, clipboard, Stub<ITextClipboardService>(), folders, messages);
+            var edit = new ExplorerItemEditService(Model, archives, links, refresh, files, storage, local, factory, windows, messages);
             ViewModel = new FileExplorerViewModel(Model,
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
                 messages, Stub<IFilePropertiesService>(), windows, new WindowContext(new Dictionary<string, object?>()),
-                storage, selection, navigation, security);
+                storage, selection, navigation, security, operations, edit);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem

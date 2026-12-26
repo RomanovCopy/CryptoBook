@@ -6,9 +6,14 @@ using System.IO;
 namespace CryptoBook.Services;
 
 /// <summary>Loads explorer nodes and reconciles their children with provider snapshots.</summary>
-public sealed class ExplorerRefreshService(IFileManagerService files, IStorageFacade storage)
+public sealed class ExplorerRefreshService(IFileManagerService files, IStorageFacade storage,
+    IFileOperationCoordinator operations)
 {
     internal string ItemComparisonKey(ISystemItem item) => storage.GetComparisonKey(item.Location);
+
+    internal async Task<bool> HasPendingRecoveryAsync(string directory, CancellationToken token) =>
+        !string.IsNullOrWhiteSpace(directory) && storage.Resolve(directory).IsLocal &&
+        await operations.HasRecoveryAsync(directory, token);
 
     internal async Task EnsureLoadedAsync(
         IContainerSystemItem container, bool includeHidden, CancellationToken token)
