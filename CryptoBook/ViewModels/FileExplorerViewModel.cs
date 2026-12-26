@@ -25,6 +25,8 @@ namespace CryptoBook.ViewModels
 
         private readonly IFileExplorerModel _fileExplorerModel;
         private readonly ExplorerSelectionService _selection;
+        private readonly ExplorerNavigationService _navigation;
+        private readonly List<AsyncRelayCommand> _navigationCommands = [];
         private readonly IMessageService _messageService;
         private readonly IWindowManager _windowManager;
         private readonly IFilePropertiesService _filePropertiesService;
@@ -160,10 +162,12 @@ namespace CryptoBook.ViewModels
             IWindowManager windowManager,
             IWindowContext windowContext,
             IStorageFacade storage,
-            ExplorerSelectionService selection)
+            ExplorerSelectionService selection,
+            ExplorerNavigationService navigation)
         {
             _fileExplorerModel = fileExplorerModel ?? throw new ArgumentNullException(nameof(fileExplorerModel));
             _selection = selection ?? throw new ArgumentNullException(nameof(selection));
+            _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
             Favorites = favorites ?? throw new ArgumentNullException(nameof(favorites));
             Preview = preview ?? throw new ArgumentNullException(nameof(preview));
             _flatViewService = flatViewService ??
@@ -202,6 +206,7 @@ namespace CryptoBook.ViewModels
                 _dispatcher);
             _fileExplorerModel.PropertyChanged += FileExplorerModel_PropertyChanged;
             _selection.AvailabilityChanged += RefreshSelectionCommands;
+            _navigation.AvailabilityChanged += RefreshNavigationCommands;
             _fileExplorerModel.ViewRefreshRequested += SynchronizeViewAfterOperationAsync;
             _flatViewService.FilesChanged += FlatViewService_FilesChanged;
             Favorites.OpenRequested += Favorites_OpenRequested;
@@ -220,6 +225,10 @@ namespace CryptoBook.ViewModels
             PropertyChangedEventArgs e)
         {
             OnPropertyChanged(e.PropertyName);
+            if(e.PropertyName == nameof(AddressText))
+                _applyAddressCommand?.RaiseCanExecuteChanged();
+            if(e.PropertyName == nameof(IsCurrentDirectoryUnavailable))
+                _retryNavigationCommand?.RaiseCanExecuteChanged();
             if(e.PropertyName is nameof(SelectedItemsSnapshot) or nameof(IsCurrentDirectoryUnavailable))
                 RefreshSelectionCommands();
             if(e.PropertyName is nameof(SelectedItem) or nameof(CurrentPath) or nameof(IsCurrentDirectoryUnavailable))
@@ -495,29 +504,51 @@ namespace CryptoBook.ViewModels
         }
 
 
-        public ICommand BackCommand => _backCommand ??= new RelayCommand(_fileExplorerModel.Execute_BackCommand, _fileExplorerModel.CanExecute_BackCommand);
-        RelayCommand _backCommand;
+        public ICommand BackCommand => _backCommand ??= NavigationCommand(_navigation.GoBackAsync, () => _navigation.CanGoBack);
+        private AsyncRelayCommand? _backCommand;
 
-        public ICommand ForwardCommand => _forwardCommand ??= new RelayCommand(_fileExplorerModel.Execute_ForwardCommand, _fileExplorerModel.CanExecute_ForwardCommand);
-        RelayCommand _forwardCommand;
+        public ICommand ForwardCommand => _forwardCommand ??= NavigationCommand(_navigation.GoForwardAsync, () => _navigation.CanGoForward);
+        private AsyncRelayCommand? _forwardCommand;
 
-        public ICommand UpCommand => _upCommand ??= new RelayCommand(_fileExplorerModel.Execute_UpCommand, _fileExplorerModel.CanExecute_UpCommand);
-        RelayCommand _upCommand;
+        public ICommand UpCommand => _upCommand ??= NavigationCommand(_navigation.GoUpAsync, () => _navigation.CanGoUp);
+        private AsyncRelayCommand? _upCommand;
 
-        public ICommand ApplyAddressCommand => _applyAddressCommand ??= new RelayCommand(_fileExplorerModel.Execute_ApplyAddressCommand, _fileExplorerModel.CanExecute_ApplyAddressCommand);
-        RelayCommand _applyAddressCommand;
+        public ICommand ApplyAddressCommand => _applyAddressCommand ??= NavigationCommand(
+            token => _navigation.ApplyAddressAsync(AddressText, token), () => !string.IsNullOrWhiteSpace(AddressText));
+        private AsyncRelayCommand? _applyAddressCommand;
 
-        public ICommand CancelAddressCommand => _cancelAddressCommand ??= new RelayCommand(_fileExplorerModel.Execute_CancelAddressCommand);
-        RelayCommand _cancelAddressCommand;
+        public ICommand CancelAddressCommand => _cancelAddressCommand ??= new RelayCommand(
+            _ => AddressText = CurrentDisplayPath, _ => !_isClosed);
+        private RelayCommand? _cancelAddressCommand;
 
-        public ICommand RetryNavigationCommand => _retryNavigationCommand ??=
-            new RelayCommand(
-                _fileExplorerModel.Execute_RetryNavigationCommand,
-                _fileExplorerModel.CanExecute_RetryNavigationCommand);
-        RelayCommand _retryNavigationCommand;
+        public ICommand RetryNavigationCommand => _retryNavigationCommand ??= NavigationCommand(
+            _navigation.RetryAsync, () => IsCurrentDirectoryUnavailable && !string.IsNullOrWhiteSpace(CurrentPath));
+        private AsyncRelayCommand? _retryNavigationCommand;
 
-        public ICommand CurrentDocumentCommand => _currentDocumentCommand ??= new RelayCommand(_fileExplorerModel.Execute_CurrentDocumentCommand, _fileExplorerModel.CanExecute_CurrentDocumentCommand);
-        RelayCommand _currentDocumentCommand;
+        public ICommand CurrentDocumentCommand => _currentDocumentCommand ??= NavigationCommand(
+            _navigation.GoToDocumentAsync, () => _navigation.CanGoToDocument);
+        private AsyncRelayCommand? _currentDocumentCommand;
+
+        private AsyncRelayCommand NavigationCommand(Func<CancellationToken, Task> execute, Func<bool> canExecute)
+        {
+            var command = new AsyncRelayCommand((_, token) => execute(token), _ => !_isClosed && canExecute());
+            command.ExecutionFailed += (_, exception) => ReportNavigationError(exception);
+            _navigationCommands.Add(command);
+            return command;
+        }
+
+        private void ReportNavigationError(Exception exception)
+        {
+            if(!_isClosed && exception is not OperationCanceledException)
+                _ = _messageService.ShowMessage(LocalizationManager.GetString("Explorer.OpenDirectoryError"), exception.Message);
+        }
+
+        private void RefreshNavigationCommands()
+        {
+            foreach(var command in _navigationCommands)
+                command.RaiseCanExecuteChanged();
+            CommandManager.InvalidateRequerySuggested();
+        }
 
         public ICommand OpenCommand => _openCommand ??= new RelayCommand(
             ExecuteOpen,
@@ -778,8 +809,7 @@ namespace CryptoBook.ViewModels
         public ICommand CancelRenameCommand => _cancelRenameCommand ??= new RelayCommand(_fileExplorerModel.Execute_CancelRenameCommand, _fileExplorerModel.CanExecute_CancelRenameCommand);
         RelayCommand _cancelRenameCommand;
 
-        public ICommand CollapseAllCommand => _collapseAllCommand ??= new AsyncRelayCommand(
-            (_, token) => CollapseAllAsync(token));
+        public ICommand CollapseAllCommand => _collapseAllCommand ??= NavigationCommand(CollapseAllAsync, () => true);
         private AsyncRelayCommand? _collapseAllCommand;
         private bool _isCollapsingTree;
 
@@ -820,10 +850,18 @@ namespace CryptoBook.ViewModels
             }
         }
 
+        // Every selection must reach the navigation queue, including clicks during an earlier load.
         public ICommand TreeViewItemSelectedCommand => _treeViewItemSelectedCommand ??= new RelayCommand(
-            _fileExplorerModel.Execute_TreeViewItemSelectedCommand,
-            parameter => !_isCollapsingTree && _fileExplorerModel.CanExecute_TreeViewItemSelectedCommand(parameter));
-        RelayCommand _treeViewItemSelectedCommand;
+            parameter => _ = SelectTreeItemAsync(parameter),
+            parameter => !_isClosed && !_isCollapsingTree && parameter is IContainerSystemItem);
+        private RelayCommand? _treeViewItemSelectedCommand;
+
+        private async Task SelectTreeItemAsync(object? parameter)
+        {
+            if(_isClosed || _isCollapsingTree || parameter is not IContainerSystemItem container) return;
+            try { await _navigation.SelectTreeItemAsync(container); }
+            catch(Exception exception) { ReportNavigationError(exception); }
+        }
 
         public ICommand ListViewItemDoubleClickCommand => _listViewItemDoubleClickCommand??= new RelayCommand(
             ExecuteListViewItemDoubleClick,
@@ -848,32 +886,29 @@ namespace CryptoBook.ViewModels
         RelayCommand _windowSizeChangedCommand;
 
 
-        public ICommand Loaded => _loadedCommand ??= new RelayCommand(ExecuteLoaded, _fileExplorerModel.CanExecute_Loaded);
-        RelayCommand _loadedCommand;
+        public ICommand Loaded => _loadedCommand ??= new AsyncRelayCommand(ExecuteLoadedAsync,
+            parameter => !_isClosed && _fileExplorerModel.CanExecute_Loaded(parameter));
+        private AsyncRelayCommand? _loadedCommand;
 
-        private async void ExecuteLoaded(object? parameter)
+        private async Task ExecuteLoadedAsync(object? parameter, CancellationToken token)
         {
-            _fileExplorerModel.Execute_Loaded(parameter);
             try
             {
-                await _fileExplorerModel.RefreshDrivesAsync();
-                if(_isClosed)
-                    return;
-                if(!await NavigateToInitialDirectoryAsync())
-                    await _fileExplorerModel.RestoreLastDirectoryAsync();
-                await Favorites.InitializeAsync();
+                _fileExplorerModel.Execute_Loaded(parameter);
+                await _fileExplorerModel.RefreshDrivesAsync(token);
+                if(_isClosed || token.IsCancellationRequested) return;
+                if(!await _navigation.NavigateToInitialDirectoryAsync(_initialDirectory, token) && !_isClosed)
+                    await _fileExplorerModel.RestoreLastDirectoryAsync(token);
+                if(!_isClosed && !token.IsCancellationRequested)
+                    await Favorites.InitializeAsync();
             }
-            catch(OperationCanceledException) when(_isClosed)
-            {
-            }
+            catch(OperationCanceledException) when(_isClosed || token.IsCancellationRequested) { }
             catch(Exception ex)
             {
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Favorites.ErrorTitle"),
-                    LocalizationManager.Format(
-                        "Favorites.RefreshFailed",
-                        Environment.NewLine,
-                        ex.Message));
+                if(!_isClosed)
+                    await _messageService.ShowMessage(
+                        LocalizationManager.GetString("Favorites.ErrorTitle"),
+                        LocalizationManager.Format("Favorites.RefreshFailed", Environment.NewLine, ex.Message));
             }
         }
 
@@ -889,6 +924,11 @@ namespace CryptoBook.ViewModels
         private void ExecuteClosed(object? parameter)
         {
             _isClosed = true;
+            _navigation.AvailabilityChanged -= RefreshNavigationCommands;
+            _loadedCommand?.Cancel();
+            foreach(var command in _navigationCommands)
+                command.Cancel();
+            RefreshNavigationCommands();
             _refreshCommand?.Cancel();
             _openArchiveCommand?.Cancel();
             _openArchiveCommand?.RaiseCanExecuteChanged();
@@ -1017,23 +1057,6 @@ namespace CryptoBook.ViewModels
             FileExplorerMode.SelectFolder => SelectedListItem as IContainerSystemItem,
             _ => null
         };
-
-        private async Task<bool> NavigateToInitialDirectoryAsync()
-        {
-            if(string.IsNullOrWhiteSpace(_initialDirectory))
-                return false;
-
-            string path = _initialDirectory;
-            const string localPrefix = "local://";
-            if(path.StartsWith(localPrefix, StringComparison.OrdinalIgnoreCase))
-                path = path[localPrefix.Length..];
-            if(!DeviceMediaService.TryParse(path, out _) && File.Exists(path))
-                path = Path.GetDirectoryName(path) ?? path;
-
-            return await _fileExplorerModel.NavigateAsync(
-                path,
-                FileExplorerNavigationMode.Restore);
-        }
 
         private void OnCultureChanged(object? sender, EventArgs args)
         {

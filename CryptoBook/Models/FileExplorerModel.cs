@@ -9,8 +9,6 @@ using CryptoBook.Views;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -19,16 +17,16 @@ using System.Windows;
 
 namespace CryptoBook.Models
 {
-    public partial class FileExplorerModel: ViewModelBase, IFileExplorerModel
+    public class FileExplorerModel: ViewModelBase, IFileExplorerModel, IExplorerNavigationHost
     {
         public event Func<Task>? ViewRefreshRequested;
-        private readonly SemaphoreSlim _gate = new(1, 1);
+        private readonly ExplorerNavigationService _navigation;
+        private readonly StoragePathDisplayService _display;
         private readonly IFileManagerService _fileManagerService;
         private readonly ExplorerRefreshService _refresh;
         private readonly IStorageFacade _storage;
         private readonly ILocalFileSystemFacade _localFiles;
         private readonly IWindowManager _windowManager;
-        private readonly IDriveManagerService _driveManagerService;
         private readonly IFileClipboardService _fileClipboardService;
         private readonly IFolderPickerService _folderPickerService;
         private readonly ITextInputService _textInputService;
@@ -45,14 +43,11 @@ namespace CryptoBook.Models
         private readonly IDocumentSession _documentSession;
         private readonly IPinnedDocumentService _pinnedDocumentService;
         private readonly IRecentDocumentService? _recentDocumentService;
-        private readonly FileExplorerNavigationHistory _navigationHistory;
         private readonly ExplorerArchiveService _archives;
         public IReadOnlyList<IContainerSystemItem> ArchiveDirectories => _archives.Directories;
         private bool _closed;
         private bool _hasPendingRecovery;
         private bool _isRestoringFiles;
-        private INotifyCollectionChanged? _currentContainerAvailabilitySource;
-        private IDriveItem? _currentRootAvailabilitySource;
 
         private CancellationTokenSource _cancellationTokenSource = new();
 
@@ -103,7 +98,7 @@ namespace CryptoBook.Models
             Array.Empty<string>();
         public string CurrentPath { get => _currentPath; private set => SetProperty(ref _currentPath, value); }
         private string _currentPath = string.Empty;
-        public string CurrentDisplayPath => GetDisplayPath(CurrentPath);
+        public string CurrentDisplayPath => _display.FormatPath(CurrentPath);
         public string AddressText { get => _addressText; set => SetProperty(ref _addressText, value); }
         private string _addressText = string.Empty;
         public bool IsCurrentDirectoryUnavailable
@@ -128,13 +123,14 @@ namespace CryptoBook.Models
             private set => SetProperty(ref _navigationErrorMessage, value);
         }
         private string _navigationErrorMessage = string.Empty;
-        public ReadOnlyObservableCollection<IDriveItem> GetDrives { get; private set; }
+        public ReadOnlyObservableCollection<IDriveItem> GetDrives => _navigation.Drives;
         private string _lastItemName;
 
 
         public FileExplorerModel(
             IFileManagerService? fileManagerService,
-            IDriveManagerService? driveManagerService,
+            ExplorerNavigationService navigation,
+            StoragePathDisplayService display,
             ExplorerSelectionService selection,
             ExplorerRefreshService refresh,
             ExplorerArchiveService archives,
@@ -164,9 +160,9 @@ namespace CryptoBook.Models
             _archives = archives ?? throw new ArgumentNullException(nameof(archives));
             _fileManagerService = fileManagerService ?? throw new ArgumentNullException(nameof(fileManagerService));
             _storage = storageFacade ?? new StorageFacade([new LocalStorageProvider()]);
-            _navigationHistory = new FileExplorerNavigationHistory(_storage);
+            _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
+            _display = display ?? throw new ArgumentNullException(nameof(display));
             _localFiles = localFileSystem ?? new LocalFileSystemFacade();
-            _driveManagerService = driveManagerService ?? throw new ArgumentNullException(nameof(driveManagerService));
             _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
             _textInputService = textInputService ?? new TextInputService(_windowManager);
             _messageService = messageService ?? throw new ArgumentNullException(nameof(messageService));
@@ -186,29 +182,63 @@ namespace CryptoBook.Models
             _recentDocumentService = recentDocumentService;
             CleanupOrphanedDecryptionDirectories(
                 GetDecryptionTemporaryRoot());
-            GetDrives = _driveManagerService.WritableDrives;
-            ((INotifyCollectionChanged)_driveManagerService.WritableDrives).CollectionChanged += Drives_CollectionChanged;
+            _navigation.Attach(this);
         }
 
-        public async Task RefreshDrivesAsync(CancellationToken cancellationToken = default)
+        public Task RefreshDrivesAsync(CancellationToken cancellationToken = default) =>
+            _navigation.RefreshDrivesAsync(cancellationToken);
+
+        public Task RestoreLastDirectoryAsync(CancellationToken cancellationToken = default) =>
+            _navigation.RestoreLastDirectoryAsync(cancellationToken);
+
+        public Task<bool> NavigateAsync(string path, FileExplorerNavigationMode mode, CancellationToken cancellationToken = default) =>
+            _navigation.NavigateAsync(path, mode, cancellationToken);
+
+        public Task<bool> OpenArchiveAsync(string path, CancellationToken cancellationToken = default) =>
+            _navigation.OpenArchiveAsync(path, cancellationToken);
+
+        public Task RefreshAsync(IContainerSystemItem container, CancellationToken cancellationToken = default) =>
+            _navigation.RefreshAsync(container, cancellationToken);
+
+        void IExplorerNavigationHost.ShowDirectory(IContainerSystemItem directory, string path, string address, ISystemItem? selectedFile)
         {
-            using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                _cancellationTokenSource.Token);
-            await _driveManagerService.RefreshAsync(linkedCancellation.Token);
+            if(ArchiveStorageProvider.IsArchive(directory.Location))
+                IsFlatViewEnabled = false;
+            if(SelectedItem is IContainerSystemItem previous && !ReferenceEquals(previous, directory))
+                previous.IsSelected = false;
+
+            SelectedItem = directory;
+            SelectedListItem = null;
+            SelectedItemsSnapshot = [];
+            CurrentPath = path;
+            _hasPendingRecovery = false;
+            AddressText = address;
+            SetNavigationError(null, string.Empty, false);
+            directory.IsSelected = true;
+            directory.IsExpanded = true;
+            SelectedListItem = selectedFile;
         }
 
-        public bool CanExecute_BackCommand(object? obj) => _navigationHistory.CanGoBack;
-        public bool CanExecute_ForwardCommand(object? obj) => _navigationHistory.CanGoForward;
-        public bool CanExecute_UpCommand(object? obj) => GetCurrentParent() is not null;
-        public bool CanExecute_ApplyAddressCommand(object? obj) =>
-            !string.IsNullOrWhiteSpace(AddressText);
-        public bool CanExecute_RetryNavigationCommand(object? obj) =>
-            IsCurrentDirectoryUnavailable &&
-            !string.IsNullOrWhiteSpace(CurrentPath);
-        public bool CanExecute_CurrentDocumentCommand(object? obj) =>
-            !string.IsNullOrWhiteSpace(_documentSession.FilePath) &&
-            _storage.GetParent(_storage.Resolve(_documentSession.FilePath)) is not null;
+        void IExplorerNavigationHost.SetNavigationError(FileExplorerNavigationErrorKind? kind, string message, bool unavailable) =>
+            SetNavigationError(kind, message, unavailable);
+
+        private void SetNavigationError(FileExplorerNavigationErrorKind? kind, string message, bool unavailable)
+        {
+            LastNavigationError = kind;
+            NavigationErrorMessage = message;
+            IsCurrentDirectoryUnavailable = unavailable;
+            if(unavailable)
+            {
+                SelectedListItem = null;
+                SelectedItemsSnapshot = [];
+            }
+        }
+
+        void IExplorerNavigationHost.NotifyArchiveDirectoriesChanged() => OnPropertyChanged(nameof(ArchiveDirectories));
+
+        Task IExplorerNavigationHost.RefreshRecoveryAvailabilityAsync(CancellationToken token) =>
+            RefreshRecoveryAvailabilityAsync(token);
+
         public bool CanExecute_PasteCommand(object? obj)
         {
             if(!IsCurrentDirectoryUnavailable &&
@@ -285,10 +315,6 @@ namespace CryptoBook.Models
         {
             return obj is ISystemItem item && item.IsEditing;
         }
-        public bool CanExecute_TreeViewItemSelectedCommand(object? obj)
-        {
-            return obj is not null;
-        }
         public bool CanExecute_ListViewSelectionChangedCommand(object? obj)
         {
             return obj is not null;
@@ -298,87 +324,6 @@ namespace CryptoBook.Models
             return true;
         }
 
-
-        public async void Execute_BackCommand(object? obj)
-        {
-            string? path = _navigationHistory.BackPath;
-            if(path is not null)
-                await NavigateAsync(path, FileExplorerNavigationMode.Back);
-        }
-
-        public async void Execute_ForwardCommand(object? obj)
-        {
-            string? path = _navigationHistory.ForwardPath;
-            if(path is not null)
-                await NavigateAsync(path, FileExplorerNavigationMode.Forward);
-        }
-
-        private StorageLocation? GetCurrentParent()
-        {
-            if(_closed || string.IsNullOrWhiteSpace(CurrentPath)) return null;
-            StorageLocation location = _storage.Resolve(CurrentPath);
-            return _archives.IsClosed(location) ? null : _storage.GetParent(location);
-        }
-
-        public async void Execute_UpCommand(object? obj)
-        {
-            if(GetCurrentParent() is { } parent)
-                await NavigateAsync(_storage.Format(parent), FileExplorerNavigationMode.Standard);
-        }
-
-        public async void Execute_ApplyAddressCommand(object? obj)
-        {
-            string address = AddressText;
-            try
-            {
-                if(_archives.IsAvailable && ArchiveStorageProvider.TrySplitDisplayPath(address, out string archive, out _))
-                {
-                    if(await OpenArchiveAsync(archive))
-                        await NavigateAsync(_storage.Format(_storage.ResolveDisplayPath(_storage.Resolve(CurrentPath), address)),
-                            FileExplorerNavigationMode.Standard);
-                    return;
-                }
-                await NavigateAsync(
-                    ResolveAddressPath(address),
-                    FileExplorerNavigationMode.Standard);
-            }
-            catch(OperationCanceledException) { }
-            catch(Exception exception) { await ShowNavigationErrorAsync(address, exception.Message); }
-        }
-
-        public void Execute_CancelAddressCommand(object? obj)
-        {
-            AddressText = CurrentDisplayPath;
-        }
-
-        public async void Execute_RetryNavigationCommand(object? obj)
-        {
-            if(!string.IsNullOrWhiteSpace(CurrentPath))
-            {
-                await NavigateAsync(
-                    CurrentPath,
-                    FileExplorerNavigationMode.Standard);
-            }
-        }
-
-        public async void Execute_CurrentDocumentCommand(object? obj)
-        {
-            string? filePath = _documentSession.FilePath;
-            StorageLocation? directory = string.IsNullOrWhiteSpace(filePath)
-                ? null
-                : _storage.GetParent(_storage.Resolve(filePath));
-            if(filePath is null || directory is null)
-                return;
-
-            bool navigated = await NavigateAsync(
-                _storage.Format(directory.Value),
-                FileExplorerNavigationMode.Standard);
-            if(!navigated || SelectedItem is not IContainerSystemItem container)
-                return;
-
-            SelectedListItem = container.Children.FirstOrDefault(item =>
-                _storage.PathsEqual(item.FullPath, filePath));
-        }
 
         public async void Execute_OpenCommand(object? obj)
         {
@@ -554,8 +499,7 @@ namespace CryptoBook.Models
                     items.Select(item => item.FullPath),
                     synchronizeViewAsync: () => RefreshOperationContainersAsync(
                         items.Select(item => item.FullPath), null),
-                    prepareLocalDeletionAsync: (paths, token) =>
-                        _archives.ReleaseForDeletionAsync(paths, CurrentPath, OnArchiveSessionsClosedAsync, token));
+                    prepareLocalDeletionAsync: _navigation.ReleaseForDeletionAsync);
                 if(result.Failure is not null)
                 {
                     await _messageService.ShowMessage(
@@ -632,7 +576,7 @@ namespace CryptoBook.Models
             }
             catch(OperationCanceledException) { return; }
             catch(Exception e) { Debug.WriteLine(e); }
-            if(!_storage.PathsEqual(directory, CurrentPath)) return;
+            if(_closed || token.IsCancellationRequested || !_storage.PathsEqual(directory, CurrentPath)) return;
             _hasPendingRecovery = available;
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
@@ -701,7 +645,7 @@ namespace CryptoBook.Models
                     result.CompletedCount,
                     result.SkippedCount,
                     Environment.NewLine,
-                    GetDisplayPath(destinationDirectory));
+                    _display.FormatPath(destinationDirectory));
                 if(!result.Success)
                 {
                     string failures = string.Join(
@@ -966,38 +910,6 @@ namespace CryptoBook.Models
                     ex.Message);
             }
         }
-        public async Task RefreshAsync(IContainerSystemItem container, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                await RefreshContainerAsync(container, cancellationToken);
-                if(!_closed && _storage.PathsEqual(container.FullPath, CurrentPath))
-                    ClearNavigationFailure();
-            }
-            catch(OperationCanceledException)
-            {
-                if(!_closed)
-                    SetNavigationFailure(FileExplorerNavigationErrorKind.OperationCanceled, false);
-            }
-            catch(Exception ex)
-            {
-                if(_closed) return;
-                if(_storage.PathsEqual(container.FullPath, CurrentPath))
-                {
-                    await HandleNavigationFailureAsync(
-                        CurrentPath,
-                        FileExplorerNavigationErrorClassifier.Classify(
-                            ex,
-                            CurrentPath));
-                }
-                else
-                {
-                    await _messageService.ShowMessage(
-                        LocalizationManager.GetString("Explorer.RefreshError"),
-                        ex.Message);
-                }
-            }
-        }
         public async void Execute_CancelRenameCommand(object? obj)
         {
             var id = await _messageService.ShowMessage(
@@ -1012,440 +924,11 @@ namespace CryptoBook.Models
                 systemItem.IsEditing = false;
             }
         }
-        public async void Execute_TreeViewItemSelectedCommand(object? obj)
-        {
-            if(obj is not IContainerSystemItem container)
-                return;
-
-            // List/address navigation selects the matching tree node after
-            // CurrentPath has already changed. SelectedItemChanged must not
-            // start the same navigation and collection refresh a second time.
-            if(IsRedundantTreeSelection(
-                _storage,
-                container,
-                SelectedItem,
-                CurrentPath,
-                IsCurrentDirectoryUnavailable))
-            {
-                return;
-            }
-
-            // Выбор узла не меняет IsExpanded: раскрытием управляет сам TreeView.
-            await NavigateAsync(
-                container.FullPath,
-                FileExplorerNavigationMode.Standard);
-        }
-
-        internal static bool IsRedundantTreeSelection(
-            IStorageFacade storage,
-            IContainerSystemItem candidate,
-            ISystemItem? selectedItem,
-            string currentPath,
-            bool isCurrentDirectoryUnavailable) =>
-            !isCurrentDirectoryUnavailable &&
-            ReferenceEquals(selectedItem, candidate) &&
-            storage.PathsEqual(candidate.FullPath, currentPath);
-
         public async void Execute_ListViewItemDoubleClickCommand(object? obj)
         {
             ISystemItem? item = _selection.GetSingleItem(obj);
             if(item is not null)
                 await OpenSelectionAsync(item);
-        }
-
-        public Task<bool> NavigateAsync(
-            string path,
-            FileExplorerNavigationMode mode,
-            CancellationToken cancellationToken = default)
-        {
-            bool openArchive = _archives.IsAvailable && StorageLocation.TryParse(path, out var source) && source.IsLocal &&
-                ArchivePathPolicy.IsSupportedArchive(source.OpaqueId) && _localFiles.FileExists(source.OpaqueId);
-            return NavigateCoreAsync(path, mode, openArchive, cancellationToken);
-        }
-
-        private async Task<bool> NavigateCoreAsync(
-            string path, FileExplorerNavigationMode mode, bool openArchive, CancellationToken cancellationToken)
-        {
-            if(_closed) return false;
-            if(string.IsNullOrWhiteSpace(path))
-            {
-                await ShowNavigationErrorAsync(
-                    path,
-                    LocalizationManager.GetString(
-                        "Explorer.DirectoryPathRequired"));
-                return false;
-            }
-            var lockTaken = false;
-            try
-            {
-                using var linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(
-                    cancellationToken,
-                    _cancellationTokenSource.Token);
-                CancellationToken token = linkedCancellation.Token;
-
-                await _gate.WaitAsync(token);
-                lockTaken = true;
-
-                if(openArchive)
-                {
-                    var root = await OpenArchiveRootAsync(path, token);
-                    if(root is null) return false;
-                    path = _storage.Format(root.Value);
-                }
-                StorageLocation requestedLocation = _storage.Resolve(path);
-                if(ArchiveStorageProvider.IsArchive(requestedLocation)) IsFlatViewEnabled = false;
-                StorageItemMetadata? targetMetadata = await _storage.GetMetadataAsync(
-                    requestedLocation,
-                    token);
-                string targetPath = _storage.Format(
-                    targetMetadata?.Location ?? requestedLocation);
-                IContainerSystemItem container = await ResolveDirectoryContainerAsync(
-                    targetPath,
-                    token);
-                if(container.IsLoaded)
-                {
-                    // Повторная навигация обязана проверить каталог на диске,
-                    // иначе ранее загруженный снимок маскирует его исчезновение.
-                    await RefreshContainerAsync(container, token);
-                }
-                else
-                {
-                    await _refresh.EnsureLoadedAsync(container, IsHiddenFilesVisible, token);
-                }
-
-                string? previousPath = string.IsNullOrWhiteSpace(CurrentPath)
-                    ? null
-                    : CurrentPath;
-                _navigationHistory.Commit(previousPath, targetPath, mode);
-
-                if(SelectedItem is IContainerSystemItem previousContainer &&
-                   !ReferenceEquals(previousContainer, container))
-                {
-                    previousContainer.IsSelected = false;
-                }
-
-                SelectedItem = container;
-                SelectedListItem = null;
-                SelectedItemsSnapshot = Array.Empty<ISystemItem>();
-                CurrentPath = targetPath;
-                _hasPendingRecovery = false;
-                AddressText = GetDisplayPath(targetPath);
-                ClearNavigationFailure();
-                container.IsSelected = true;
-                container.IsExpanded = true;
-                ObserveCurrentContainerAvailability(container);
-                string? persistentDirectory = ArchiveStorageProvider.IsArchive(requestedLocation)
-                    ? _archives.PersistentDirectory(requestedLocation) : targetPath;
-                if(persistentDirectory is not null)
-                    Properties.Settings.Default.LastDirectory_FileExplorer = persistentDirectory;
-                await RefreshRecoveryAvailabilityAsync(token);
-                System.Windows.Input.CommandManager.InvalidateRequerySuggested();
-                return true;
-            }
-            catch(OperationCanceledException)
-            {
-                if(!_closed && !IsCurrentDirectoryUnavailable)
-                {
-                    SetNavigationFailure(
-                        FileExplorerNavigationErrorKind.OperationCanceled,
-                        false);
-                }
-                if(!openArchive && cancellationToken.IsCancellationRequested)
-                    throw;
-                return false;
-            }
-            catch(Exception ex)
-            {
-                if(_closed) return false;
-                await HandleNavigationFailureAsync(
-                    path,
-                    FileExplorerNavigationErrorClassifier.Classify(
-                        ex,
-                        path));
-                return false;
-            }
-            finally
-            {
-                if(lockTaken)
-                    _gate.Release();
-            }
-        }
-
-        public async Task RestoreLastDirectoryAsync(
-            CancellationToken cancellationToken = default)
-        {
-            string savedPath = Properties.Settings.Default.LastDirectory_FileExplorer;
-            if(!string.IsNullOrWhiteSpace(savedPath) &&
-               await NavigateAsync(
-                   savedPath,
-                   FileExplorerNavigationMode.Restore,
-                   cancellationToken))
-            {
-                return;
-            }
-
-            string? firstDrivePath = GetDrives.FirstOrDefault()?.FullPath;
-            if(!string.IsNullOrWhiteSpace(firstDrivePath))
-            {
-                await NavigateAsync(
-                    firstDrivePath,
-                    FileExplorerNavigationMode.Restore,
-                    cancellationToken);
-            }
-        }
-
-        private async Task<IContainerSystemItem> ResolveDirectoryContainerAsync(
-            string path,
-            CancellationToken cancellationToken)
-        {
-            StorageLocation target = _storage.Resolve(path);
-            var ancestry = new Stack<StorageLocation>();
-            StorageLocation rootLocation = target;
-            StorageLocation? parent;
-            while((parent = _storage.GetParent(rootLocation)) is not null &&
-                parent.Value.ProviderId == rootLocation.ProviderId &&
-                !ExplorerArchiveService.CrossesSessionBoundary(rootLocation, parent.Value))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                ancestry.Push(rootLocation);
-                rootLocation = parent.Value;
-            }
-
-            IEnumerable<IContainerSystemItem> roots = ArchiveStorageProvider.IsArchive(target)
-                ? ArchiveDirectories : GetDrives.OfType<IContainerSystemItem>();
-            IContainerSystemItem root = roots
-                .FirstOrDefault(item => _storage.AreEquivalent(
-                    _storage.Resolve(item.FullPath),
-                    rootLocation))
-                ?? throw new DirectoryNotFoundException(
-                    LocalizationManager.Format(
-                        "Explorer.RootPathNotFound",
-                        GetDisplayPath(path)));
-
-            IContainerSystemItem current = root;
-            while(ancestry.Count > 0)
-            {
-                StorageLocation childLocation = ancestry.Pop();
-                await _refresh.EnsureLoadedAsync(current, IsHiddenFilesVisible, cancellationToken);
-
-                current.IsExpanded = true;
-                IContainerSystemItem? existing = current.Children
-                    .OfType<IContainerSystemItem>()
-                    .FirstOrDefault(item => _storage.AreEquivalent(
-                        _storage.Resolve(item.FullPath),
-                        childLocation));
-
-                if(existing is null)
-                {
-                    // A directory may have been created while its physical parent
-                    // was inactive (for example, while browsing an archive).
-                    await RefreshContainerAsync(current, cancellationToken);
-                    existing = current.Children.OfType<IContainerSystemItem>().FirstOrDefault(item =>
-                        _storage.AreEquivalent(_storage.Resolve(item.FullPath), childLocation));
-                    if(existing is null) throw new DirectoryNotFoundException(
-                        _storage.FormatDisplayPath(childLocation));
-                }
-
-                current = existing;
-            }
-
-            return current;
-        }
-
-        private Task<Guid> ShowNavigationErrorAsync(
-            string path,
-            string error) =>
-            _messageService.ShowMessage(
-                LocalizationManager.GetString(
-                    "Explorer.OpenDirectoryError"),
-                LocalizationManager.Format(
-                    "Explorer.OpenDirectoryFailed",
-                    GetDisplayPath(path),
-                    Environment.NewLine,
-                    error));
-
-        private string GetDisplayPath(string path)
-        {
-            if(string.IsNullOrWhiteSpace(path))
-                return path;
-
-            try
-            {
-                return _storage.FormatDisplayPath(_storage.Resolve(path));
-            }
-            catch(ArgumentException)
-            {
-                return path;
-            }
-            catch(NotSupportedException)
-            {
-                return path;
-            }
-            catch(FormatException)
-            {
-                return path;
-            }
-            catch(DirectoryNotFoundException)
-            {
-                // The archive can be released before WPF finishes switching folders.
-                return path;
-            }
-        }
-
-        private string ResolveAddressPath(string address)
-        {
-            if(string.IsNullOrWhiteSpace(address) ||
-               string.IsNullOrWhiteSpace(CurrentPath) ||
-               address.Contains("://", StringComparison.Ordinal))
-            {
-                return address;
-            }
-
-            StorageLocation current = _storage.Resolve(CurrentPath);
-            if(ArchiveStorageProvider.IsArchive(current))
-                return _storage.Format(_storage.ResolveDisplayPath(current, address));
-            if(current.IsLocal || LooksLikeLocalPath(address))
-                return address;
-
-            StorageLocation location = _storage.ResolveDisplayPath(
-                current,
-                address);
-            return _storage.Format(location);
-        }
-
-        private static bool LooksLikeLocalPath(string path) =>
-            Path.IsPathFullyQualified(path) || path.StartsWith("\\\\", StringComparison.Ordinal);
-
-        private async Task HandleNavigationFailureAsync(
-            string path,
-            FileExplorerNavigationErrorKind kind)
-        {
-            bool affectsCurrentDirectory =
-                !string.IsNullOrWhiteSpace(CurrentPath) &&
-                _storage.PathsEqual(path, CurrentPath) &&
-                kind != FileExplorerNavigationErrorKind.OperationCanceled;
-            string errorMessage = GetNavigationErrorMessage(kind);
-            if(affectsCurrentDirectory || !IsCurrentDirectoryUnavailable)
-                SetNavigationFailure(kind, affectsCurrentDirectory);
-
-            if(!affectsCurrentDirectory)
-                await ShowNavigationErrorAsync(path, errorMessage);
-        }
-
-        private void SetNavigationFailure(
-            FileExplorerNavigationErrorKind kind,
-            bool currentDirectoryUnavailable)
-        {
-            LastNavigationError = kind;
-            NavigationErrorMessage = GetNavigationErrorMessage(kind);
-            if(currentDirectoryUnavailable)
-            {
-                IsCurrentDirectoryUnavailable = true;
-                SelectedListItem = null;
-                SelectedItemsSnapshot = Array.Empty<ISystemItem>();
-            }
-        }
-
-        private static string GetNavigationErrorMessage(
-            FileExplorerNavigationErrorKind kind) =>
-            LocalizationManager.GetString(
-                kind switch
-                {
-                    FileExplorerNavigationErrorKind.AccessDenied =>
-                        "Explorer.Navigation.AccessDenied",
-                    FileExplorerNavigationErrorKind.DriveNotReady =>
-                        "Explorer.Navigation.DriveNotReady",
-                    FileExplorerNavigationErrorKind.NetworkResourceUnavailable =>
-                        "Explorer.Navigation.NetworkUnavailable",
-                    FileExplorerNavigationErrorKind.OperationCanceled =>
-                        "Explorer.Navigation.OperationCanceled",
-                    _ => "Explorer.Navigation.DirectoryNotFound"
-                });
-
-        private void ClearNavigationFailure()
-        {
-            LastNavigationError = null;
-            NavigationErrorMessage = string.Empty;
-            IsCurrentDirectoryUnavailable = false;
-        }
-
-        private void ObserveCurrentContainerAvailability(
-            IContainerSystemItem container)
-        {
-            if(_currentRootAvailabilitySource is not null)
-                _currentRootAvailabilitySource.PropertyChanged -= CurrentRoot_PropertyChanged;
-            ISystemItem root = container;
-            while(root.Parent is ISystemItem parentItem)
-                root = parentItem;
-            _currentRootAvailabilitySource = root as IDriveItem;
-            if(_currentRootAvailabilitySource is not null)
-                _currentRootAvailabilitySource.PropertyChanged += CurrentRoot_PropertyChanged;
-
-            if(_currentContainerAvailabilitySource is not null)
-            {
-                _currentContainerAvailabilitySource.CollectionChanged -=
-                    CurrentContainerAvailabilitySource_CollectionChanged;
-            }
-
-            _currentContainerAvailabilitySource = container.Parent is
-                IContainerSystemItem parent
-                    ? (INotifyCollectionChanged)parent.Children
-                    : (INotifyCollectionChanged)GetDrives;
-            _currentContainerAvailabilitySource.CollectionChanged +=
-                CurrentContainerAvailabilitySource_CollectionChanged;
-            CheckCurrentRootAvailability();
-        }
-
-        private void Drives_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
-            CheckCurrentRootAvailability();
-
-        private void CurrentRoot_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if(string.IsNullOrEmpty(e.PropertyName) ||
-               e.PropertyName is nameof(ISystemItem.Capabilities) or nameof(ISystemItem.StatusText))
-                CheckCurrentRootAvailability();
-        }
-
-        private void CheckCurrentRootAvailability()
-        {
-            if(_currentRootAvailabilitySource is not IDriveItem root ||
-               string.IsNullOrWhiteSpace(CurrentPath))
-                return;
-            if(!GetDrives.Contains(root))
-            {
-                SetNavigationFailure(FileExplorerNavigationErrorKind.DriveNotReady, true);
-            }
-            else if(!root.Location.IsLocal &&
-                    !root.Capabilities.HasFlag(StorageProviderCapabilities.Browse))
-            {
-                SetNavigationFailure(
-                    string.Equals(root.StatusText, "unauthorized", StringComparison.OrdinalIgnoreCase)
-                        ? FileExplorerNavigationErrorKind.AccessDenied
-                        : FileExplorerNavigationErrorKind.DriveNotReady,
-                    true);
-            }
-        }
-
-        private void CurrentContainerAvailabilitySource_CollectionChanged(
-            object? sender,
-            NotifyCollectionChangedEventArgs e)
-        {
-            if(SelectedItem is not IContainerSystemItem current ||
-               string.IsNullOrWhiteSpace(CurrentPath))
-            {
-                return;
-            }
-
-            IEnumerable<ISystemItem> siblings = current.Parent is
-                IContainerSystemItem parent
-                    ? parent.Children.Concat(ArchiveDirectories.Where(directory => ReferenceEquals(directory.Parent, parent)))
-                    : GetDrives.Cast<ISystemItem>();
-            if(siblings.Any(item => _storage.PathsEqual(item.FullPath, CurrentPath)))
-                return;
-
-            SetNavigationFailure(
-                FileExplorerNavigationErrorKind.DirectoryNotFound,
-                true);
         }
 
         private async Task OpenSelectionAsync(ISystemItem item)
@@ -1523,6 +1006,7 @@ namespace CryptoBook.Models
         }
         public void Execute_Close(object? obj)
         {
+            _navigation.Dispose();
             _cancellationTokenSource.Cancel();
             _windowManager.CloseWindow(WindowId);
         }
@@ -1576,20 +1060,10 @@ namespace CryptoBook.Models
         }
         public void Execute_Closed(object? obj)
         {
+            if(_closed) return;
             _closed = true;
+            _navigation.Dispose();
             _selection.Dispose();
-            ((INotifyCollectionChanged)_driveManagerService.WritableDrives).CollectionChanged -= Drives_CollectionChanged;
-            if(_currentRootAvailabilitySource is not null)
-            {
-                _currentRootAvailabilitySource.PropertyChanged -= CurrentRoot_PropertyChanged;
-                _currentRootAvailabilitySource = null;
-            }
-            if(_currentContainerAvailabilitySource is not null)
-            {
-                _currentContainerAvailabilitySource.CollectionChanged -=
-                    CurrentContainerAvailabilitySource_CollectionChanged;
-                _currentContainerAvailabilitySource = null;
-            }
             _cancellationTokenSource.Cancel();
             _archives.Dispose();
             _cancellationTokenSource.Dispose();
@@ -1939,7 +1413,7 @@ namespace CryptoBook.Models
             var context = new ReadOnlyDictionary<string, object?>(
                 new Dictionary<string, object?>
                 {
-                    ["sourcePath"] = GetDisplayPath(sourcePath),
+                    ["sourcePath"] = _display.FormatPath(sourcePath),
                     ["canReplaceSource"] = FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.Write) &&
                         FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.Delete),
                     ["originalExtension"] = prepared.OriginalExtension,
@@ -2311,7 +1785,7 @@ namespace CryptoBook.Models
                     replacement) +
                 Environment.NewLine +
                 Environment.NewLine +
-                GetDisplayPath(sourcePath);
+                _display.FormatPath(sourcePath);
             if(!decrypt)
             {
                 warning += Environment.NewLine +
@@ -2327,13 +1801,7 @@ namespace CryptoBook.Models
             return _messageService.ShowConfirmation(messageId);
         }
 
-        private async Task RefreshContainerAsync(IContainerSystemItem container, CancellationToken token)
-        {
-            await _refresh.RefreshAsync(container, IsHiddenFilesVisible, token);
-            await WaitForFileExplorerRenderAsync(token);
-            if(_storage.PathsEqual(container.FullPath, CurrentPath))
-                await RefreshRecoveryAvailabilityAsync(token);
-        }
+        Task IExplorerNavigationHost.WaitForRenderAsync(CancellationToken token) => WaitForFileExplorerRenderAsync(token);
 
         private async Task WaitForFileExplorerRenderAsync(CancellationToken token)
         {

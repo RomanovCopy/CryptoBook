@@ -169,25 +169,25 @@ public sealed class FileExplorerTreeViewInteractionTests
         var current = CreateDirectory(@"C:\Work");
         var storage = new StorageFacade([new LocalStorageProvider()]);
 
-        Assert.True(FileExplorerModel.IsRedundantTreeSelection(
+        Assert.True(ExplorerNavigationService.IsRedundantTreeSelection(
             storage,
             current,
             current,
             @"C:\Work\",
             isCurrentDirectoryUnavailable: false));
-        Assert.False(FileExplorerModel.IsRedundantTreeSelection(
+        Assert.False(ExplorerNavigationService.IsRedundantTreeSelection(
             storage,
             current,
             CreateDirectory(@"C:\Other"),
             @"C:\Work",
             isCurrentDirectoryUnavailable: false));
-        Assert.False(FileExplorerModel.IsRedundantTreeSelection(
+        Assert.False(ExplorerNavigationService.IsRedundantTreeSelection(
             storage,
             current,
             current,
             @"C:\Other",
             isCurrentDirectoryUnavailable: false));
-        Assert.False(FileExplorerModel.IsRedundantTreeSelection(
+        Assert.False(ExplorerNavigationService.IsRedundantTreeSelection(
             storage,
             current,
             current,

@@ -140,6 +140,13 @@ public sealed class ArchiveExplorerWindowTests
             var nestedRoot = Assert.IsAssignableFrom<IContainerSystemItem>(vm.SelectedItem);
             Assert.Same(outerRoot, nestedRoot.Parent);
             Assert.Equal("note", Assert.Single(nestedRoot.Children.OfType<IFileItem>()).Name);
+            string nestedAddress = vm.CurrentDisplayPath;
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.UpCommand).ExecuteAsync();
+            Assert.Same(outerRoot, vm.SelectedItem);
+            vm.AddressText = nestedAddress;
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+            Assert.Same(nestedRoot, vm.SelectedItem);
+            Assert.Equal(2, vm.ArchiveDirectories.Count);
             string snapshot = provider.SourcePath(nestedRoot.Location);
             recycle.BeforeRecycle = () => vm.CurrentPath;
             vm.DeleteCommand.Execute(source);
@@ -250,6 +257,7 @@ public sealed class ArchiveExplorerWindowTests
             try
             {
                 Assert.NotSame(scope.Resolve<ExplorerArchiveService>(), DiScope.GetScope(otherWindow)!.Resolve<ExplorerArchiveService>());
+                Assert.NotSame(scope.Resolve<ExplorerNavigationService>(), DiScope.GetScope(otherWindow)!.Resolve<ExplorerNavigationService>());
                 otherWindow.Show();
                 await UntilAsync(() => other.CurrentPath == directory.Path);
                 Assert.Empty(other.ArchiveDirectories);
@@ -267,6 +275,8 @@ public sealed class ArchiveExplorerWindowTests
                 Assert.False(archives.IsMounted(otherRoot.Location));
                 Assert.Empty(other.ArchiveDirectories);
                 Assert.False(other.OpenArchiveCommand.CanExecute(otherFile));
+                Assert.False(other.BackCommand.CanExecute(null));
+                Assert.True(vm.BackCommand.CanExecute(null));
             }
             finally { if(otherWindow.IsVisible) otherWindow.Close(); }
             Assert.True(archives.IsMounted(archiveDirectory.Location));
@@ -369,12 +379,25 @@ public sealed class ArchiveExplorerWindowTests
             vm.ForwardCommand.Execute(null);
             await UntilAsync(() => vm.CurrentPath == root);
             vm.AddressText = archive + "!/Документы";
-            vm.ApplyAddressCommand.Execute(null);
-            await UntilAsync(() => vm.CurrentPath == inner.FullPath);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+            Assert.Equal(inner.FullPath, vm.CurrentPath);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.BackCommand).ExecuteAsync();
+            Assert.Equal(root, vm.CurrentPath);
+            Assert.True(vm.ForwardCommand.CanExecute(null));
+            vm.AddressText = archive + "!/missing-directory";
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+            Assert.Single(messages.Errors);
+            Assert.Equal(root, vm.CurrentPath);
+            Assert.True(vm.ForwardCommand.CanExecute(null));
+            messages.Errors.Clear();
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ForwardCommand).ExecuteAsync();
+            Assert.Equal(inner.FullPath, vm.CurrentPath);
             vm.AddressText = archive + "!/../outside";
-            vm.ApplyAddressCommand.Execute(null);
-            await UntilAsync(() => messages.Errors.Count == 1);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+            Assert.Single(messages.Errors);
             Assert.Contains(ArchivePathPolicy.Text("UnsafePath"), messages.Errors[0]);
+            Assert.Equal(inner.FullPath, vm.CurrentPath);
+            Assert.Same(inner, vm.SelectedItem);
             messages.Errors.Clear();
             Assert.True(await model.NavigateAsync(inner.FullPath, FileExplorerNavigationMode.Standard));
             vm.FilterText = "Текст";
@@ -383,11 +406,14 @@ public sealed class ArchiveExplorerWindowTests
             vm.CopyCommand.Execute(new[] { file });
             string destination = Directory.CreateDirectory(Path.Combine(directory.Path, "Извлечено")).FullName;
             Assert.True(await model.NavigateAsync(destination, FileExplorerNavigationMode.Standard));
+            Assert.Equal(destination, vm.CurrentPath);
             Assert.True(vm.PasteCommand.CanExecute(null));
             vm.PasteCommand.Execute(null);
             await UntilAsync(() => File.Exists(Path.Combine(destination, "Текст.txt")));
             Assert.Equal("Просмотр внутри архива 🔐", await File.ReadAllTextAsync(Path.Combine(destination, "Текст.txt")));
             await UntilAsync(() => !app.Windows.OfType<ProgressWindow>().Any());
+            Assert.Equal(destination, vm.CurrentPath);
+            Assert.True(vm.PasteCommand.CanExecute(null));
             bool conflictShown = false;
             var conflictTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) =>
             {
@@ -401,7 +427,9 @@ public sealed class ArchiveExplorerWindowTests
             try
             {
                 vm.PasteCommand.Execute(null);
-                await UntilAsync(() => Directory.GetFiles(destination, "*.txt").Length == 2 && !app.Windows.OfType<ProgressWindow>().Any());
+                await UntilAsync(() => Directory.GetFiles(destination, "*.txt").Length == 2 && !app.Windows.OfType<ProgressWindow>().Any(),
+                    "Second paste did not complete.", () => $"Conflict shown: {conflictShown}. Current path: {vm.CurrentDisplayPath}. " +
+                        $"Destination files: {Directory.GetFiles(destination).Length}. Errors: {string.Join(", ", messages.Errors)}");
             }
             finally { conflictTimer.Stop(); }
             Assert.True(conflictShown);

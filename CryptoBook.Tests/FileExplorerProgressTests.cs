@@ -266,6 +266,13 @@ public sealed class FileExplorerProgressTests
             };
             services[typeof(ExplorerArchiveService)] = new ExplorerArchiveService(storage, Progress,
                 Stub<IWindowManager>(), (IMessageService)services[typeof(IMessageService)]);
+            var display = new StoragePathDisplayService(storage);
+            services[typeof(StoragePathDisplayService)] = display;
+            var navigation = new ExplorerNavigationService((IDriveManagerService)services[typeof(IDriveManagerService)],
+                storage, new LocalFileSystemFacade(), display, (ExplorerRefreshService)services[typeof(ExplorerRefreshService)],
+                (ExplorerArchiveService)services[typeof(ExplorerArchiveService)], Stub<ISystemItemCreateService>(),
+                Stub<IDocumentSession>(), (IMessageService)services[typeof(IMessageService)]);
+            services[typeof(ExplorerNavigationService)] = navigation;
             ConstructorInfo constructor = Assert.Single(typeof(FileExplorerModel).GetConstructors());
             Model = (FileExplorerModel)constructor.Invoke(constructor.GetParameters().Select(parameter =>
                 services.TryGetValue(parameter.ParameterType, out object? service) ? service :
@@ -277,7 +284,7 @@ public sealed class FileExplorerProgressTests
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
                 (IMessageService)services[typeof(IMessageService)], Stub<IFilePropertiesService>(),
                 Stub<IWindowManager>(), new WindowContext(new Dictionary<string, object?>()),
-                storage, selection);
+                storage, selection, navigation);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem

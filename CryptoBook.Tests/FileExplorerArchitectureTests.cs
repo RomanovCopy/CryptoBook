@@ -465,12 +465,14 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook", "Services", "ExplorerRefreshService.cs"));
         string archiveSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "ExplorerArchiveService.cs"));
+        string navigationSource = File.ReadAllText(FindRepositoryFile(
+            "CryptoBook", "Services", "ExplorerNavigationService.cs"));
         string coordinatorSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook",
             "Services",
             "FileOperationCoordinator.cs"));
 
-        foreach(string source in new[] { modelSource, selectionSource, refreshSource, archiveSource, coordinatorSource })
+        foreach(string source in new[] { modelSource, selectionSource, refreshSource, archiveSource, navigationSource, coordinatorSource })
         {
             Assert.DoesNotContain("Path.Get", source);
             Assert.DoesNotContain("Path.Combine", source);
@@ -536,10 +538,6 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook",
             "Views",
             "FileExplorer.xaml"));
-        string modelSource = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "Models",
-            "FileExplorerModel.cs"));
 
         Assert.Contains(
             "SelectedItem.DisplayPath, ElementName=listview",
@@ -554,12 +552,6 @@ public sealed class FileExplorerArchitectureTests
         Assert.DoesNotContain(
             "Text=\"{Binding PickerSelectionPath}\"",
             viewSource);
-        Assert.Contains(
-            "AddressText = GetDisplayPath(targetPath);",
-            modelSource);
-        Assert.Contains(
-            "ResolveDisplayPath(",
-            modelSource);
     }
 
     [Fact]

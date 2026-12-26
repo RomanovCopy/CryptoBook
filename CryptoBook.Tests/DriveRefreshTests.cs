@@ -1,7 +1,6 @@
 using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 using CryptoBook.Services;
-using CryptoBook.ViewModels;
 
 using System.Reflection;
 using System.Windows.Threading;
@@ -10,6 +9,7 @@ using Xunit;
 
 namespace CryptoBook.Tests;
 
+[Collection("Settings UI")]
 public sealed class DriveRefreshTests
 {
     [Theory]
@@ -145,34 +145,27 @@ public sealed class DriveRefreshTests
     [WpfFact]
     public async Task ExplorerLoaded_WaitsForFreshDrivesBeforeRestoringLastDirectory()
     {
-        IFileExplorerModel model = DispatchProxy.Create<IFileExplorerModel, ExplorerModelProxy>();
-        var state = (ExplorerModelProxy)model;
-        IFavoriteDirectoriesViewModel favorites =
-            DispatchProxy.Create<IFavoriteDirectoriesViewModel, PassiveProxy>();
-        var storage = new StorageFacade([new LocalStorageProvider()]);
-        using var selection = new ExplorerSelectionService(storage);
-        var viewModel = new FileExplorerViewModel(
-            model,
-            favorites,
-            DispatchProxy.Create<IFilePreviewViewModel, PassiveProxy>(),
-            DispatchProxy.Create<IFileExplorerFlatViewService, PassiveProxy>(),
-            DispatchProxy.Create<IMessageService, PassiveProxy>(),
-            DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
-            DispatchProxy.Create<IWindowManager, PassiveProxy>(),
-            new WindowContext(new Dictionary<string, object?>()), storage, selection);
-        try
+        using var explorer = new FileExplorerDeviceAvailabilityTests.ExplorerFixture();
+        string saved = WpdLocatorCodec.Encode("phone", "/Download/Reports").ToString();
+        CryptoBook.Properties.Settings.Default.LastDirectory_FileExplorer = saved;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        explorer.Bridge.BeforeDiscovery = token =>
         {
-            viewModel.Loaded.Execute(null);
-            Assert.True(state.RefreshRequested);
-            Assert.False(state.DirectoryRestored.Task.IsCompleted);
+            started.TrySetResult();
+            return ready.Task.WaitAsync(token);
+        };
 
-            state.DrivesRefreshed.SetResult();
-            await state.DirectoryRestored.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        finally
-        {
-            viewModel.Closed.Execute(null);
-        }
+        Task loading = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.Loaded).ExecuteAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(loading.IsCompleted);
+        Assert.Empty(explorer.Bridge.MetadataRequests);
+        Assert.Empty(explorer.ViewModel.CurrentPath);
+        ready.SetResult();
+        await loading.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(saved, explorer.ViewModel.CurrentPath);
+        Assert.False(explorer.ViewModel.BackCommand.CanExecute(null));
     }
 
     [Fact]
@@ -414,43 +407,6 @@ public sealed class DriveRefreshTests
                 nameof(IStorageFacade.GetComparisonKey) => storage.GetComparisonKey((StorageLocation)args![0]!),
                 _ => throw new NotSupportedException(targetMethod?.Name)
             };
-    }
-
-    public class ExplorerModelProxy: PassiveProxy
-    {
-        public bool RefreshRequested { get; private set; }
-        public TaskCompletionSource DrivesRefreshed { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource DirectoryRestored { get; } =
-            new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            if(targetMethod?.Name == nameof(IFileExplorerModel.RefreshDrivesAsync))
-            {
-                RefreshRequested = true;
-                return DrivesRefreshed.Task;
-            }
-            if(targetMethod?.Name == nameof(IFileExplorerModel.RestoreLastDirectoryAsync))
-            {
-                DirectoryRestored.SetResult();
-                return Task.CompletedTask;
-            }
-            return base.Invoke(targetMethod, args);
-        }
-    }
-
-    public class PassiveProxy: DispatchProxy
-    {
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            Type returnType = targetMethod!.ReturnType;
-            if(returnType == typeof(Task))
-                return Task.CompletedTask;
-            return returnType.IsValueType && returnType != typeof(void)
-                ? Activator.CreateInstance(returnType)
-                : null;
-        }
     }
 
     private sealed class RootFactory: ISystemItemCreateService

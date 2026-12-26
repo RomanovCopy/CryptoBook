@@ -99,6 +99,59 @@ public sealed class FileExplorerOpenWithWindowTests
     });
 
     [WpfFact]
+    public Task CurrentDocument_UpdatesCommandAndSelectsTheFileInTheVisibleList() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dictionaries = InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string start = Path.Combine(directory.Path, "start.txt");
+        string folder = Directory.CreateDirectory(Path.Combine(directory.Path, "Папка")).FullName;
+        string target = Path.Combine(folder, "Документ.txt");
+        File.WriteAllText(start, "start");
+        File.WriteAllText(target, "target");
+        using var container = new Startup().ConfigureServices(app);
+        var windows = container.Resolve<IWindowManager>();
+        Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
+        {
+            [FileExplorerService.InitialDirectoryContextKey] = "local://" + start
+        });
+        var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
+        var vm = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+        var document = container.Resolve<IDocumentSession>();
+        try
+        {
+            window.Show();
+            await WaitForAsync(() => vm.CurrentPath == directory.Path);
+            var command = Assert.IsAssignableFrom<IAsyncCommand>(vm.CurrentDocumentCommand);
+            Assert.False(command.CanExecute(null));
+            int changes = 0;
+            command.CanExecuteChanged += (_, _) => changes++;
+            document.Rename(target);
+            Assert.True(changes > 0);
+            Assert.True(command.CanExecute(null));
+            await command.ExecuteAsync();
+            var list = Assert.IsType<ListView>(window.FindName("listview"));
+            await WaitForAsync(() => (list.SelectedItem as IFileItem)?.FullPath == target);
+            Assert.Same(vm.SelectedListItem, list.SelectedItem);
+            Assert.Equal(folder, vm.CurrentPath);
+            Assert.Equal(folder, vm.AddressText);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.BackCommand).ExecuteAsync();
+            Assert.Equal(directory.Path, vm.CurrentPath);
+            Assert.Null(list.SelectedItem);
+            window.Close();
+            changes = 0;
+            document.Close();
+            Assert.Equal(0, changes);
+            Assert.False(command.CanExecute(null));
+        }
+        finally
+        {
+            if(window.IsVisible) window.Close();
+            foreach(var dictionary in dictionaries)
+                app.Resources.MergedDictionaries.Remove(dictionary);
+        }
+    });
+
+    [WpfFact]
     public Task Copy_ProgressStaysOpenUntilTheFlatListIsRendered() => WpfTestApplication.RunAsync(async app =>
     {
         var dictionaries = InstallWindowResources(app);

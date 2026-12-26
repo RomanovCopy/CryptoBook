@@ -39,12 +39,6 @@ namespace CryptoBook.Interfaces
             CancellationToken cancellationToken = default);
         Task<bool> OpenArchiveAsync(string path, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
-        bool CanExecute_BackCommand(object? obj);
-        bool CanExecute_ForwardCommand(object? obj);
-        bool CanExecute_UpCommand(object? obj);
-        bool CanExecute_ApplyAddressCommand(object? obj);
-        bool CanExecute_RetryNavigationCommand(object? obj);
-        bool CanExecute_CurrentDocumentCommand(object? obj);
         Task OpenFolderWithAsync(string path, string verb);
         bool CanExecute_PasteCommand(object? obj);
         bool CanExecute_SortedCommand(object? obj);
@@ -57,18 +51,10 @@ namespace CryptoBook.Interfaces
         bool CanExecute_RenameCommand(object? obj);
         bool CanExecute_DropCommand(object? obj);
         bool CanExecute_CancelRenameCommand(object? obj);
-        bool CanExecute_TreeViewItemSelectedCommand (object? obj);
         bool CanExecute_ListViewSelectionChangedCommand(object? obj);
         bool CanExecute_WindowSizeChanged(object? obj);
 
 
-        void Execute_BackCommand(object? obj);
-        void Execute_ForwardCommand(object? obj);
-        void Execute_UpCommand(object? obj);
-        void Execute_ApplyAddressCommand(object? obj);
-        void Execute_CancelAddressCommand(object? obj);
-        void Execute_RetryNavigationCommand(object? obj);
-        void Execute_CurrentDocumentCommand(object? obj);
         void Execute_OpenCommand(object? obj);
         void Execute_OpenWithCommand(object? obj);
         void Execute_RevealInExplorerCommand(object? obj);
@@ -91,7 +77,6 @@ namespace CryptoBook.Interfaces
         void Execute_MoveCommand(object? obj);
         void Execute_DropCommand(object? obj);
         void Execute_CancelRenameCommand(object? obj);
-        void Execute_TreeViewItemSelectedCommand (object? obj);
         void Execute_ListViewItemDoubleClickCommand(object? obj);
         void Execute_ListViewSelectionChangedCommand(object? obj);
         void Execute_WindowSizeChanged(object? obj);
