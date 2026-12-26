@@ -26,6 +26,7 @@ namespace CryptoBook.ViewModels
         private readonly IFileExplorerModel _fileExplorerModel;
         private readonly ExplorerSelectionService _selection;
         private readonly ExplorerNavigationService _navigation;
+        private readonly ExplorerFileSecurityService _security;
         private readonly List<AsyncRelayCommand> _navigationCommands = [];
         private readonly IMessageService _messageService;
         private readonly IWindowManager _windowManager;
@@ -163,11 +164,13 @@ namespace CryptoBook.ViewModels
             IWindowContext windowContext,
             IStorageFacade storage,
             ExplorerSelectionService selection,
-            ExplorerNavigationService navigation)
+            ExplorerNavigationService navigation,
+            ExplorerFileSecurityService security)
         {
             _fileExplorerModel = fileExplorerModel ?? throw new ArgumentNullException(nameof(fileExplorerModel));
             _selection = selection ?? throw new ArgumentNullException(nameof(selection));
             _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
+            _security = security ?? throw new ArgumentNullException(nameof(security));
             Favorites = favorites ?? throw new ArgumentNullException(nameof(favorites));
             Preview = preview ?? throw new ArgumentNullException(nameof(preview));
             _flatViewService = flatViewService ??
@@ -206,6 +209,7 @@ namespace CryptoBook.ViewModels
                 _dispatcher);
             _fileExplorerModel.PropertyChanged += FileExplorerModel_PropertyChanged;
             _selection.AvailabilityChanged += RefreshSelectionCommands;
+            CommandManager.RequerySuggested += RequerySecurityCommands;
             _navigation.AvailabilityChanged += RefreshNavigationCommands;
             _fileExplorerModel.ViewRefreshRequested += SynchronizeViewAfterOperationAsync;
             _flatViewService.FilesChanged += FlatViewService_FilesChanged;
@@ -218,6 +222,7 @@ namespace CryptoBook.ViewModels
         {
             CommandManager.InvalidateRequerySuggested();
             _openArchiveCommand?.RaiseCanExecuteChanged();
+            RefreshSecurityCommands();
         }
 
         private void FileExplorerModel_PropertyChanged(
@@ -924,6 +929,13 @@ namespace CryptoBook.ViewModels
         private void ExecuteClosed(object? parameter)
         {
             _isClosed = true;
+            CommandManager.RequerySuggested -= RequerySecurityCommands;
+            _encryptingKeyCommand?.Cancel();
+            _encryptCommand?.Cancel();
+            _decryptCommand?.Cancel();
+            _createProtectedCopyCommand?.Cancel();
+            _encryptingKeyCommand?.RaiseCanExecuteChanged();
+            RefreshSecurityCommands();
             _navigation.AvailabilityChanged -= RefreshNavigationCommands;
             _loadedCommand?.Cancel();
             foreach(var command in _navigationCommands)
@@ -1074,50 +1086,67 @@ namespace CryptoBook.ViewModels
             }
         }
 
-        public ICommand EncryptingKeyCommand => _encryptingKeyCommand
-            ??= new RelayCommand(
-                ExecuteEncryptingKeyCommand,
-                _fileExplorerModel.CanExecute_EncryptingKeyCommand);
-        RelayCommand _encryptingKeyCommand;
-
-        private async void ExecuteEncryptingKeyCommand(object? parameter)
+        public ICommand EncryptingKeyCommand => _encryptingKeyCommand ??= SecurityCommand(async (_, token) =>
         {
-            _fileExplorerModel.Execute_EncryptingKeyCommand(parameter);
+            Guid id = _windowManager.CreateWindow<Views.KeyInputWindow>();
+            _windowManager.ShowWindowDialog(id);
+            token.ThrowIfCancellationRequested();
+            RefreshSecurityCommands();
+            CommandManager.InvalidateRequerySuggested();
             if(_previewSelection is not null)
-                await Preview.SelectAsync(_previewSelection);
+                await Preview.SelectAsync(_previewSelection, token);
+        }, _ => true, "Explorer.EncryptionError");
+        private AsyncRelayCommand? _encryptingKeyCommand;
+
+        public ICommand DecryptCommand => _decryptCommand ??= FileSecurityCommand(
+            _security.DecryptAsync, selection => selection.CanDecrypt, "Explorer.DecryptionError", clearPreview: true);
+        private AsyncRelayCommand? _decryptCommand;
+
+        public ICommand CreateProtectedCopyCommand => _createProtectedCopyCommand ??= FileSecurityCommand(
+            _security.CreateProtectedCopiesAsync, selection => selection.CanCreateProtectedCopy, "Explorer.EncryptionError");
+        private AsyncRelayCommand? _createProtectedCopyCommand;
+
+        public ICommand EncryptCommand => _encryptCommand ??= FileSecurityCommand(
+            _security.EncryptAsync, selection => selection.CanEncrypt, "Explorer.EncryptionError", clearPreview: true);
+        private AsyncRelayCommand? _encryptCommand;
+
+        private AsyncRelayCommand FileSecurityCommand(
+            Func<IReadOnlyList<ISystemItem>, CancellationToken, Task> execute,
+            Func<FileExplorerSelection, bool> permitted, string errorKey, bool clearPreview = false) =>
+            SecurityCommand((parameter, token) =>
+            {
+                var selection = _selection.Resolve(parameter);
+                if(!permitted(selection))
+                    return Task.CompletedTask;
+                if(clearPreview)
+                    ClearPreviewBeforeFileMutation();
+                return execute(selection.OperationItems, token);
+            }, parameter => _security.IsAvailable && permitted(_selection.Resolve(parameter)), errorKey);
+
+        private AsyncRelayCommand SecurityCommand(
+            Func<object?, CancellationToken, Task> execute, Func<object?, bool> canExecute, string errorKey)
+        {
+            Task ReportErrorAsync(Exception exception) => _isClosed || exception is OperationCanceledException
+                ? Task.CompletedTask
+                : _messageService.ShowMessage(LocalizationManager.GetString(errorKey), exception.Message);
+
+            var command = new AsyncRelayCommand(async (parameter, token) =>
+            {
+                try { await execute(parameter, token); }
+                catch(Exception exception) { await ReportErrorAsync(exception); }
+            }, parameter => !_isClosed && canExecute(parameter));
+            command.ExecutionFailed += (_, exception) => _ = ReportErrorAsync(exception);
+            return command;
         }
 
-        public ICommand DecryptCommand => _decryptCommand ??= new RelayCommand(
-            ExecuteDecryptCommand,
-            _fileExplorerModel.CanExecute_DecryptCommand);
-        RelayCommand _decryptCommand;
+        // The key is shared and may change in a different window, independently of this selection.
+        private void RequerySecurityCommands(object? sender, EventArgs args) => RefreshSecurityCommands();
 
-        private void ExecuteDecryptCommand(object? parameter)
+        private void RefreshSecurityCommands()
         {
-            ClearPreviewBeforeFileMutation();
-            _fileExplorerModel.Execute_DecryptCommand(parameter);
-        }
-
-        public ICommand CreateProtectedCopyCommand =>
-            _createProtectedCopyCommand ??= new RelayCommand(
-                ExecuteCreateProtectedCopyCommand,
-                _fileExplorerModel.CanExecute_CreateProtectedCopyCommand);
-        private RelayCommand? _createProtectedCopyCommand;
-
-        private void ExecuteCreateProtectedCopyCommand(object? parameter)
-        {
-            _fileExplorerModel.Execute_CreateProtectedCopyCommand(parameter);
-        }
-
-        public ICommand EncryptCommand => _encryptCommand ??= new RelayCommand(
-            ExecuteEncryptCommand,
-            _fileExplorerModel.CanExecute_EncryptCommand);
-        RelayCommand _encryptCommand;
-
-        private void ExecuteEncryptCommand(object? parameter)
-        {
-            ClearPreviewBeforeFileMutation();
-            _fileExplorerModel.Execute_EncryptCommand(parameter);
+            _encryptCommand?.RaiseCanExecuteChanged();
+            _decryptCommand?.RaiseCanExecuteChanged();
+            _createProtectedCopyCommand?.RaiseCanExecuteChanged();
         }
 
         private void ClearPreviewBeforeFileMutation()

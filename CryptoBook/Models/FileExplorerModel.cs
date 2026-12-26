@@ -1,8 +1,6 @@
 ﻿using CryptoBook.DTO;
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
-using CryptoBook.Properties;
-using CryptoBook.Security;
 using CryptoBook.Services;
 using CryptoBook.Views;
 
@@ -10,14 +8,13 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 
 namespace CryptoBook.Models
 {
-    public class FileExplorerModel: ViewModelBase, IFileExplorerModel, IExplorerNavigationHost
+    public class FileExplorerModel: ViewModelBase, IFileExplorerModel, IExplorerNavigationHost, IExplorerOperationHost
     {
         public event Func<Task>? ViewRefreshRequested;
         private readonly ExplorerNavigationService _navigation;
@@ -29,13 +26,8 @@ namespace CryptoBook.Models
         private readonly IWindowManager _windowManager;
         private readonly IFileClipboardService _fileClipboardService;
         private readonly IFolderPickerService _folderPickerService;
-        private readonly ITextInputService _textInputService;
         private readonly IMessageService _messageService;
-        private readonly IKeyProvider _keyProvider;
-        private readonly IFileSecurityService _fileSecurityService;
-        private readonly IDecryptionExportService _decryptionExportService;
         private readonly ISystemItemCreateService _systemItemCreateService;
-        private readonly IProgressDialogService _progressDialogService;
         private readonly IViewRenderSynchronizationService _viewRenderSynchronizationService;
         private readonly IFileOperationCoordinator _fileOperationCoordinator;
         private readonly IWorkspaceFileOpenService _fileOpenService;
@@ -138,11 +130,7 @@ namespace CryptoBook.Models
             IFileClipboardService fileClipboardService,
             IFolderPickerService folderPickerService,
             IMessageService messageService,
-            IKeyProvider keyProvider,
-            IFileSecurityService fileSecurityService,
-            IDecryptionExportService decryptionExportService,
             ISystemItemCreateService systemItemCreateService,
-            IProgressDialogService progressDialogService,
             IViewRenderSynchronizationService viewRenderSynchronizationService,
             IFileOperationCoordinator fileOperationCoordinator,
             IWorkspaceFileOpenService fileOpenService,
@@ -151,8 +139,7 @@ namespace CryptoBook.Models
             IPinnedDocumentService pinnedDocumentService,
             IRecentDocumentService? recentDocumentService = null,
             IStorageFacade? storageFacade = null,
-            ILocalFileSystemFacade? localFileSystem = null,
-            ITextInputService? textInputService = null)
+            ILocalFileSystemFacade? localFileSystem = null)
         {
             WindowId = Guid.NewGuid();
             _selection = selection ?? throw new ArgumentNullException(nameof(selection));
@@ -164,15 +151,10 @@ namespace CryptoBook.Models
             _display = display ?? throw new ArgumentNullException(nameof(display));
             _localFiles = localFileSystem ?? new LocalFileSystemFacade();
             _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
-            _textInputService = textInputService ?? new TextInputService(_windowManager);
             _messageService = messageService ?? throw new ArgumentNullException(nameof(messageService));
             _fileClipboardService = fileClipboardService ?? throw new ArgumentNullException(nameof(fileClipboardService));
             _folderPickerService = folderPickerService ?? throw new ArgumentNullException(nameof(folderPickerService));
-            _keyProvider = keyProvider ?? throw new ArgumentNullException(nameof(keyProvider));
-            _fileSecurityService = fileSecurityService ?? throw new ArgumentNullException(nameof(fileSecurityService));
-            _decryptionExportService = decryptionExportService ?? throw new ArgumentNullException(nameof(decryptionExportService));
             _systemItemCreateService = systemItemCreateService ?? throw new ArgumentNullException(nameof(systemItemCreateService));
-            _progressDialogService = progressDialogService ?? throw new ArgumentNullException(nameof(progressDialogService));
             _viewRenderSynchronizationService = viewRenderSynchronizationService ?? throw new ArgumentNullException(nameof(viewRenderSynchronizationService));
             _fileOperationCoordinator = fileOperationCoordinator ?? throw new ArgumentNullException(nameof(fileOperationCoordinator));
             _fileOpenService = fileOpenService ?? throw new ArgumentNullException(nameof(fileOpenService));
@@ -180,8 +162,6 @@ namespace CryptoBook.Models
             _documentSession = documentSession ?? throw new ArgumentNullException(nameof(documentSession));
             _pinnedDocumentService = pinnedDocumentService ?? throw new ArgumentNullException(nameof(pinnedDocumentService));
             _recentDocumentService = recentDocumentService;
-            CleanupOrphanedDecryptionDirectories(
-                GetDecryptionTemporaryRoot());
             _navigation.Attach(this);
         }
 
@@ -256,16 +236,6 @@ namespace CryptoBook.Models
             obj is string name && !string.IsNullOrWhiteSpace(name) &&
             SelectedItem is IContainerSystemItem item && item.Children.Count > 1;
         }
-        public bool CanExecute_EncryptingKeyCommand(object? obj)
-        {
-            return true;
-        }
-        public bool CanExecute_DecryptCommand(object? obj) =>
-            !IsCurrentDirectoryUnavailable && _keyProvider.HasKey && _selection.Resolve(obj).CanDecrypt;
-        public bool CanExecute_CreateProtectedCopyCommand(object? obj) =>
-            !IsCurrentDirectoryUnavailable && _keyProvider.HasKey && _selection.Resolve(obj).CanCreateProtectedCopy;
-        public bool CanExecute_EncryptCommand(object? obj) =>
-            !IsCurrentDirectoryUnavailable && _keyProvider.HasKey && _selection.Resolve(obj).CanEncrypt;
         public bool CanExecute_CreateFileCommand(object? obj)
         {
             return !IsCurrentDirectoryUnavailable &&
@@ -601,89 +571,6 @@ namespace CryptoBook.Models
                             "Explorer.UnknownSortColumn"));
                 }
             }
-        }
-        public void Execute_EncryptingKeyCommand(object? obj)
-        {
-            var id = _windowManager.CreateWindow<KeyInputWindow>();
-            _windowManager.ShowWindowDialog(id);
-        }
-        public async void Execute_CreateProtectedCopyCommand(object? obj)
-        {
-            var selection = _selection.Resolve(obj);
-            if(IsCurrentDirectoryUnavailable || !_keyProvider.HasKey || !selection.CanCreateProtectedCopy)
-                return;
-            var items = selection.OperationItems;
-
-            string errorTitle = LocalizationManager.GetString(
-                "Explorer.EncryptionError");
-            try
-            {
-                string? initialDirectory = _storage.GetParent(items[0].Location)
-                    is StorageLocation parent ? _storage.Format(parent) : null;
-                string? destinationDirectory = items.Count == 1 && items[0] is IFileItem
-                    ? initialDirectory
-                    : await _folderPickerService.PickFolderAsync(
-                        initialDirectory,
-                        CancellationToken.None);
-                if(string.IsNullOrWhiteSpace(destinationDirectory))
-                    return;
-
-                FileOperationBatchResult result =
-                    await RunAndRefreshAsync(
-                        LocalizationManager.GetString(
-                            "Explorer.CreatingProtectedCopies"),
-                        (progress, token) => _fileSecurityService.CreateProtectedCopiesAsync(
-                            items, destinationDirectory, progress, token),
-                        () => RefreshOperationContainersAsync(
-                            items.Select(item => item.FullPath), destinationDirectory));
-
-                if(result.Canceled)
-                    return;
-
-                string message = LocalizationManager.Format(
-                    "Explorer.ProtectedCopiesResult",
-                    result.CompletedCount,
-                    result.SkippedCount,
-                    Environment.NewLine,
-                    _display.FormatPath(destinationDirectory));
-                if(!result.Success)
-                {
-                    string failures = string.Join(
-                        Environment.NewLine + Environment.NewLine,
-                        result.Results
-                            .Where(item => !item.Success)
-                            .Select(item => item.ErrorMessage));
-                    message += Environment.NewLine + Environment.NewLine +
-                        LocalizationManager.Format(
-                            "Explorer.BatchOperationFailed",
-                            Environment.NewLine,
-                            failures);
-                }
-
-                await _messageService.ShowMessage(
-                    result.Success
-                        ? LocalizationManager.GetString(
-                            "Explorer.ProtectedCopiesResultTitle")
-                        : errorTitle,
-                    message);
-            }
-            catch(OperationCanceledException)
-            {
-                // Отмена пользователем является штатным завершением операции.
-            }
-            catch(Exception ex)
-            {
-                await _messageService.ShowMessage(errorTitle, ex.Message);
-            }
-        }
-        public async void Execute_EncryptCommand(object? obj)
-        {
-            await ExecuteFileSecurityCommandAsync(obj, decrypt: false);
-
-        }
-        public async void Execute_DecryptCommand(object? obj)
-        {
-            await ExecuteFileSecurityCommandAsync(obj, decrypt: true);
         }
         public void Execute_CreateFileCommand(object? obj)
         {
@@ -1109,698 +996,6 @@ namespace CryptoBook.Models
             return true;
         }
 
-        private string? GetNewFilePath(string sourcePath)
-        {
-            var dialog = new Microsoft.Win32.SaveFileDialog
-            {
-                InitialDirectory = _localFiles.GetParent(sourcePath),
-                FileName = _localFiles.GetNameWithoutExtension(sourcePath) +
-                    "_" + LocalizationManager.GetString(
-                        "Explorer.EncryptedSuffix"),
-                DefaultExt = ".cbook",
-                AddExtension = true,
-                Filter = LocalizationManager.GetString(
-                    "Explorer.CryptoBookFilesFilter"),
-                FilterIndex = 1,
-                OverwritePrompt = true,
-                CheckPathExists = true,
-                ValidateNames = true,
-                Title = LocalizationManager.GetString(
-                    "Explorer.SaveEncryptedTitle")
-            };
-
-            return dialog.ShowDialog() == true ? dialog.FileName : null;
-        }
-
-        private async Task ExecuteFileSecurityCommandAsync(object? obj, bool decrypt)
-        {
-            string errorTitle = LocalizationManager.GetString(
-                decrypt
-                    ? "Explorer.DecryptionError"
-                    : "Explorer.EncryptionError");
-
-            try
-            {
-                var selection = _selection.Resolve(obj);
-                if(selection.ContainsDrive)
-                {
-                    await _messageService.ShowMessage(
-                        errorTitle,
-                        LocalizationManager.GetString(
-                            "Explorer.WholeDriveNotAllowed"));
-                    return;
-                }
-
-                IReadOnlyList<ISystemItem> items = selection.OperationItems;
-                if(items.Count == 0)
-                    return;
-
-                foreach(ISystemItem systemItem in items)
-                {
-                    if(systemItem is not IFileItem && systemItem is not IDirectoryItem)
-                        return;
-
-                    string sourcePath = systemItem.FullPath;
-                    if(string.IsNullOrWhiteSpace(sourcePath) ||
-                       (systemItem.Location.IsLocal
-                           ? !_localFiles.Exists(sourcePath)
-                           : await _storage.GetMetadataAsync(systemItem.Location) is null))
-                    {
-                        await _messageService.ShowMessage(
-                            errorTitle,
-                            LocalizationManager.GetString(
-                                "Explorer.ItemDoesNotExist"));
-                        return;
-                    }
-                }
-
-                if(items.Count > 1)
-                {
-                    if(decrypt)
-                    {
-                        await ExecuteBatchDecryptionAsync(items, errorTitle);
-                        return;
-                    }
-
-                    // Пакетная операция заменяет элементы на месте: единый Save As
-                    // не может однозначно задать назначения для разных источников.
-                    if(!await ConfirmBatchSourceReplacementAsync(items.Count, decrypt: false))
-                        return;
-
-                    FileOperationBatchResult batchResult = await RunAndRefreshAsync(
-                        LocalizationManager.GetString(
-                            decrypt
-                                ? "Explorer.Decryption"
-                                : "Explorer.Encryption"),
-                        (progress, token) => _fileSecurityService.EncryptAsync(
-                            items, progress, token),
-                        () => RefreshFileSecurityItemsAsync(items));
-
-                    if(batchResult.Canceled)
-                        return;
-
-                    if(!batchResult.Success)
-                    {
-                        string failures = string.Join(
-                            Environment.NewLine + Environment.NewLine,
-                            batchResult.Results
-                                .Where(result => !result.Success)
-                                .Select(result => result.ErrorMessage));
-                        await _messageService.ShowMessage(
-                            errorTitle,
-                            LocalizationManager.Format(
-                                "Explorer.BatchOperationFailed",
-                                Environment.NewLine,
-                                failures));
-                        return;
-                    }
-
-                    return;
-                }
-
-                ISystemItem item = items[0];
-                string itemPath = item.FullPath;
-                if(decrypt && item is IFileItem &&
-                   (IsCryptoBookContainer(item) || !item.Location.IsLocal))
-                {
-                    await ExecuteSingleFileDecryptionAsync(
-                        item,
-                        itemPath);
-                    return;
-                }
-
-                (EncryptionTargetMode mode, string? targetPath) =
-                    ResolveFileSecurityTarget(item, itemPath, decrypt);
-
-                if(mode == EncryptionTargetMode.Cancels ||
-                   string.IsNullOrWhiteSpace(targetPath))
-                {
-                    return;
-                }
-
-                if(!decrypt && !item.Location.IsLocal && mode == EncryptionTargetMode.SaveAs)
-                {
-                    targetPath = await GetNewEncryptedFilePathAsync(item);
-                    if(string.IsNullOrWhiteSpace(targetPath))
-                        return;
-                }
-
-                if(decrypt && mode == EncryptionTargetMode.SaveAs)
-                {
-                    await ExecuteDecryptionCopyAsync(item, itemPath, errorTitle);
-                    return;
-                }
-
-                if(mode == EncryptionTargetMode.ReplaceSource &&
-                   !await ConfirmSourceReplacementAsync(item, itemPath, decrypt))
-                {
-                    return;
-                }
-
-                FileOperationResult result = await RunAndRefreshAsync(
-                    LocalizationManager.GetString(
-                        decrypt
-                            ? "Explorer.Decryption"
-                            : "Explorer.Encryption"),
-                    (progress, token) => decrypt
-                            ? _fileSecurityService.DecryptAsync(
-                                item,
-                                targetPath,
-                                mode,
-                                progress,
-                                token)
-                            : _fileSecurityService.EncryptAsync(
-                                item,
-                                targetPath,
-                                mode,
-                                progress,
-                                token),
-                    () => RefreshFileSecurityItemsAsync([item], targetPath));
-
-                if(!result.Success)
-                {
-                    await _messageService.ShowMessage(errorTitle, result.ErrorMessage);
-                    return;
-                }
-
-            } catch(OperationCanceledException)
-            {
-                // Отмена пользователем является штатным завершением операции.
-            } catch(Exception ex)
-            {
-                await _messageService.ShowMessage(errorTitle, ex.Message);
-            }
-        }
-
-        private async Task ExecuteDecryptionCopyAsync(
-            ISystemItem item,
-            string sourcePath,
-            string errorTitle)
-        {
-            if(item is IDirectoryItem)
-            {
-                string? destinationDirectory = await _folderPickerService
-                    .PickFolderAsync(
-                        _localFiles.GetParent(sourcePath),
-                        CancellationToken.None);
-                if(string.IsNullOrWhiteSpace(destinationDirectory))
-                    return;
-
-                FileOperationBatchResult directoryResult =
-                    await RunAndRefreshAsync(
-                        LocalizationManager.GetString(
-                            "Explorer.Decryption"),
-                        (progress, token) =>
-                            _fileSecurityService.DecryptAsync(
-                                [item],
-                                destinationDirectory,
-                                progress,
-                                token),
-                        () => RefreshFileSecurityItemsAsync([item], destinationDirectory: destinationDirectory));
-                if(!directoryResult.Success)
-                {
-                    string failures = string.Join(
-                        Environment.NewLine + Environment.NewLine,
-                        directoryResult.Results
-                            .Where(result => !result.Success)
-                            .Select(result => result.ErrorMessage));
-                    await _messageService.ShowMessage(
-                        errorTitle,
-                        LocalizationManager.Format(
-                            "Explorer.BatchOperationFailed",
-                            Environment.NewLine,
-                            failures));
-                }
-
-                await ShowDecryptionSummaryAsync(directoryResult);
-                return;
-            }
-
-            string temporaryDirectory = _localFiles.Combine(
-                GetDecryptionTemporaryRoot(),
-                $"{Environment.ProcessId}-{Guid.NewGuid():N}");
-            _localFiles.EnsureDirectory(temporaryDirectory);
-
-            try
-            {
-                FileOperationResult result =
-                    await _progressDialogService.RunAsync(
-                        LocalizationManager.GetString(
-                            "Explorer.Decryption"),
-                        (progress, token) =>
-                            _fileSecurityService.DecryptAsync(
-                                item,
-                                _localFiles.Combine(
-                                    temporaryDirectory,
-                                    "payload"),
-                                EncryptionTargetMode.SaveAs,
-                                progress,
-                                token));
-
-                if(!result.Success ||
-                   string.IsNullOrWhiteSpace(result.AffectedPath) ||
-                   !_localFiles.FileExists(result.AffectedPath))
-                {
-                    await _messageService.ShowMessage(
-                        errorTitle,
-                        result.ErrorMessage ??
-                            LocalizationManager.GetString(
-                                "Security.DecryptionResultUnknown"));
-                    return;
-                }
-
-                string? destinationPath = await GetNewDecryptedFilePathAsync(
-                    sourcePath,
-                    _localFiles.GetExtension(result.AffectedPath));
-                if(string.IsNullOrWhiteSpace(destinationPath))
-                    return;
-
-                await RunAndRefreshAsync(
-                    LocalizationManager.GetString(
-                        "Explorer.SavingDecryptedCopy"),
-                    async (progress, token) =>
-                    {
-                        await PublishDecryptedCopyAsync(
-                            result.AffectedPath,
-                            destinationPath,
-                            progress,
-                            token);
-                        return true;
-                    },
-                    () => RefreshFileSecurityItemsAsync([item], destinationPath));
-            }
-            finally
-            {
-                TryDeleteDecryptionDirectory(temporaryDirectory);
-            }
-        }
-
-        private async Task ExecuteSingleFileDecryptionAsync(
-            ISystemItem item,
-            string sourcePath)
-        {
-            await using PreparedDecryption prepared =
-                await _progressDialogService.RunAsync(
-                    LocalizationManager.GetString("Explorer.Decryption"),
-                    (progress, token) => _decryptionExportService.PrepareAsync(
-                        sourcePath,
-                        progress,
-                        token));
-
-            IReadOnlyList<DecryptionOutputFormat> availableFormats =
-                _decryptionExportService.GetAvailableFormats(
-                    prepared.OriginalExtension);
-            var context = new ReadOnlyDictionary<string, object?>(
-                new Dictionary<string, object?>
-                {
-                    ["sourcePath"] = _display.FormatPath(sourcePath),
-                    ["canReplaceSource"] = FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.Write) &&
-                        FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.Delete),
-                    ["originalExtension"] = prepared.OriginalExtension,
-                    ["availableFormats"] = availableFormats,
-                    ["defaultFormat"] = _decryptionExportService
-                        .GetDefaultFormat(prepared.OriginalExtension)
-                });
-            Guid windowId = _windowManager.CreateWindow<
-                DecryptionOptionsWindow>(context);
-            _windowManager.ShowWindowDialog(windowId);
-            DecryptionOptions? options =
-                _windowManager.GetResult<DecryptionOptions>(windowId);
-            if(options is null)
-                return;
-
-            if(options.TargetMode == EncryptionTargetMode.ReplaceSource)
-            {
-                if(!await ConfirmSourceReplacementAsync(
-                    item,
-                    sourcePath,
-                    decrypt: true))
-                {
-                    return;
-                }
-
-                if(options.OutputFormat ==
-                       DecryptionOutputFormat.PlainText &&
-                   !await ConfirmPlainTextSourceReplacementAsync(sourcePath))
-                {
-                    return;
-                }
-            }
-
-            string extension = _decryptionExportService.GetOutputExtension(
-                prepared.OriginalExtension,
-                options.OutputFormat);
-            string? destinationPath = options.TargetMode switch
-            {
-                EncryptionTargetMode.SaveAs =>
-                    await GetNewDecryptedFilePathAsync(
-                        sourcePath,
-                        extension,
-                        item.Location.IsLocal ? null : item.Name),
-                EncryptionTargetMode.ReplaceSource => _storage.Format(_storage.GetChild(
-                    _storage.GetParent(item.Location) ??
-                        throw new IOException(
-                            LocalizationManager.Format(
-                                "Security.SourceDirectoryUnknown",
-                                sourcePath)),
-                    (item.Location.IsLocal
-                        ? _localFiles.GetNameWithoutExtension(sourcePath)
-                        : item.Name) + extension)),
-                _ => null
-            };
-            if(string.IsNullOrWhiteSpace(destinationPath))
-                return;
-
-            await RunAndRefreshAsync(
-                LocalizationManager.GetString(
-                    "Explorer.SavingDecryptedCopy"),
-                (progress, token) => _decryptionExportService.PublishAsync(
-                    prepared,
-                    options,
-                    destinationPath,
-                    progress,
-                    token),
-                () => RefreshFileSecurityItemsAsync([item], destinationPath));
-        }
-
-        private async Task<bool> ConfirmPlainTextSourceReplacementAsync(
-            string sourcePath)
-        {
-            Guid messageId = await _messageService.ShowMessage(
-                LocalizationManager.GetString(
-                    "DecryptionOptions.PlainTextReplaceTitle"),
-                LocalizationManager.Format(
-                    "DecryptionOptions.PlainTextReplaceConfirmation",
-                    Environment.NewLine,
-                    sourcePath),
-                true);
-            return _messageService.ShowConfirmation(messageId);
-        }
-
-        private bool IsCryptoBookContainer(ISystemItem item)
-        {
-            string extension = item.Location.IsLocal
-                ? _localFiles.GetExtension(item.FullPath)
-                : (item as IFileItem)?.Extension ?? string.Empty;
-            return extension.Equals(
-                ".cbook",
-                StringComparison.OrdinalIgnoreCase) ||
-            extension.Equals(
-                ".cbox",
-                StringComparison.OrdinalIgnoreCase);
-        }
-
-        private string GetDecryptionTemporaryRoot() =>
-            _localFiles.TemporaryPath("CryptoBook", "Decrypt");
-
-        private void CleanupOrphanedDecryptionDirectories(
-            string temporaryRoot)
-        {
-            foreach(string directory in _localFiles.EnumerateDirectories(temporaryRoot))
-            {
-                string name = _localFiles.GetName(directory);
-                int separator = name.IndexOf('-');
-                if(separator <= 0 ||
-                   !int.TryParse(
-                       name.AsSpan(0, separator),
-                       out int processId) ||
-                   IsProcessRunning(processId))
-                {
-                    continue;
-                }
-
-                TryDeleteDecryptionDirectory(directory);
-            }
-        }
-
-        private static bool IsProcessRunning(int processId)
-        {
-            try
-            {
-                using Process process = Process.GetProcessById(processId);
-                return !process.HasExited;
-            }
-            catch(ArgumentException)
-            {
-                return false;
-            }
-        }
-
-        private void TryDeleteDecryptionDirectory(string path) =>
-            _localFiles.DeleteDirectoryIfExists(path);
-
-        private async Task PublishDecryptedCopyAsync(
-            string sourcePath,
-            string destinationPath,
-            IProgressReporter? progress,
-            CancellationToken cancellationToken)
-        {
-            StorageLocation destination = _storage.Resolve(destinationPath);
-            if(!destination.IsLocal)
-            {
-                if(await _storage.GetMetadataAsync(destination, cancellationToken) is not null)
-                    destination = await _storage.CreateUniqueLocationAsync(
-                        destination,
-                        isContainer: false,
-                        cancellationToken);
-                FileOperationResult result = await _fileManagerService.MoveAsync(
-                    sourcePath,
-                    _storage.Format(destination),
-                    progress,
-                    cancellationToken);
-                if(!result.Success)
-                    throw new IOException(result.ErrorMessage);
-                return;
-            }
-
-            await _localFiles.CopyFileAtomicallyAsync(
-                sourcePath,
-                destination.OpaqueId,
-                progress,
-                cancellationToken);
-        }
-
-        private async Task ExecuteBatchDecryptionAsync(
-            IReadOnlyList<ISystemItem> items,
-            string errorTitle)
-        {
-            ISystemItem firstItem = items[0];
-            (EncryptionTargetMode mode, _) = ResolveFileSecurityTarget(
-                firstItem,
-                firstItem.FullPath,
-                decrypt: true);
-            if(mode == EncryptionTargetMode.Cancels)
-                return;
-
-            string? destinationDirectory = null;
-            if(mode == EncryptionTargetMode.ReplaceSource)
-            {
-                if(!await ConfirmBatchSourceReplacementAsync(
-                    items.Count,
-                    decrypt: true))
-                {
-                    return;
-                }
-            }
-            else
-            {
-                destinationDirectory = await _folderPickerService
-                    .PickFolderAsync(
-                        _storage.GetParent(firstItem.Location) is StorageLocation parent
-                            ? _storage.Format(parent) : null,
-                        CancellationToken.None);
-                if(string.IsNullOrWhiteSpace(destinationDirectory))
-                    return;
-            }
-
-            FileOperationBatchResult batchResult =
-                await RunAndRefreshAsync(
-                    LocalizationManager.GetString("Explorer.Decryption"),
-                    (progress, token) => destinationDirectory is null
-                                ? _fileSecurityService.DecryptAsync(
-                                    items,
-                                    progress,
-                                    token)
-                                : _fileSecurityService.DecryptAsync(
-                                    items,
-                                    destinationDirectory,
-                                    progress,
-                                    token),
-                    () => RefreshFileSecurityItemsAsync(items, destinationDirectory: destinationDirectory));
-
-            if(batchResult.Canceled)
-                return;
-
-            if(!batchResult.Success)
-            {
-                string failures = string.Join(
-                    Environment.NewLine + Environment.NewLine,
-                    batchResult.Results
-                        .Where(result => !result.Success)
-                        .Select(result => result.ErrorMessage));
-                await _messageService.ShowMessage(
-                    errorTitle,
-                    LocalizationManager.Format(
-                        "Explorer.BatchOperationFailed",
-                        Environment.NewLine,
-                        failures));
-            }
-
-            await ShowDecryptionSummaryAsync(batchResult);
-        }
-
-        private Task<Guid> ShowDecryptionSummaryAsync(
-            FileOperationBatchResult result) =>
-            _messageService.ShowMessage(
-                LocalizationManager.GetString(
-                    "Explorer.DecryptionResultTitle"),
-                LocalizationManager.Format(
-                    "Explorer.DecryptionBatchResult",
-                    result.Results.Sum(item => item.ProcessedFileCount),
-                    result.SkippedCount));
-
-        private async Task<bool> ConfirmBatchSourceReplacementAsync(
-            int itemCount,
-            bool decrypt)
-        {
-            string replacement = LocalizationManager.GetString(
-                decrypt
-                    ? "Explorer.DecryptedCopiesAdjective"
-                    : "Explorer.EncryptedCopiesAdjective");
-            string warning = LocalizationManager.Format(
-                "Explorer.OverwriteBatchPrompt",
-                itemCount,
-                replacement);
-            if(!decrypt)
-            {
-                warning += Environment.NewLine +
-                    Environment.NewLine +
-                    LocalizationManager.GetString(
-                        "Explorer.EncryptionWarning");
-            }
-
-            Guid messageId = await _messageService.ShowMessage(
-                LocalizationManager.GetString("Explorer.OverwriteTitle"),
-                warning,
-                true);
-            return _messageService.ShowConfirmation(messageId);
-        }
-
-        private Task<T> RunAndRefreshAsync<T>(
-            string operationName,
-            Func<IProgressReporter, CancellationToken, Task<T>> operation,
-            Func<Task> synchronizeViewAsync) =>
-            _progressDialogService.RunAsync(operationName, async (progress, token) =>
-            {
-                try
-                {
-                    return await operation(progress, token);
-                }
-                finally
-                {
-                    progress.Report(null, LocalizationManager.GetString(
-                        "Explorer.RefreshingAfterOperation"));
-                    await synchronizeViewAsync();
-                }
-            });
-
-        private async Task RefreshFileSecurityItemsAsync(
-            IEnumerable<ISystemItem> items,
-            string? targetPath = null,
-            string? destinationDirectory = null)
-        {
-            try
-            {
-                var containers = _refresh.FindFileSecurityContainers(
-                    ExplorerRoots, items, targetPath, destinationDirectory);
-                await RefreshAffectedContainersAsync(containers);
-            }
-            catch(Exception ex)
-            {
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString(
-                        "Explorer.RefreshError"),
-                    LocalizationManager.Format(
-                        "Explorer.RefreshAfterOperationFailed",
-                        Environment.NewLine,
-                        ex.Message));
-            }
-        }
-
-        private (EncryptionTargetMode Mode, string? TargetPath) ResolveFileSecurityTarget( ISystemItem systemItem, string sourcePath, bool decrypt)
-        {
-            // Шифрование каталога по-прежнему выполняется только на месте.
-            if(systemItem is IDirectoryItem && !decrypt)
-                return (EncryptionTargetMode.ReplaceSource, sourcePath);
-
-            var context = new ReadOnlyDictionary<string, object?>(
-                new Dictionary<string, object?>
-                {
-                    ["path"] = systemItem,
-                    ["decrypt"] = decrypt
-                });
-
-            Guid windowId = _windowManager.CreateWindow<EncryptionModeWindow>(context);
-            _windowManager.ShowWindowDialog(windowId);
-
-            EncryptionTargetMode mode =
-                _windowManager.GetResult<EncryptionTargetMode>(windowId);
-            if(mode == EncryptionTargetMode.Cancels)
-                return (mode, null);
-
-            string? targetPath = mode switch
-            {
-                EncryptionTargetMode.ReplaceSource => sourcePath,
-                EncryptionTargetMode.SaveAs when decrypt => sourcePath,
-                EncryptionTargetMode.SaveAs => systemItem.Location.IsLocal
-                    ? GetNewFilePath(sourcePath)
-                    : sourcePath,
-                _ => null
-            };
-
-            if(!decrypt && !string.IsNullOrWhiteSpace(targetPath))
-            {
-                Settings.Default.EncryptionTargetMode = mode;
-                Settings.Default.Save();
-            }
-
-            return (mode, targetPath);
-        }
-
-        private async Task<bool> ConfirmSourceReplacementAsync( ISystemItem systemItem, string sourcePath, bool decrypt)
-        {
-            bool isDirectory = systemItem is IDirectoryItem;
-            string replacement = LocalizationManager.GetString(
-                decrypt
-                    ? isDirectory
-                        ? "Explorer.DecryptedCopiesAdjective"
-                        : "Explorer.DecryptedAdjective"
-                    : isDirectory
-                        ? "Explorer.EncryptedCopiesAdjective"
-                        : "Explorer.EncryptedAdjective");
-            string warning = LocalizationManager.Format(
-                    isDirectory
-                        ? "Explorer.OverwriteDirectoryPrompt"
-                        : "Explorer.OverwriteFilePrompt",
-                    replacement) +
-                Environment.NewLine +
-                Environment.NewLine +
-                _display.FormatPath(sourcePath);
-            if(!decrypt)
-            {
-                warning += Environment.NewLine +
-                    Environment.NewLine +
-                    LocalizationManager.GetString(
-                        "Explorer.EncryptionWarning");
-            }
-
-            Guid messageId = await _messageService.ShowMessage(
-                LocalizationManager.GetString("Explorer.OverwriteTitle"),
-                warning,
-                true);
-            return _messageService.ShowConfirmation(messageId);
-        }
-
         Task IExplorerNavigationHost.WaitForRenderAsync(CancellationToken token) => WaitForFileExplorerRenderAsync(token);
 
         private async Task WaitForFileExplorerRenderAsync(CancellationToken token)
@@ -1814,7 +1009,8 @@ namespace CryptoBook.Models
                 token);
         }
 
-        private IEnumerable<IContainerSystemItem> ExplorerRoots => GetDrives.Concat(ArchiveDirectories);
+        bool IExplorerOperationHost.IsClosed => _closed;
+        public IEnumerable<IContainerSystemItem> ExplorerRoots => GetDrives.Concat(ArchiveDirectories);
 
         private Task RefreshOperationContainersAsync(
             IEnumerable<string> sourcePaths,
@@ -1822,7 +1018,7 @@ namespace CryptoBook.Models
             RefreshAffectedContainersAsync(
                 _refresh.FindOperationContainers(ExplorerRoots, sourcePaths, destinationDirectory));
 
-        private async Task RefreshAffectedContainersAsync(IReadOnlyList<IContainerSystemItem> containers)
+        public async Task RefreshAffectedContainersAsync(IReadOnlyList<IContainerSystemItem> containers)
         {
             if(_closed) return;
             // Отмена операции оставляет частичный результат. Обновление прерывает только закрытие окна.
@@ -1882,79 +1078,5 @@ namespace CryptoBook.Models
                     ex.Message);
             }
         }
-
-        private async Task<string?> GetNewEncryptedFilePathAsync(ISystemItem item)
-        {
-            string? directory = await _folderPickerService.PickFolderAsync(
-                _storage.GetParent(item.Location) is StorageLocation parent
-                    ? _storage.Format(parent) : null,
-                CancellationToken.None);
-            if(string.IsNullOrWhiteSpace(directory))
-                return null;
-            string suggestedName = item.Name + "_" +
-                LocalizationManager.GetString("Explorer.EncryptedSuffix") + ".cbook";
-            while(true)
-            {
-                string? name = _textInputService.Request(
-                    LocalizationManager.GetString("Explorer.SaveEncryptedTitle"),
-                    LocalizationManager.GetString("File.Name"), suggestedName,
-                    LocalizationManager.GetString("Common.Save"));
-                if(name is null)
-                    return null;
-                if(TryValidateDirectoryName(name, out _))
-                    return _storage.Format(_storage.GetChild(_storage.Resolve(directory),
-                        _localFiles.ChangeExtension(name, ".cbook")));
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.SaveEncryptedTitle"),
-                    LocalizationManager.GetString("Explorer.FileNameInvalid"));
-                suggestedName = name;
-            }
-        }
-
-        private async Task<string?> GetNewDecryptedFilePathAsync(
-            string sourcePath,
-            string extension,
-            string? suggestedBaseName = null)
-        {
-            extension = string.IsNullOrWhiteSpace(extension)
-                ? string.Empty
-                : extension.StartsWith('.') ? extension : $".{extension}";
-            string? directory = await _folderPickerService.PickFolderAsync(
-                _storage.GetParent(_storage.Resolve(sourcePath)) is StorageLocation parent
-                    ? _storage.Format(parent)
-                    : null,
-                CancellationToken.None);
-            if(string.IsNullOrWhiteSpace(directory))
-                return null;
-
-            string suggestedName = (suggestedBaseName ??
-                _localFiles.GetNameWithoutExtension(sourcePath)) +
-                "_" + LocalizationManager.GetString("Explorer.DecryptedSuffix") +
-                extension;
-            while(true)
-            {
-                string? name = _textInputService.Request(
-                    LocalizationManager.GetString("Explorer.SaveDecryptedTitle"),
-                    LocalizationManager.GetString("File.Name"),
-                    suggestedName,
-                    LocalizationManager.GetString("Common.Save"));
-                if(name is null)
-                    return null;
-
-                if(!TryValidateDirectoryName(name, out _))
-                {
-                    await _messageService.ShowMessage(
-                        LocalizationManager.GetString("Explorer.SaveDecryptedTitle"),
-                        LocalizationManager.GetString("Explorer.FileNameInvalid"));
-                    suggestedName = name;
-                    continue;
-                }
-
-                return _storage.Format(_storage.GetChild(
-                    _storage.Resolve(directory),
-                    _localFiles.ChangeExtension(name, extension)));
-            }
-        }
-
     }
 }

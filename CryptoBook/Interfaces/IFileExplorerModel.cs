@@ -42,10 +42,6 @@ namespace CryptoBook.Interfaces
         Task OpenFolderWithAsync(string path, string verb);
         bool CanExecute_PasteCommand(object? obj);
         bool CanExecute_SortedCommand(object? obj);
-        bool CanExecute_EncryptingKeyCommand(object? obj);
-        bool CanExecute_CreateProtectedCopyCommand(object? obj);
-        bool CanExecute_EncryptCommand(object? obj);
-        bool CanExecute_DecryptCommand(object? obj);
         bool CanExecute_CreateFileCommand(object? obj);
         bool CanExecute_CreateDirectoryCommand(object? obj);
         bool CanExecute_RenameCommand(object? obj);
@@ -66,10 +62,6 @@ namespace CryptoBook.Interfaces
         void Execute_RestoreFilesCommand(object? obj) { }
         bool CanExecute_RestoreFilesCommand(object? obj) => false;
         void Execute_SortedCommand(object? obj);
-        void Execute_EncryptingKeyCommand(object? obj);
-        void Execute_CreateProtectedCopyCommand(object? obj);
-        void Execute_EncryptCommand(object? obj);   
-        void Execute_DecryptCommand(object? obj);
         void Execute_CreateFileCommand(object? obj);
         void Execute_CreateDirectoryCommand(object? obj);
         void Execute_RenameClickCommand(object? obj);

@@ -1,6 +1,7 @@
 using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 using CryptoBook.Models;
+using CryptoBook.Security;
 using CryptoBook.Services;
 using CryptoBook.ViewModels;
 
@@ -461,8 +462,9 @@ public sealed class FileExplorerDeviceAvailabilityTests
             var display = new StoragePathDisplayService(storage);
             var refresh = new ExplorerRefreshService(files, storage);
             var messages = DispatchProxy.Create<IMessageService, PassiveProxy>();
-            var archives = new ExplorerArchiveService(storage, DispatchProxy.Create<IProgressDialogService, PassiveProxy>(),
-                DispatchProxy.Create<IWindowManager, PassiveProxy>(), messages);
+            var progress = DispatchProxy.Create<IProgressDialogService, PassiveProxy>();
+            var windows = DispatchProxy.Create<IWindowManager, PassiveProxy>();
+            var archives = new ExplorerArchiveService(storage, progress, windows, messages);
             var document = DispatchProxy.Create<IDocumentSession, PassiveProxy>();
             ((PassiveProxy)document).FilePath = documentPath;
             var navigation = new ExplorerNavigationService(Manager, storage, new LocalFileSystemFacade(), display,
@@ -482,14 +484,19 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 parameter.HasDefaultValue ? parameter.DefaultValue :
                 DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray();
             Model = (FileExplorerModel)constructor.Invoke(services);
+            var local = new LocalFileSystemFacade();
+            var dialogs = new ExplorerFileSecurityDialogs(windows, DispatchProxy.Create<IFolderPickerService, PassiveProxy>(),
+                DispatchProxy.Create<ITextInputService, PassiveProxy>(), messages, storage, local, display);
+            var security = new ExplorerFileSecurityService(Model, refresh, dialogs,
+                DispatchProxy.Create<IFileSecurityService, PassiveProxy>(), DispatchProxy.Create<IDecryptionExportService, PassiveProxy>(),
+                DispatchProxy.Create<IKeyProvider, PassiveProxy>(), progress, messages, storage, local, files);
             ViewModel = new FileExplorerViewModel(Model,
                 DispatchProxy.Create<IFavoriteDirectoriesViewModel, PassiveProxy>(),
                 DispatchProxy.Create<IFilePreviewViewModel, PassiveProxy>(),
                 DispatchProxy.Create<IFileExplorerFlatViewService, PassiveProxy>(),
                 messages,
                 DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
-                DispatchProxy.Create<IWindowManager, PassiveProxy>(),
-                new WindowContext(new Dictionary<string, object?>()), storage, selection, navigation);
+                windows, new WindowContext(new Dictionary<string, object?>()), storage, selection, navigation, security);
         }
 
         public async Task OpenAsync(string path)

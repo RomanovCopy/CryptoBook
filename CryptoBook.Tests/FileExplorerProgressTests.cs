@@ -141,11 +141,13 @@ public sealed class FileExplorerProgressTests
             return Task.FromException<FileOperationBatchResult>(new IOException("simulated partial failure"));
         };
 
-        explorer.Model.Execute_EncryptCommand(explorer.Root.Children.ToArray());
+        var encrypt = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.EncryptCommand);
+        Task pending = encrypt.ExecuteAsync(explorer.Root.Children.ToArray());
         await explorer.FlatView.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(pending.IsCompleted);
         Assert.True(explorer.Progress.Active);
         explorer.FlatView.ReleaseScan.TrySetResult();
-        await explorer.Progress.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.NotNull(explorer.Progress.Error);
         Assert.Equal(cancel, explorer.Progress.Error is OperationCanceledException);
@@ -153,6 +155,31 @@ public sealed class FileExplorerProgressTests
         Assert.Equal(75, expected.Count(path => path.EndsWith(".cbook")));
         Assert.Equal(expected.Order(), explorer.ViewModel.ChildrenView.Cast<ISystemItem>().Select(item => item.FullPath).Order());
         Assert.Equal(expected.Order(), explorer.Root.Children.Select(item => item.FullPath).Order());
+    }
+
+    [WpfFact]
+    public async Task ClosingDuringProtectedCopy_CancelsOnlyThatCommandAndSkipsTheResultDialog()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.LoadAsync();
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        explorer.ProtectedCopyAction = async (_, _, token) =>
+        {
+            started.TrySetResult(token);
+            await Task.Delay(Timeout.Infinite, token);
+            return new FileOperationBatchResult([], 0, 0, false, false);
+        };
+        var copy = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.CreateProtectedCopyCommand);
+        var item = explorer.Root.Children[0];
+        Task pending = copy.ExecuteAsync(item);
+        var operation = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(copy.CanExecute(item));
+        explorer.ViewModel.Closed.Execute(null);
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(operation.IsCancellationRequested);
+        Assert.False(explorer.Progress.Cancellation.IsCancellationRequested);
+        Assert.False(copy.CanExecute(item));
+        Assert.False(explorer.MessageRaised.Task.IsCompleted);
     }
 
     [WpfFact]
@@ -175,7 +202,8 @@ public sealed class FileExplorerProgressTests
 
         Assert.True(explorer.ViewModel.CreateProtectedCopyCommand.CanExecute(new[] { folder }));
         Assert.False(explorer.ViewModel.CreateProtectedCopyCommand.CanExecute(new[] { explorer.Root }));
-        explorer.ViewModel.CreateProtectedCopyCommand.Execute(new[] { folder });
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.CreateProtectedCopyCommand)
+            .ExecuteAsync(new[] { folder });
         var request = await called.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await explorer.Progress.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -215,7 +243,8 @@ public sealed class FileExplorerProgressTests
                 Stub<ISystemItemCreateService>(), new SystemItemSortService())
             {
                 FullPath = Path, RootDirectory = Path, IsLoaded = true,
-                Capabilities = StorageProviderCapabilities.Read | StorageProviderCapabilities.Write | StorageProviderCapabilities.Delete
+                Capabilities = StorageProviderCapabilities.Read | StorageProviderCapabilities.Write |
+                    StorageProviderCapabilities.Delete | StorageProviderCapabilities.Encrypt
             };
             files = Stub<IFileManagerService>((method, _) => method.Name == "BrowseAsync"
                 ? Task.FromResult(ReadFiles()) : null);
@@ -280,11 +309,19 @@ public sealed class FileExplorerProgressTests
                 DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray());
             Model.SelectedItem = Root;
             typeof(FileExplorerModel).GetProperty(nameof(Model.CurrentPath))!.SetValue(Model, Path);
+            var windows = Stub<IWindowManager>();
+            var local = new LocalFileSystemFacade();
+            var messages = (IMessageService)services[typeof(IMessageService)];
+            var dialogs = new ExplorerFileSecurityDialogs(windows,
+                (IFolderPickerService)services[typeof(IFolderPickerService)], Stub<ITextInputService>(),
+                messages, storage, local, display);
+            var security = new ExplorerFileSecurityService(Model, (ExplorerRefreshService)services[typeof(ExplorerRefreshService)],
+                dialogs, (IFileSecurityService)services[typeof(IFileSecurityService)], Stub<IDecryptionExportService>(),
+                (IKeyProvider)services[typeof(IKeyProvider)], Progress, messages, storage, local, files);
             ViewModel = new FileExplorerViewModel(Model,
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
-                (IMessageService)services[typeof(IMessageService)], Stub<IFilePropertiesService>(),
-                Stub<IWindowManager>(), new WindowContext(new Dictionary<string, object?>()),
-                storage, selection, navigation);
+                messages, Stub<IFilePropertiesService>(), windows, new WindowContext(new Dictionary<string, object?>()),
+                storage, selection, navigation, security);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem
