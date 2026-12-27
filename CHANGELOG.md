@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.6.5 - 2026-12-27
+
+- When you save a decrypted copy, File Explorer checks the path again after restoring the original extension. If it matches the encrypted file, you’re prompted for another name.
+- Each File Explorer window keeps its own selection, filters and navigation history. If an MTP device disconnects, reconnect it and click **Retry** in each window to reopen the same folder.
+- Fixed opening nested ZIP archives and browsing photos and videos on Android devices over MTP.
+- File Explorer ignores repeated open requests while a file is opening and cancels pending previews when you close the window.
+- Workspace search checks for folder changes before reusing cached results and rechecks if Windows reports a change during the lookup.
+
+Full comparison [v1.1.6.4...v1.1.6.5](https://github.com/RomanovCopy/CryptoBook/compare/v1.1.6.4...v1.1.6.5)
+
 ## 1.1.6.4 - 2026-12-23
 
 - When a device supports safe replacement, File Explorer verifies the new file by size and SHA-256 before switching copies. Unsupported replacements are blocked.
