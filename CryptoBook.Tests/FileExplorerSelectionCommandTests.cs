@@ -339,6 +339,36 @@ public sealed class FileExplorerSelectionCommandTests
     });
 
     [WpfFact]
+    public Task DisposingScopeWithoutClosed_DetachesRowsAndCancelsPreview() => WpfTestApplication.RunAsync(async app =>
+    {
+        var previews = new DelayedPreviews();
+        using var container = new Startup().ConfigureServices(app);
+        var file = new TrackedFile { FullPath = @"C:\one.txt", Name = "one" };
+        IFileExplorerViewModel vm;
+        using(var scope = container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()));
+            builder.RegisterInstance<IFilePreviewService>(previews);
+        }))
+        {
+            vm = scope.Resolve<IFileExplorerViewModel>();
+            vm.SelectedItemsSnapshot = [file];
+            vm.ListViewSelectionChangedCommand.Execute(file);
+            Assert.Equal(1, file.Subscriptions);
+            Assert.False(Assert.Single(previews.Loads).Token.IsCancellationRequested);
+        }
+
+        Assert.Equal(0, file.Subscriptions);
+        Assert.True(previews.Loads[0].Token.IsCancellationRequested);
+        previews.Loads[0].Result.SetResult(new FilePreviewContent(FilePreviewKind.Text, Text: "late"));
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal(FilePreviewKind.Empty, vm.Preview.PreviewKind);
+        Assert.False(vm.Loaded.CanExecute(null));
+        Assert.False(vm.ListViewSelectionChangedCommand.CanExecute(file));
+        Assert.Null(vm.ChildrenView.Filter);
+    });
+
+    [WpfFact]
     public Task Preview_LastSelectionWinsAndCloseCancelsPendingLoad() => WpfTestApplication.RunAsync(async app =>
     {
         var previews = new DelayedPreviews();

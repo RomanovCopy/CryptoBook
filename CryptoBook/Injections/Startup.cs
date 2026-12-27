@@ -70,6 +70,8 @@ namespace CryptoBook.Injections
             builder.RegisterType<NewFileDialogModel>().As<INewFileDialogModel>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerSelectionService>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerRefreshService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerViewSynchronizationService>()
+                .AsSelf().As<IExplorerOperationHost>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerArchiveService>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerNavigationService>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerItemOpenService>().InstancePerLifetimeScope();
@@ -79,7 +81,7 @@ namespace CryptoBook.Injections
             builder.RegisterType<ExplorerItemEditService>().InstancePerLifetimeScope();
             builder.RegisterType<ExplorerDocumentLinkService>().InstancePerLifetimeScope();
             builder.RegisterType<FileExplorerModel>()
-                .As<IFileExplorerModel>().As<IExplorerOperationHost>().InstancePerLifetimeScope();
+                .As<IFileExplorerModel>().As<IExplorerNavigationHost>().InstancePerLifetimeScope();
             builder.RegisterType<TitleBarModel>().As<ITitleBarModel>().InstancePerLifetimeScope();
             builder.RegisterType<MyFrameModel>().As<IMyFrameModel>().InstancePerLifetimeScope();
             builder.RegisterType<MainWindowModel>().As<IMainWindowModel>().InstancePerLifetimeScope();

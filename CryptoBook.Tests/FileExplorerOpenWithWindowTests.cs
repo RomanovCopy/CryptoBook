@@ -188,6 +188,274 @@ public sealed class FileExplorerOpenWithWindowTests
         }
     }
 
+    private static FileExplorer OpenWindow(IWindowManager windows, string? directory = null)
+    {
+        Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
+        {
+            [FileExplorerService.InitialDirectoryContextKey] = directory
+        });
+        var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
+        window.Show();
+        return window;
+    }
+
+    [WpfFact]
+    public Task Reopen_RestoresSavedLayoutAndDirectoryWithFreshSelectionAndHistory() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string folder = Directory.CreateDirectory(Path.Combine(directory.Path, "folder")).FullName;
+        File.WriteAllText(Path.Combine(folder, "file.txt"), "test");
+        using var container = new Startup().ConfigureServices(app);
+        var windows = container.Resolve<IWindowManager>();
+        var first = OpenWindow(windows, directory.Path);
+        var vm = Assert.IsType<FileExplorerViewModel>(first.DataContext);
+        await WaitForAsync(() => vm.CurrentPath == directory.Path);
+        Rect initial = WindowLayoutDefaults.CreateExplorer(SystemParameters.WorkArea);
+        Assert.Equal(initial.Width, first.Width, 4);
+        Assert.Equal(initial.Height, first.Height, 4);
+        vm.AddressText = folder;
+        await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+        Assert.True(vm.BackCommand.CanExecute(null));
+        first.SetCurrentValue(FrameworkElement.WidthProperty, 874d);
+        first.SetCurrentValue(FrameworkElement.HeightProperty, 542d);
+        first.SetCurrentValue(Window.LeftProperty, 32d);
+        first.SetCurrentValue(Window.TopProperty, 40d);
+        vm.LeftColumnPercent = 0.25;
+        vm.RightColumnPercent = 0.15;
+        vm.IsHiddenFilesVisible = false;
+        vm.FilterText = "file";
+        Assert.IsType<ListView>(first.FindName("listview")).SelectedIndex = 0;
+        Assert.Single(vm.SelectedItemsSnapshot);
+        vm.Close.Execute(null);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.False(windows.IsWindowOpen(vm.WindowId));
+        Assert.Null(first.DataContext);
+        Assert.Empty(vm.SelectedItemsSnapshot);
+        Properties.Settings.Default.Reload();
+
+        var second = OpenWindow(windows);
+        var reopened = Assert.IsType<FileExplorerViewModel>(second.DataContext);
+        try
+        {
+            await WaitForAsync(() => reopened.CurrentPath == folder);
+            Assert.NotEqual(vm.WindowId, reopened.WindowId);
+            Assert.Equal(874, second.Width);
+            Assert.Equal(542, second.Height);
+            Assert.Equal(32, second.Left);
+            Assert.Equal(40, second.Top);
+            Assert.Equal(0.25, reopened.LeftColumnPercent);
+            Assert.Equal(0.15, reopened.RightColumnPercent);
+            Assert.False(reopened.IsHiddenFilesVisible);
+            Assert.Equal(folder, reopened.AddressText);
+            Assert.Empty(reopened.FilterText);
+            Assert.Empty(reopened.SelectedItemsSnapshot);
+            Assert.Null(reopened.SelectedListItem);
+            Assert.False(reopened.BackCommand.CanExecute(null));
+        }
+        finally { second.Close(); }
+    });
+
+    [WpfFact]
+    public Task CloseDuringFavoritesLoad_LateResultCannotSubscribeTheClosedWindow() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int subscriptions = 0;
+        var favorites = DispatchProxy.Create<IFavoriteDirectoryService, FileExplorerProgressTests.PassiveProxy>();
+        ((FileExplorerProgressTests.PassiveProxy)favorites).Handler = (method, args) =>
+        {
+            switch(method.Name)
+            {
+                case nameof(IFavoriteDirectoryService.InitializeAsync):
+                    started.TrySetResult((CancellationToken)args![0]!);
+                    return ready.Task;
+                case "add_Changed": subscriptions++; break;
+                case "get_Items": return Array.Empty<CryptoBook.DTO.FavoriteDirectory>();
+            }
+            return null;
+        };
+        using var container = new Startup().ConfigureServices(app, builder => builder.RegisterInstance(favorites));
+        var windows = container.Resolve<IWindowManager>();
+        var window = OpenWindow(windows, directory.Path);
+        var vm = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+        var loading = Assert.IsAssignableFrom<IAsyncCommand>(vm.Loaded);
+        try
+        {
+            var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            window.Close();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Null(window.DataContext);
+            ready.TrySetResult();
+            await WaitForAsync(() => !loading.IsRunning);
+            Assert.Equal(0, subscriptions);
+            Assert.True(token.IsCancellationRequested);
+            Assert.False(loading.CanExecute(null));
+        }
+        finally
+        {
+            ready.TrySetResult();
+            if(window.IsVisible) window.Close();
+        }
+    });
+
+    [WpfFact]
+    public Task CanceledClose_KeepsNavigationAndHistoryUsable() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string folder = Directory.CreateDirectory(Path.Combine(directory.Path, "folder")).FullName;
+        using var container = new Startup().ConfigureServices(app);
+        var windows = container.Resolve<IWindowManager>();
+        var window = OpenWindow(windows, directory.Path);
+        var vm = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+        try
+        {
+            await WaitForAsync(() => vm.CurrentPath == directory.Path);
+            window.Closing += CancelOnce;
+            vm.Close.Execute(null);
+            Assert.True(windows.IsWindowOpen(vm.WindowId));
+            vm.AddressText = folder;
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+            Assert.Equal(folder, vm.CurrentPath);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.BackCommand).ExecuteAsync();
+            Assert.Equal(directory.Path, vm.CurrentPath);
+        }
+        finally { window.Close(); }
+
+        void CancelOnce(object? sender, System.ComponentModel.CancelEventArgs args)
+        {
+            window.Closing -= CancelOnce;
+            args.Cancel = true;
+        }
+    });
+
+    [WpfFact]
+    public Task DriveSummary_ShowsStatusOrCapacityWithOneUnitPerSize() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var container = new Startup().ConfigureServices(app);
+        using var scope = AmbientScope.Push(container);
+        var template = (DataTemplate)app.FindResource("DiskTree_DriveSummary");
+        var row = new ContentPresenter { ContentTemplate = template };
+        row.Content = new { RootDirectory = "Tablet", VolumeLabel = "Storage", DriveFormat = "MTP • online", AvailableFreeSpace = 0L, TotalSize = 0L };
+        row.ApplyTemplate();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal("MTP • online", Assert.IsType<TextBlock>(template.FindName("Status", row)).Text);
+        row.Content = new { RootDirectory = "C:", VolumeLabel = "System", DriveFormat = "NTFS", AvailableFreeSpace = 512L << 20, TotalSize = 8L << 30 };
+        row.ApplyTemplate();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal("NTFS • Свободно: 512 MB из 8 GB", Assert.IsType<TextBlock>(template.FindName("Status", row)).Text);
+    });
+
+    [WpfFact]
+    public Task TwoExplorers_RemovingCurrentDriveKeepsAddressUntilRetry() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        var tablet = new CryptoBook.DTO.WpdDeviceInfo("tablet", "Tablet");
+        var devices = new List<CryptoBook.DTO.WpdDeviceInfo> { tablet };
+        var bridge = new WpdStorageProviderTests.BridgeStub { Devices = devices };
+        bridge.Entries[("tablet", "/Storage")] = new("/Storage", "Storage", true, 0, null);
+        bridge.Entries[("tablet", "/Storage/file.txt")] = new("/Storage/file.txt", "file.txt", false, 1, null);
+        using var container = new Startup().ConfigureServices(app, builder =>
+            builder.RegisterInstance<IWpdStorageBridge>(bridge));
+        var windows = container.Resolve<IWindowManager>();
+        var drives = container.Resolve<IDriveManagerService>();
+        string path = WpdLocatorCodec.Encode(tablet.Id, "/Storage").ToString();
+        var left = OpenWindow(windows, path);
+        var right = OpenWindow(windows, path);
+        try
+        {
+            var views = new[] { left, right }.Select(window => (
+                Vm: Assert.IsType<FileExplorerViewModel>(window.DataContext),
+                Tree: Assert.IsType<TreeView>(window.FindName("treeView")))).ToArray();
+            await WaitForAsync(() => views.All(view => view.Vm.CurrentPath == path &&
+                ReferenceEquals(view.Tree.SelectedItem, view.Vm.SelectedItem)));
+            Assert.Contains(drives.WritableDrives, drive => drive.Location.IsLocal);
+
+            devices.Clear();
+            await drives.RefreshAsync();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            devices.Add(tablet);
+            await drives.RefreshAsync();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            foreach(var (vm, tree) in views)
+            {
+                Assert.Equal(path, vm.CurrentPath);
+                Assert.True(vm.IsCurrentDirectoryUnavailable);
+                Assert.True(vm.ChildrenView.IsEmpty);
+                Assert.False(vm.CreateDirectoryCommand.CanExecute(null));
+                Assert.Null(tree.SelectedItem);
+                Assert.True(vm.RetryNavigationCommand.CanExecute(null));
+                await Assert.IsAssignableFrom<IAsyncCommand>(vm.RetryNavigationCommand).ExecuteAsync();
+                await WaitForAsync(() => ReferenceEquals(vm.SelectedItem, tree.SelectedItem));
+                Assert.Equal(path, vm.CurrentPath);
+                Assert.False(vm.IsCurrentDirectoryUnavailable);
+                Assert.False(vm.BackCommand.CanExecute(null));
+                Assert.Single(vm.ChildrenView.Cast<IFileItem>());
+            }
+        }
+        finally
+        {
+            right.Close();
+            left.Close();
+        }
+    });
+
+    [WpfFact]
+    public Task TwoExplorers_FiltersAndTreeSelectionBelongToTheirOwnWindow() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string folder = Directory.CreateDirectory(Path.Combine(directory.Path, "subfolder")).FullName;
+        File.WriteAllText(Path.Combine(directory.Path, "one.txt"), "1");
+        File.WriteAllText(Path.Combine(directory.Path, "two.txt"), "2");
+        using var container = new Startup().ConfigureServices(app);
+        var windows = container.Resolve<IWindowManager>();
+        var left = OpenWindow(windows, directory.Path);
+        var first = Assert.IsType<FileExplorerViewModel>(left.DataContext);
+        await WaitForAsync(() => first.CurrentPath == directory.Path);
+        var right = OpenWindow(windows, directory.Path);
+        var second = Assert.IsType<FileExplorerViewModel>(right.DataContext);
+        try
+        {
+            await WaitForAsync(() => second.CurrentPath == directory.Path);
+            first.FilterText = "one.txt";
+            second.FilterText = "two.txt";
+            first.ChildrenView.Refresh();
+            second.ChildrenView.Refresh();
+            Assert.Equal("one", Assert.Single(first.ChildrenView.OfType<IFileItem>()).Name);
+            Assert.Equal("two", Assert.Single(second.ChildrenView.OfType<IFileItem>()).Name);
+            first.AddressText = folder;
+            await Assert.IsAssignableFrom<IAsyncCommand>(first.ApplyAddressCommand).ExecuteAsync();
+            var leftTree = Assert.IsType<TreeView>(left.FindName("treeView"));
+            var rightTree = Assert.IsType<TreeView>(right.FindName("treeView"));
+            await WaitForAsync(() => ReferenceEquals(leftTree.SelectedItem, first.SelectedItem));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Equal(folder, first.CurrentPath);
+            Assert.Equal(directory.Path, second.CurrentPath);
+            Assert.Same(second.SelectedItem, rightTree.SelectedItem);
+            var parentRow = Assert.Single(Descendants(leftTree).OfType<TreeViewItem>(),
+                row => ReferenceEquals(row.DataContext, second.SelectedItem));
+            parentRow.SetCurrentValue(TreeViewItem.IsSelectedProperty, true);
+            await WaitForAsync(() => first.CurrentPath == directory.Path);
+            Assert.Equal("one", Assert.Single(first.ChildrenView.Cast<ISystemItem>()).Name);
+            await Assert.IsAssignableFrom<IAsyncCommand>(first.CollapseAllCommand).ExecuteAsync();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Equal(directory.Path, second.CurrentPath);
+            Assert.Same(second.SelectedItem, rightTree.SelectedItem);
+            left.Close();
+            Assert.Equal("two", Assert.Single(second.ChildrenView.Cast<ISystemItem>()).Name);
+        }
+        finally
+        {
+            if(left.IsVisible) left.Close();
+            right.Close();
+        }
+    });
+
     [WpfFact]
     public Task TwoExplorers_KeepSeparateSelectionsWhenOneWindowCloses() => WpfTestApplication.RunAsync(async app =>
     {
@@ -197,19 +465,8 @@ public sealed class FileExplorerOpenWithWindowTests
         File.WriteAllText(Path.Combine(directory.Path, "second.txt"), "second");
         using var container = new Startup().ConfigureServices(app);
         var windows = container.Resolve<IWindowManager>();
-        FileExplorer OpenWindow()
-        {
-            Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
-            {
-                [FileExplorerService.InitialDirectoryContextKey] = directory.Path
-            });
-            var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
-            window.Show();
-            return window;
-        }
-
-        var left = OpenWindow();
-        var right = OpenWindow();
+        var left = OpenWindow(windows, directory.Path);
+        var right = OpenWindow(windows, directory.Path);
         try
         {
             var first = Assert.IsType<FileExplorerViewModel>(left.DataContext);
@@ -296,6 +553,45 @@ public sealed class FileExplorerOpenWithWindowTests
     });
 
     [WpfFact]
+    public Task ClosingDuringViewRefresh_CancelsRenderOnlyForTheClosingWindow() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        var render = new RenderGate();
+        using var container = new Startup().ConfigureServices(app, builder =>
+            builder.RegisterInstance<IViewRenderSynchronizationService>(render));
+        var windows = container.Resolve<IWindowManager>();
+        var left = OpenWindow(windows, directory.Path);
+        var first = Assert.IsType<FileExplorerViewModel>(left.DataContext);
+        await WaitForAsync(() => first.CurrentPath == directory.Path);
+        var right = OpenWindow(windows, directory.Path);
+        var second = Assert.IsType<FileExplorerViewModel>(right.DataContext);
+        try
+        {
+            await WaitForAsync(() => second.CurrentPath == directory.Path);
+            var firstHost = windows.FindHostWindow(first.WindowId)!.Scope.Resolve<IExplorerOperationHost>();
+            var secondHost = windows.FindHostWindow(second.WindowId)!.Scope.Resolve<IExplorerOperationHost>();
+            render.Enabled = true;
+            Task pending = firstHost.RefreshAffectedContainersAsync([Assert.IsAssignableFrom<IContainerSystemItem>(first.SelectedItem)]);
+            Assert.Same(left, await render.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            left.Close();
+            await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(firstHost.IsClosed);
+            Assert.True(render.RenderToken.IsCancellationRequested);
+            Assert.False(secondHost.IsClosed);
+            render.Release.TrySetResult();
+            await secondHost.RefreshAffectedContainersAsync([Assert.IsAssignableFrom<IContainerSystemItem>(second.SelectedItem)]);
+            Assert.False(render.RenderToken.IsCancellationRequested);
+        }
+        finally
+        {
+            render.Release.TrySetResult();
+            if(left.IsVisible) left.Close();
+            right.Close();
+        }
+    });
+
+    [WpfFact]
     public Task Copy_ProgressStaysOpenUntilTheFlatListIsRendered() => WpfTestApplication.RunAsync(async app =>
     {
         var dictionaries = InstallWindowResources(app);
@@ -349,6 +645,7 @@ public sealed class FileExplorerOpenWithWindowTests
     private sealed class RenderGate: IViewRenderSynchronizationService
     {
         public bool Enabled { get; set; }
+        public CancellationToken RenderToken { get; private set; }
         public TaskCompletionSource<FrameworkElement> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -356,6 +653,7 @@ public sealed class FileExplorerOpenWithWindowTests
         {
             await new WpfViewRenderSynchronizationService().WaitForRenderAsync(view, cancellationToken);
             if(!Enabled) return;
+            RenderToken = cancellationToken;
             Started.TrySetResult(view);
             await Release.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
         }

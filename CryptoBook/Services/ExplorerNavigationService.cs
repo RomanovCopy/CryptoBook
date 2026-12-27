@@ -10,58 +10,58 @@ using System.IO;
 
 namespace CryptoBook.Services;
 
-/// <summary>The window owns the observable properties, rendering and recovery commands.</summary>
-internal interface IExplorerNavigationHost
-{
-    Guid WindowId { get; }
-    bool IsHiddenFilesVisible { get; }
-    string CurrentPath { get; }
-    ISystemItem? SelectedItem { get; }
-    bool IsCurrentDirectoryUnavailable { get; }
-    void ShowDirectory(IContainerSystemItem directory, string path, string address, ISystemItem? selectedFile);
-    void SetNavigationError(FileExplorerNavigationErrorKind? kind, string message, bool unavailable);
-    void NotifyArchiveDirectoriesChanged();
-    Task WaitForRenderAsync(CancellationToken token);
-    Task RefreshRecoveryAvailabilityAsync(CancellationToken token);
-}
-
 /// <summary>Serializes navigation and observes the current directory for one explorer window.</summary>
-public sealed class ExplorerNavigationService(
-    IDriveManagerService drives,
-    IStorageFacade storage,
-    ILocalFileSystemFacade localFiles,
-    StoragePathDisplayService display,
-    ExplorerRefreshService refresh,
-    ExplorerArchiveService archives,
-    ISystemItemCreateService items,
-    IDocumentSession document,
-    IMessageService messages) : IDisposable
+public sealed class ExplorerNavigationService
 {
-    private readonly FileExplorerNavigationHistory _history = new(storage);
+    private readonly IDriveManagerService drives;
+    private readonly IStorageFacade storage;
+    private readonly ILocalFileSystemFacade localFiles;
+    private readonly StoragePathDisplayService display;
+    private readonly ExplorerRefreshService refresh;
+    private readonly ExplorerArchiveService archives;
+    private readonly ISystemItemCreateService items;
+    private readonly IDocumentSession document;
+    private readonly IMessageService messages;
+    private readonly IExplorerNavigationHost _host;
+    private readonly ExplorerViewSynchronizationService _view;
+    private readonly FileExplorerNavigationHistory _history;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly CancellationTokenSource _lifetime = new();
-    private IExplorerNavigationHost _host = null!;
     private IDriveItem? _root;
     private IContainerSystemItem? _selecting;
     private int _pendingTreeSelections;
     private INotifyCollectionChanged? _siblings;
-    private bool _closed;
+    private bool IsClosed => _host.WindowClosed.IsCancellationRequested;
 
     internal event Action? AvailabilityChanged;
+    internal ExplorerTreeState Tree { get; }
     internal ReadOnlyObservableCollection<IDriveItem> Drives => drives.WritableDrives;
     internal bool CanGoBack => _history.CanGoBack;
     internal bool CanGoForward => _history.CanGoForward;
     internal bool CanGoUp => ParentOf(_host.CurrentPath) is not null;
     internal bool CanGoToDocument => ParentOf(document.FilePath) is not null;
 
-    internal void Attach(IExplorerNavigationHost host)
+    public ExplorerNavigationService(
+        IDriveManagerService drives, IStorageFacade storage, ILocalFileSystemFacade localFiles,
+        StoragePathDisplayService display, ExplorerRefreshService refresh, ExplorerArchiveService archives,
+        ISystemItemCreateService items, IDocumentSession document, IMessageService messages,
+        IExplorerNavigationHost host, ExplorerViewSynchronizationService view)
     {
-        ObjectDisposedException.ThrowIf(_closed, this);
-        if(_host is not null)
-            throw new InvalidOperationException("Navigation is already attached to an explorer.");
+        this.drives = drives;
+        this.storage = storage;
+        this.localFiles = localFiles;
+        this.display = display;
+        this.refresh = refresh;
+        this.archives = archives;
+        this.items = items;
+        this.document = document;
+        this.messages = messages;
         _host = host;
+        _view = view;
+        _history = new FileExplorerNavigationHistory(storage);
+        Tree = new ExplorerTreeState(host.WindowClosed);
         ((INotifyCollectionChanged)Drives).CollectionChanged += DrivesChanged;
         document.PropertyChanged += DocumentChanged;
+        host.WindowClosed.Register(Detach);
     }
 
     private void DocumentChanged(object? sender, PropertyChangedEventArgs args)
@@ -72,8 +72,8 @@ public sealed class ExplorerNavigationService(
 
     internal async Task RefreshDrivesAsync(CancellationToken token)
     {
-        if(_closed) return;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        if(IsClosed) return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _host.WindowClosed);
         await drives.RefreshAsync(linked.Token);
     }
 
@@ -104,7 +104,7 @@ public sealed class ExplorerNavigationService(
 
     private string? ParentOf(string? path)
     {
-        if(_closed || !StorageLocation.TryParse(path, out var location) || archives.IsClosed(location))
+        if(IsClosed || !StorageLocation.TryParse(path, out var location) || archives.IsClosed(location))
             return null;
         try
         {
@@ -121,7 +121,7 @@ public sealed class ExplorerNavigationService(
     {
         // The virtualized tree can report the current node late, while an address or list
         // transition is loading. Do not enqueue it as a new request to go back.
-        if(_closed || ReferenceEquals(container, _selecting) ||
+        if(IsClosed || ReferenceEquals(container, _selecting) ||
            (_pendingTreeSelections == 0 && AlreadySelected())) return;
 
         // When the user selects A, B and A again in the tree, the last click must still run.
@@ -193,7 +193,7 @@ public sealed class ExplorerNavigationService(
         catch(OperationCanceledException) { throw; }
         catch(Exception ex)
         {
-            if(!_closed) await ShowNavigationErrorAsync(display.FormatMessage(address), ex.Message);
+            if(!IsClosed) await ShowNavigationErrorAsync(display.FormatMessage(address), ex.Message);
             return false;
         }
         return await NavigateCoreAsync(path, FileExplorerNavigationMode.Standard, ct);
@@ -230,8 +230,8 @@ public sealed class ExplorerNavigationService(
     private async Task<bool> RunAsync(Func<CancellationToken, Task<bool>> navigate, CancellationToken token,
         bool cancelReturnsFalse = false)
     {
-        if(_closed) return false;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        if(IsClosed) return false;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _host.WindowClosed);
         try
         {
             await _gate.WaitAsync(linked.Token);
@@ -244,7 +244,7 @@ public sealed class ExplorerNavigationService(
         }
         catch(OperationCanceledException)
         {
-            if(!_closed && !_host.IsCurrentDirectoryUnavailable)
+            if(!IsClosed && !_host.IsCurrentDirectoryUnavailable)
                 SetNavigationFailure(FileExplorerNavigationErrorKind.OperationCanceled, false);
             if(!cancelReturnsFalse && token.IsCancellationRequested)
                 throw;
@@ -291,20 +291,24 @@ public sealed class ExplorerNavigationService(
 
             _history.Commit(_host.CurrentPath, targetPath, mode);
             _selecting = container;
-            try { _host.ShowDirectory(container, targetPath, address, file); }
+            try
+            {
+                _host.ShowDirectory(container, targetPath, address, file);
+                if(!IsClosed) Tree.Select(container);
+            }
             finally { _selecting = null; }
-            if(_closed) return false;
+            if(IsClosed) return false;
             ObserveCurrentContainerAvailability(container);
             if(persistent is not null)
                 Properties.Settings.Default.LastDirectory_FileExplorer = persistent;
             AvailabilityChanged?.Invoke();
-            await _host.RefreshRecoveryAvailabilityAsync(token);
+            await _view.RefreshRecoveryAvailabilityAsync(token);
             return true;
         }
         catch(OperationCanceledException) { throw; }
         catch(Exception ex)
         {
-            if(!_closed)
+            if(!IsClosed)
                 await HandleNavigationFailureAsync(path, FileExplorerNavigationErrorClassifier.Classify(ex, path));
             return false;
         }
@@ -345,7 +349,7 @@ public sealed class ExplorerNavigationService(
             await refresh.EnsureLoadedAsync(current, _host.IsHiddenFilesVisible, cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
-            current.IsExpanded = true;
+            Tree.For(current).IsExpanded = true;
             IContainerSystemItem? existing = current.Children
                 .OfType<IContainerSystemItem>()
                 .FirstOrDefault(item => storage.AreEquivalent(
@@ -393,7 +397,7 @@ public sealed class ExplorerNavigationService(
             var parent = await ResolveDirectoryContainerAsync(storage.Format(parentLocation), token);
             token.ThrowIfCancellationRequested();
             var directory = items.CreateDirectory(metadata with { Kind = StorageItemKind.Container }, parent);
-            parent.IsExpanded = true;
+            Tree.For(parent).IsExpanded = true;
             archives.RegisterRoot(directory);
             pending = null;
             _host.NotifyArchiveDirectoriesChanged();
@@ -402,7 +406,7 @@ public sealed class ExplorerNavigationService(
         catch(OperationCanceledException) { return null; }
         catch(Exception exception)
         {
-            if(!_closed) await messages.ShowMessage(ArchivePathPolicy.Text("Open"), exception.Message);
+            if(!IsClosed) await messages.ShowMessage(ArchivePathPolicy.Text("Open"), exception.Message);
             return null;
         }
         finally
@@ -413,8 +417,8 @@ public sealed class ExplorerNavigationService(
 
     internal async Task ReleaseForDeletionAsync(IReadOnlyList<string> paths, CancellationToken token)
     {
-        if(_closed) return;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        if(IsClosed) return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _host.WindowClosed);
         await _gate.WaitAsync(linked.Token);
         try
         {
@@ -425,15 +429,15 @@ public sealed class ExplorerNavigationService(
 
     private async Task OnArchiveSessionsClosedAsync(ClosedArchiveSessions sessions)
     {
-        if(_closed) return;
+        if(IsClosed) return;
         try
         {
             _host.NotifyArchiveDirectoriesChanged();
             if(!sessions.Contains(_host.CurrentPath)) return;
             // The session has already been released, even if the deletion itself was cancelled.
             bool navigated = await NavigateCoreAsync(sessions.FallbackDirectory,
-                FileExplorerNavigationMode.Standard, _lifetime.Token);
-            if(!navigated && !_closed)
+                FileExplorerNavigationMode.Standard, _host.WindowClosed);
+            if(!navigated && !IsClosed)
                 SetNavigationFailure(FileExplorerNavigationErrorKind.DirectoryNotFound, true);
         }
         finally
@@ -445,22 +449,25 @@ public sealed class ExplorerNavigationService(
 
     internal async Task RefreshAsync(IContainerSystemItem container, CancellationToken token)
     {
-        if(_closed) return;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        if(IsClosed) return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _host.WindowClosed);
         try
         {
             await RefreshContainerAsync(container, linked.Token);
-            if(!_closed && storage.PathsEqual(container.FullPath, _host.CurrentPath))
+            if(!IsClosed && storage.PathsEqual(container.FullPath, _host.CurrentPath))
+            {
                 _host.SetNavigationError(null, string.Empty, false);
+                await _view.RefreshRecoveryAvailabilityAsync(linked.Token);
+            }
         }
         catch(OperationCanceledException)
         {
-            if(!_closed)
+            if(!IsClosed)
                 SetNavigationFailure(FileExplorerNavigationErrorKind.OperationCanceled, false);
         }
         catch(Exception ex)
         {
-            if(_closed) return;
+            if(IsClosed) return;
             if(storage.PathsEqual(container.FullPath, _host.CurrentPath))
                 await HandleNavigationFailureAsync(_host.CurrentPath,
                     FileExplorerNavigationErrorClassifier.Classify(ex, _host.CurrentPath));
@@ -472,10 +479,7 @@ public sealed class ExplorerNavigationService(
     private async Task RefreshContainerAsync(IContainerSystemItem container, CancellationToken token)
     {
         await refresh.RefreshAsync(container, _host.IsHiddenFilesVisible, token);
-        token.ThrowIfCancellationRequested();
-        await _host.WaitForRenderAsync(token);
-        if(storage.PathsEqual(container.FullPath, _host.CurrentPath))
-            await _host.RefreshRecoveryAvailabilityAsync(token);
+        await _view.WaitForRenderAsync(token);
     }
 
     private async Task HandleNavigationFailureAsync(
@@ -549,7 +553,7 @@ public sealed class ExplorerNavigationService(
 
     private void CheckCurrentRootAvailability()
     {
-        if(_closed || _root is null || string.IsNullOrWhiteSpace(_host.CurrentPath)) return;
+        if(IsClosed || _root is null || string.IsNullOrWhiteSpace(_host.CurrentPath)) return;
         if(!Drives.Contains(_root))
             SetNavigationFailure(FileExplorerNavigationErrorKind.DriveNotReady, true);
         else if(!_root.Location.IsLocal && !_root.Capabilities.HasFlag(StorageProviderCapabilities.Browse))
@@ -559,7 +563,7 @@ public sealed class ExplorerNavigationService(
 
     private void SiblingsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
-        if(_closed || _host.SelectedItem?.Parent is not IContainerSystemItem parent ||
+        if(IsClosed || _host.SelectedItem?.Parent is not IContainerSystemItem parent ||
            string.IsNullOrWhiteSpace(_host.CurrentPath)) return;
 
         var siblings = parent.Children.Concat(archives.Directories.Where(directory => ReferenceEquals(directory.Parent, parent)));
@@ -567,19 +571,12 @@ public sealed class ExplorerNavigationService(
             SetNavigationFailure(FileExplorerNavigationErrorKind.DirectoryNotFound, true);
     }
 
-    public void Dispose()
+    private void Detach()
     {
-        if(_closed) return;
-        _closed = true;
-        if(_host is not null)
-        {
-            ((INotifyCollectionChanged)Drives).CollectionChanged -= DrivesChanged;
-            document.PropertyChanged -= DocumentChanged;
-        }
+        ((INotifyCollectionChanged)Drives).CollectionChanged -= DrivesChanged;
+        document.PropertyChanged -= DocumentChanged;
         StopObservingContainer();
         AvailabilityChanged = null;
-        _lifetime.Cancel();
-        _lifetime.Dispose();
         // An in-flight request can still release the semaphore after cancellation.
     }
 }

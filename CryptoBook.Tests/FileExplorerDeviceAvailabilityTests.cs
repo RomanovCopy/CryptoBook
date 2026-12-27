@@ -503,25 +503,26 @@ public sealed class FileExplorerDeviceAvailabilityTests
             var document = DispatchProxy.Create<IDocumentSession, PassiveProxy>();
             ((PassiveProxy)document).FilePath = documentPath;
             var local = new LocalFileSystemFacade();
+            Model = new FileExplorerModel(Manager, selection, archives, windows);
+            var view = new ExplorerViewSynchronizationService(Model, refresh, storage, windows,
+                DispatchProxy.Create<IViewRenderSynchronizationService, PassiveProxy>());
             Navigation = new ExplorerNavigationService(Manager, storage, local, display,
-                refresh, archives, factory, document, messages);
-            Model = new FileExplorerModel(Navigation, display, selection, refresh, archives, windows,
-                DispatchProxy.Create<IViewRenderSynchronizationService, PassiveProxy>(), storage);
+                refresh, archives, factory, document, messages, Model, view);
             var open = new ExplorerItemOpenService(Navigation, archives,
                 workspace ?? DispatchProxy.Create<IWorkspaceFileOpenService, PassiveProxy>(),
                 DispatchProxy.Create<IFileLauncherService, PassiveProxy>(), messages);
             var folders = DispatchProxy.Create<IFolderPickerService, PassiveProxy>();
             var dialogs = new ExplorerFileSecurityDialogs(windows, folders,
                 DispatchProxy.Create<ITextInputService, PassiveProxy>(), messages, storage, local, display);
-            var security = new ExplorerFileSecurityService(Model, refresh, dialogs,
+            var security = new ExplorerFileSecurityService(view, refresh, dialogs,
                 DispatchProxy.Create<IFileSecurityService, PassiveProxy>(), DispatchProxy.Create<IDecryptionExportService, PassiveProxy>(),
                 DispatchProxy.Create<IKeyProvider, PassiveProxy>(), progress, messages, storage, local, files);
             var links = new ExplorerDocumentLinkService(document, DispatchProxy.Create<IPinnedDocumentService, PassiveProxy>(),
-                DispatchProxy.Create<IRecentDocumentService, PassiveProxy>(), storage, Model, messages);
-            var operations = new ExplorerFileOperationService(Model, refresh, Navigation, links, coordinator,
+                DispatchProxy.Create<IRecentDocumentService, PassiveProxy>(), storage, view, messages);
+            var operations = new ExplorerFileOperationService(view, refresh, Navigation, links, coordinator,
                 storage, new FileClipboardService(storage), DispatchProxy.Create<ITextClipboardService, PassiveProxy>(),
                 folders, messages);
-            var edit = new ExplorerItemEditService(Model, archives, links, refresh, files, storage, local, factory, windows, messages);
+            var edit = new ExplorerItemEditService(view, archives, links, refresh, files, storage, local, factory, windows, messages);
             ViewModel = new FileExplorerViewModel(Model,
                 DispatchProxy.Create<IFavoriteDirectoriesViewModel, PassiveProxy>(),
                 DispatchProxy.Create<IFilePreviewViewModel, PassiveProxy>(),
@@ -529,7 +530,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 messages,
                 DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
                 windows, new WindowContext(new Dictionary<string, object?>()), storage, selection, Navigation, security,
-                operations, edit, open);
+                operations, edit, open, view);
         }
 
         public async Task OpenAsync(string path)

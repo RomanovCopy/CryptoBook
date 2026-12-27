@@ -17,7 +17,7 @@ using System.Windows.Threading;
 
 namespace CryptoBook.ViewModels
 {
-    public class FileExplorerViewModel: ViewModelBase, IFileExplorerViewModel
+    public class FileExplorerViewModel: ViewModelBase, IFileExplorerViewModel, IDisposable
     {
         public const int FilterDebounceMilliseconds = 200;
         public const int FlatViewRefreshDebounceMilliseconds = 500;
@@ -25,6 +25,7 @@ namespace CryptoBook.ViewModels
         private readonly IFileExplorerModel _fileExplorerModel;
         private readonly ExplorerSelectionService _selection;
         private readonly ExplorerNavigationService _navigation;
+        private readonly ExplorerViewSynchronizationService _view;
         private readonly ExplorerFileSecurityService _security;
         private readonly ExplorerFileOperationService _operations;
         private readonly ExplorerItemEditService _edit;
@@ -41,6 +42,8 @@ namespace CryptoBook.ViewModels
         private readonly Action<MediaCatalogSelection>? _fileSelectionHandler;
         private ISystemItem? _previewSelection;
         private readonly ObservableCollection<ISystemItem> _emptyChildren = [];
+        // Drive nodes are shared. Each explorer needs its own filter and current row.
+        private readonly CollectionViewSource _childrenSource = new();
         private readonly RangeObservableCollection<IFileItem> _flatFiles = [];
         private readonly DispatcherTimer _filterDebounceTimer;
         private readonly DispatcherTimer _flatViewRefreshTimer;
@@ -99,6 +102,7 @@ namespace CryptoBook.ViewModels
         public ISystemItem? SelectedListItem { get => _fileExplorerModel.SelectedListItem; set => _fileExplorerModel.SelectedListItem=value; }
         public IReadOnlyList<ISystemItem> SelectedItemsSnapshot { get => _fileExplorerModel.SelectedItemsSnapshot; set => _fileExplorerModel.SelectedItemsSnapshot=value; }
         public ReadOnlyObservableCollection<IDriveItem> GetDrives => _fileExplorerModel.GetDrives;
+        public ExplorerTreeState Tree => _navigation.Tree;
         public string CurrentPath => _fileExplorerModel.CurrentPath;
         public string CurrentDisplayPath => _fileExplorerModel.CurrentDisplayPath;
         public string AddressText { get => _fileExplorerModel.AddressText; set => _fileExplorerModel.AddressText=value; }
@@ -171,11 +175,13 @@ namespace CryptoBook.ViewModels
             ExplorerFileSecurityService security,
             ExplorerFileOperationService operations,
             ExplorerItemEditService edit,
-            ExplorerItemOpenService open)
+            ExplorerItemOpenService open,
+            ExplorerViewSynchronizationService view)
         {
             _fileExplorerModel = fileExplorerModel ?? throw new ArgumentNullException(nameof(fileExplorerModel));
             _selection = selection ?? throw new ArgumentNullException(nameof(selection));
             _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
+            _view = view ?? throw new ArgumentNullException(nameof(view));
             _security = security ?? throw new ArgumentNullException(nameof(security));
             _operations = operations ?? throw new ArgumentNullException(nameof(operations));
             _edit = edit ?? throw new ArgumentNullException(nameof(edit));
@@ -220,7 +226,7 @@ namespace CryptoBook.ViewModels
             _selection.AvailabilityChanged += RefreshSelectionCommands;
             CommandManager.RequerySuggested += RequerySharedCommands;
             _navigation.AvailabilityChanged += RefreshNavigationCommands;
-            _fileExplorerModel.ViewRefreshRequested += SynchronizeViewAfterOperationAsync;
+            _view.ViewRefreshRequested += SynchronizeViewAfterOperationAsync;
             _flatViewService.FilesChanged += FlatViewService_FilesChanged;
             Favorites.OpenRequested += Favorites_OpenRequested;
             LocalizationManager.CultureChanged += OnCultureChanged;
@@ -292,7 +298,6 @@ namespace CryptoBook.ViewModels
                 if(e.PropertyName == nameof(CurrentPath))
                 {
                     _openCommand?.RaiseCanExecuteChanged();
-                    OnPropertyChanged(nameof(CurrentDisplayPath));
                     OnPropertyChanged(nameof(CanUseFlatView));
                     OnPropertyChanged(nameof(IsArchiveView));
                     OnPropertyChanged(nameof(ExplorerTitle));
@@ -317,7 +322,8 @@ namespace CryptoBook.ViewModels
                     : SelectedItem is IContainerSystemItem container
                         ? container.Children
                         : _emptyChildren;
-            ICollectionView view = CollectionViewSource.GetDefaultView(source);
+            _childrenSource.Source = source;
+            ICollectionView view = _childrenSource.View;
             view.Filter = item =>
                 item is ISystemItem systemItem &&
                 FileExplorerItemFilter.Matches(
@@ -979,21 +985,7 @@ namespace CryptoBook.ViewModels
                         root.FullPath, FileExplorerNavigationMode.Standard, token);
 
                 token.ThrowIfCancellationRequested();
-                // Work with the data so virtualized and hidden descendants are
-                // collapsed too, without loading any additional directories.
-                var pending = new Stack<IContainerSystemItem>(
-                    GetDrives.Cast<IContainerSystemItem>().Concat(ArchiveDirectories));
-                var visited = new HashSet<IContainerSystemItem>(ReferenceEqualityComparer.Instance);
-                while(pending.TryPop(out var container))
-                {
-                    if(!visited.Add(container))
-                        continue;
-
-                    foreach(var child in container.DirectoryChildren)
-                        pending.Push(child);
-                    if(container.IsExpanded)
-                        container.IsExpanded = false;
-                }
+                Tree.CollapseAll();
             }
             finally
             {
@@ -1050,7 +1042,7 @@ namespace CryptoBook.ViewModels
                 if(!await _navigation.NavigateToInitialDirectoryAsync(_initialDirectory, token) && !_isClosed)
                     await _navigation.RestoreLastDirectoryAsync(token);
                 if(!_isClosed && !token.IsCancellationRequested)
-                    await Favorites.InitializeAsync();
+                    await Favorites.InitializeAsync(token);
             }
             catch(OperationCanceledException) when(_isClosed || token.IsCancellationRequested) { }
             catch(Exception ex)
@@ -1070,6 +1062,8 @@ namespace CryptoBook.ViewModels
 
         public ICommand Closed => _closedCommand ??= new RelayCommand(ExecuteClosed, _fileExplorerModel.CanExecute_Closed);
         RelayCommand _closedCommand;
+
+        public void Dispose() => ExecuteClosed(null);
 
         private void ExecuteClosed(object? parameter)
         {
@@ -1107,13 +1101,14 @@ namespace CryptoBook.ViewModels
             cancellation?.Cancel();
             _fileExplorerModel.PropertyChanged -= FileExplorerModel_PropertyChanged;
             _selection.AvailabilityChanged -= RefreshSelectionCommands;
-            _fileExplorerModel.ViewRefreshRequested -= SynchronizeViewAfterOperationAsync;
+            _view.ViewRefreshRequested -= SynchronizeViewAfterOperationAsync;
             _flatViewService.FilesChanged -= FlatViewService_FilesChanged;
             _flatViewService.StopMonitoring();
             Favorites.OpenRequested -= Favorites_OpenRequested;
             LocalizationManager.CultureChanged -= OnCultureChanged;
             if(_childrenView is not null)
                 _childrenView.Filter = null;
+            _childrenSource.Source = null;
             _fileExplorerModel.Execute_Closed(parameter);
         }
 

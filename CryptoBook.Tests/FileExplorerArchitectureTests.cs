@@ -6,6 +6,7 @@ using CryptoBook.Injections;
 using CryptoBook.Interfaces;
 using CryptoBook.Services;
 using CryptoBook.Security;
+using CryptoBook.Validation;
 using CryptoBook.ViewModels;
 
 using System.IO;
@@ -18,6 +19,41 @@ namespace CryptoBook.Tests;
 [Collection("Settings UI")]
 public sealed class FileExplorerArchitectureTests
 {
+    [WpfFact]
+    public Task WindowSettings_OnlyLoadedLiveModelsCanSave() => WpfTestApplication.RunAsync(app =>
+    {
+        var provider = MemorySettingsProvider.Install();
+        using var container = new Startup().ConfigureServices(app);
+        using var scope = container.BeginLifetimeScope();
+        var model = scope.Resolve<IFileExplorerModel>();
+        Assert.Same(model, scope.Resolve<IExplorerNavigationHost>());
+        Assert.Same(scope.Resolve<ExplorerViewSynchronizationService>(), scope.Resolve<IExplorerOperationHost>());
+        int saves = provider.SaveCount;
+        model.Execute_Closing(null);
+        Assert.Equal(saves, provider.SaveCount);
+
+        model.Execute_Loaded(null);
+        model.WindowWidth = 985;
+        model.WindowState = System.Windows.WindowState.Maximized;
+        model.Execute_Loaded(null);
+        Assert.Equal(985, model.WindowWidth);
+        model.Execute_Closing(null);
+        model.Execute_Closed(null);
+        model.WindowWidth = 1234;
+        model.Execute_Closing(null);
+        Assert.Equal(saves + 1, provider.SaveCount);
+        Assert.False(model.CanExecute_Loaded(null));
+        Assert.False(model.CanExecute_Closing(null));
+        Assert.True(scope.Resolve<IExplorerOperationHost>().IsClosed);
+
+        Properties.Settings.Default.Reload();
+        using var next = container.BeginLifetimeScope();
+        var reopened = next.Resolve<IFileExplorerModel>();
+        reopened.Execute_Loaded(null);
+        Assert.Equal(985, reopened.WindowWidth);
+        Assert.Equal(System.Windows.WindowState.Maximized, reopened.WindowState);
+    });
+
     [Fact]
     public void FilePropertiesService_RejectsMissingPathBeforeCallingShell()
     {
@@ -561,6 +597,8 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook", "Services", "ExplorerSelectionService.cs"));
         string refreshSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "ExplorerRefreshService.cs"));
+        string synchronization = File.ReadAllText(FindRepositoryFile(
+            "CryptoBook", "Services", "ExplorerViewSynchronizationService.cs"));
         string archiveSource = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "ExplorerArchiveService.cs"));
         string navigationSource = File.ReadAllText(FindRepositoryFile(
@@ -582,7 +620,7 @@ public sealed class FileExplorerArchitectureTests
             "Services",
             "FileOperationCoordinator.cs"));
 
-        foreach(string source in new[] { modelSource, selectionSource, refreshSource, archiveSource, navigationSource,
+        foreach(string source in new[] { modelSource, selectionSource, refreshSource, synchronization, archiveSource, navigationSource,
             securitySource, securityDialogs, operations, open, edit, links, coordinatorSource })
         {
             Assert.DoesNotContain("Path.Get", source);
@@ -591,7 +629,8 @@ public sealed class FileExplorerArchitectureTests
             Assert.DoesNotContain("File.Exists", source);
             Assert.DoesNotContain("Directory.Exists", source);
         }
-        Assert.Contains("IStorageFacade", modelSource);
+        Assert.DoesNotContain("IStorageFacade", modelSource);
+        Assert.Contains("IStorageFacade", synchronization);
         Assert.Contains("IStorageFacade", coordinatorSource);
     }
 

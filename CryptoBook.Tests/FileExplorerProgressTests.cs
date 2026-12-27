@@ -297,10 +297,11 @@ public sealed class FileExplorerProgressTests
             var selection = new ExplorerSelectionService(storage);
             var refresh = new ExplorerRefreshService(files, storage, coordinator);
             var archives = new ExplorerArchiveService(storage, Progress, windows, messages);
+            Model = new FileExplorerModel(driveManager, selection, archives, windows);
+            var view = new ExplorerViewSynchronizationService(Model, refresh, storage, windows,
+                Stub<IViewRenderSynchronizationService>());
             var navigation = new ExplorerNavigationService(driveManager, storage, local, display, refresh,
-                archives, factory, document, messages);
-            Model = new FileExplorerModel(navigation, display, selection, refresh, archives, windows,
-                Stub<IViewRenderSynchronizationService>(), storage);
+                archives, factory, document, messages, Model, view);
             var workspace = Stub<IWorkspaceFileOpenService>((method, args) =>
             {
                 if(method.Name != nameof(IWorkspaceFileOpenService.OpenAsync)) return null;
@@ -311,17 +312,17 @@ public sealed class FileExplorerProgressTests
             ((IExplorerNavigationHost)Model).ShowDirectory(Root, Path, Path, null);
 
             var dialogs = new ExplorerFileSecurityDialogs(windows, folders, Stub<ITextInputService>(), messages, storage, local, display);
-            var security = new ExplorerFileSecurityService(Model, refresh, dialogs, fileSecurity,
+            var security = new ExplorerFileSecurityService(view, refresh, dialogs, fileSecurity,
                 Stub<IDecryptionExportService>(), keys, Progress, messages, storage, local, files);
             var links = new ExplorerDocumentLinkService(document, Stub<IPinnedDocumentService>(),
-                Stub<IRecentDocumentService>(), storage, Model, messages);
-            var operations = new ExplorerFileOperationService(Model, refresh, navigation, links, coordinator,
+                Stub<IRecentDocumentService>(), storage, view, messages);
+            var operations = new ExplorerFileOperationService(view, refresh, navigation, links, coordinator,
                 storage, clipboard, Stub<ITextClipboardService>(), folders, messages);
-            var edit = new ExplorerItemEditService(Model, archives, links, refresh, files, storage, local, factory, windows, messages);
+            var edit = new ExplorerItemEditService(view, archives, links, refresh, files, storage, local, factory, windows, messages);
             ViewModel = new FileExplorerViewModel(Model,
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
                 messages, Stub<IFilePropertiesService>(), windows, new WindowContext(new Dictionary<string, object?>()),
-                storage, selection, navigation, security, operations, edit, open);
+                storage, selection, navigation, security, operations, edit, open, view);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem

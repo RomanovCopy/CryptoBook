@@ -1,14 +1,10 @@
 # CryptoBook · Разделение ответственности в проводнике
 
-**Статус на 27.12.2026** — этапы 0–7 выполнены. Команды проводника находятся во ViewModel, открытие файлов и папок выделено в отдельный сервис. В модели остались состояние, взаимодействие с сервисами через интерфейсы окна и методы жизненного цикла `IModel`. Результаты проверок приведены в конце документа. В плане остаётся этап 8.
+**Статус на 27.12.2026** — этапы 0–8 выполнены. В модели остались наблюдаемое состояние и жизненный цикл окна. Команды находятся во ViewModel. Навигация, выделение, архивы, файловые операции и синхронизация представления разделены по сервисам. [Результаты этапа 8 и сравнение с исходным состоянием](#результаты-этапа-8-от-27122026) приведены в конце документа.
 
-## Как начать в новом чате
+## Как проверить результат
 
-Для продолжения можно отправить такое задание.
-
-> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–7. Выполни этап 8, упрости модель и проверь итог разделения ответственности. Сохрани привязки WPF, настройки и жизненный цикл окна. Проверь повторное открытие, изоляцию окон, отписки и отмену при закрытии. Сравни результаты с исходными замерами, выполни полную Release-сборку и тесты. Покажи изменённые файлы, результаты и ограничения.
-
-Документ описывает предложенную последовательность работ. Объём реализации определяет запрос в новом чате. Перед продолжением сверь уже выполненные изменения с кодом и результатами проверок.
+План ниже сохранён для сверки с реализацией. Перед повторным прогоном проверь ветку, коммит и локальные изменения. [Команды проверки](#команды-проверки) выполняются из корня проекта. Для нового запуска укажи отдельный каталог отчётов.
 
 ## Исходное состояние
 
@@ -27,12 +23,14 @@
 
 | Компонент | Ответственность | Действие |
 |---|---|---|
-| `FileExplorerModel` | Наблюдаемое состояние проводника | Упростить |
+| [FileExplorerModel](CryptoBook/Models/FileExplorerModel.cs) | Наблюдаемое состояние и жизненный цикл окна | Упрощена на этапе 8 |
 | [FileExplorerViewModel](CryptoBook/ViewModels/FileExplorerViewModel.cs) | Команды, привязки, взаимодействие с интерфейсом | Перенос команд завершён на этапе 7 |
 | [ExplorerNavigationService](CryptoBook/Services/ExplorerNavigationService.cs) | Навигация, история, адресная строка, доступность каталогов | Выделен на этапе 4 |
 | [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs) | Выделение, подписки, кеширование, доступность операций | Выделен на этапе 1 |
 | [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs) | Открытие архивов, управление сеансами, освобождение ресурсов | Выделен на этапе 3 |
 | [ExplorerRefreshService](CryptoBook/Services/ExplorerRefreshService.cs) | Загрузка и синхронизация содержимого каталогов | Выделен на этапе 2 |
+| [ExplorerViewSynchronizationService](CryptoBook/Services/ExplorerViewSynchronizationService.cs) | Согласование дерева, доступности восстановления, видимого списка и отрисовки | Выделен на этапе 8 |
+| [ExplorerTreeState](CryptoBook/Services/ExplorerTreeState.cs) | Выбранная папка и раскрытые ветви одного окна | Выделен на этапе 8 |
 | [ExplorerFileSecurityService](CryptoBook/Services/ExplorerFileSecurityService.cs) | Сценарии шифрования, расшифровки и создания защищённых копий | Выделен на этапе 5 |
 | [ExplorerFileOperationService](CryptoBook/Services/ExplorerFileOperationService.cs) | Буфер обмена, переносы, удаление, восстановление и синхронизация окна | Выделен на этапе 6 |
 | [ExplorerItemEditService](CryptoBook/Services/ExplorerItemEditService.cs) | Диалоги создания, создание папок и редактирование имени | Выделен на этапе 6 |
@@ -156,7 +154,7 @@
 
 **Риск низкий после переноса поведения.** Удалить неиспользуемые зависимости и дублирование. Оставить наблюдаемое состояние окна, каталога, выделения, параметров отображения и ошибок. Учесть [IModel](CryptoBook/Interfaces/IModel.cs), который требует методы жизненного цикла окна. При изменении наследования `IFileExplorerModel` проверить потребителей и не менять контракт остальных моделей без необходимости.
 
-Проверить [загрузку и сохранение настроек](CryptoBook/Models/FileExplorerModel.cs#L189), отписку, закрытие во время операции и повторное открытие. Прогнать [WindowLayoutDefaultsTests](CryptoBook.Tests/WindowLayoutDefaultsTests.cs) и полный комплект Release-тестов.
+Проверить [загрузку и сохранение настроек](CryptoBook/Models/FileExplorerModel.cs#L144), отписку, закрытие во время операции и повторное открытие. Прогнать [WindowLayoutDefaultsTests](CryptoBook.Tests/WindowLayoutDefaultsTests.cs) и полный комплект Release-тестов.
 
 **Целевой результат.** В модели нет асинхронных методов команд `async void` и прикладных файловых операций. Навигацию, выделение и архивные сеансы можно тестировать независимо. Предварительные ориентиры для модели — 200–400 строк и 0–4 параметра конструктора. Это оценка, а не критерий готовности. Не объединять несвязанные зависимости в один объект ради уменьшения числа параметров.
 
@@ -553,4 +551,112 @@ git diff --check
 
 Оба полных запуска `./tools/Run-ReleaseTests.ps1` прошли без пропусков, по 1 728 из 1 728. Списки тестов совпали. Сохранены все проверки этапа 7 и добавлены две проверки поиска. Отчёты — `artifacts/TestResults/search-fix-full/` и `artifacts/TestResults/search-fix-full-recheck/`. Проверка `git diff --check` прошла.
 
-**Следующий шаг** — [этап 8](#этап-8-упростить-модель-и-проверить-результат). Проверить оставшиеся зависимости модели, загрузку и сохранение настроек, снятие подписок, закрытие во время операции и повторное открытие проводника. Этап 8 не начат.
+### Результаты этапа 8 от 27.12.2026
+
+Ветка `updates`, базовый коммит `d9d35844d6350ca2a89f832c93af66981339a6f1`, SDK .NET 10.0.404. Рабочее дерево перед началом было чистым. Изменения этапа 8 и отчёт оставлены без коммита.
+
+**Изменения в приложении**
+
+- [FileExplorerModel](CryptoBook/Models/FileExplorerModel.cs) и [IFileExplorerModel](CryptoBook/Interfaces/IFileExplorerModel.cs) сохраняют наследование от `IModel`, `IWindowWithId` и `IWindowOptions`. В конструкторе остались источник дисков, сервисы выделения и архивов, менеджер окон. Навигация передаёт готовый отображаемый путь. Ввод адреса не меняет его до успешного перехода. Повторный `Loaded` не сбрасывает состояние. Окно до первой загрузки и после закрытия не перезаписывает настройки.
+- [ExplorerNavigationService](CryptoBook/Services/ExplorerNavigationService.cs) получает состояние из [IExplorerNavigationHost](CryptoBook/Interfaces/IExplorerNavigationHost.cs) через конструктор. При закрытии общий для окна токен отменяет переходы и обновления, снимаются подписки на диски, документ, текущий корень и соседние каталоги. Запрос закрытия можно отменить без потери истории и навигации.
+- [ExplorerViewSynchronizationService](CryptoBook/Services/ExplorerViewSynchronizationService.cs) реализует `IExplorerOperationHost` и зарегистрирован в [Startup.cs](CryptoBook/Injections/Startup.cs) на область окна. После частично выполненной операции обновляются затронутые папки, доступность восстановления и список. Ожидание отрисовки прерывает закрытие данного окна. Убрана повторная проверка журнала при переходе в уже загруженную текущую папку.
+- [FileExplorerViewModel](CryptoBook/ViewModels/FileExplorerViewModel.cs) создаёт собственное представление коллекции для фильтра. [ExplorerTreeState](CryptoBook/Services/ExplorerTreeState.cs), [FileExplorerTreeNodeConverter](CryptoBook/Converters/FileExplorerTreeNodeConverter.cs) и [FileExplorer.xaml](CryptoBook/Views/FileExplorer.xaml) отделяют выбор и раскрытие ветвей от общих объектов каталогов. Мониторинг остаётся активным, пока каталог выбран или раскрыт хотя бы в одном окне. Имена команд WPF сохранены.
+- Освобождение области Autofac выполняет очистку ViewModel, даже если событие `Closed` не поступило. [FavoriteDirectoriesViewModel](CryptoBook/ViewModels/FavoriteDirectoriesViewModel.cs) получает токен загрузки проводника и проверяет его до подписки на избранное после асинхронного чтения.
+
+**Регрессионные проверки**
+
+- [FileExplorerOpenWithWindowTests](CryptoBook.Tests/FileExplorerOpenWithWindowTests.cs) воспроизвёл остановку навигации при отмене закрытия и общий фильтр в двух окнах. После разделения фильтров обнаружились общий выбор папки и сворачивание дерева соседнего окна. При промежуточной правке без привязки выделения проверка архива теряла текущую папку при смене темы. В итоговом варианте строка привязана к состоянию ветви конкретного окна. Проверены повторное открытие после перезагрузки настроек, переход по адресу и через дерево, «Свернуть всё», закрытие во время отрисовки и поздний ответ избранного. До исправления после закрытия возникала одна новая подписка на избранное.
+- [FileExplorerArchitectureTests](CryptoBook.Tests/FileExplorerArchitectureTests.cs) проверяет роли сервисов в Autofac, запрет записи настроек незагруженного и закрытого окна, сохранение ширины и развёрнутого состояния. [FileExplorerSelectionCommandTests](CryptoBook.Tests/FileExplorerSelectionCommandTests.cs) проверяет отписку от строк и отмену предпросмотра при освобождении области. [FileExplorerCollectionPerformanceTests](CryptoBook.Tests/FileExplorerCollectionPerformanceTests.cs) проверяет один запуск мониторинга для двух окон и одну остановку после закрытия последнего.
+- В [FileExplorerProgressTests](CryptoBook.Tests/FileExplorerProgressTests.cs) и [FileExplorerDeviceAvailabilityTests](CryptoBook.Tests/FileExplorerDeviceAvailabilityTests.cs) обновлена ручная сборка зависимостей. [ExplorerFileOperationTests](CryptoBook.Tests/ExplorerFileOperationTests.cs) воспроизводит сбой обновления и смену буфера через новый сервис синхронизации.
+- Отчёты воспроизведения находятся в `artifacts/TestResults/solid-stage8-windows-before.trx`, `solid-stage8-windows-1.trx`, `solid-stage8-windows-2.trx`, `solid-stage8-archives-1.trx`, `solid-stage8-favorites-before.trx` и `solid-stage8-windows-5.trx` в том же каталоге.
+
+**Сравнение с исходным состоянием**
+
+| Показатель | Исходный замер | После этапа 8 |
+|---|---:|---:|
+| Строк в модели с учётом архивной части | 2 873 | 193 |
+| Параметров конструктора модели | 21 | 4 |
+| Методов команд `async void` в модели | 26 | 0 |
+| Строк в FileExplorerViewModel | 1 094 | 1 284 |
+| Пройдено тестов в полном Release-прогоне | 1 651 | 1 736 |
+| Выделение 1 001 строки, `GetComparisonKey` / `GetParent` | 1 005 / 1 004 | 1 005 / 1 004 |
+| Десять опросов команд, те же вызовы | 0 / 0 | 0 / 0 |
+| Копирование с учётом буфера, те же вызовы | 1 / 0 | 0 / 0 |
+| Изменение родителя и прав, те же вызовы | 0 / 0 | 0 / 0 |
+| Добавление 10 000 объектов, ключи / события | 10 000 / 1 `Reset` | 10 000 / 1 `Reset` |
+| Синхронизация 10 000 объектов, ключи / события | 45 000 / 1 `Reset` | 35 000 / 1 `Reset` |
+
+Размеры исходных файлов проверены по `2aba6d3b`. На этапе 8 модель сократилась с 291 до 193 строк, конструктор с 8 до 4 параметров, ViewModel с 1 289 до 1 284 строк. Прикладных файловых операций в модели нет. Счётчики вызовов и событий совпали с этапом 7. Снижение числа вычислений ключей относится к более ранним этапам.
+
+**Проверки Release**
+
+```powershell
+dotnet restore CryptoBook/CryptoBook.sln --locked-mode
+dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
+./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage8-full
+dotnet build CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-restore
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.WindowLayoutDefaultsTests -class CryptoBook.Tests.FileExplorerArchitectureTests `
+    -class CryptoBook.Tests.FileExplorerProgressTests -class CryptoBook.Tests.FileExplorerSelectionCommandTests `
+    -class CryptoBook.Tests.FileExplorerCollectionPerformanceTests -class CryptoBook.Tests.FileExplorerDeviceAvailabilityTests `
+    -class CryptoBook.Tests.FileExplorerNavigationErrorTests -class CryptoBook.Tests.FileExplorerNavigationHistoryTests `
+    -class CryptoBook.Tests.FileExplorerFlatViewTests -class CryptoBook.Tests.FileExplorerTreeViewInteractionTests `
+    -class CryptoBook.Tests.ExplorerFileOperationTests -class CryptoBook.Tests.ExplorerFileSecurityTests `
+    -class CryptoBook.Tests.DriveRefreshTests -class CryptoBook.Tests.AsyncRelayCommandTests `
+    -class CryptoBook.Tests.FavoriteDirectoryTests -reporter verbose -result-trx artifacts/TestResults/solid-stage8-focused.trx
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.FileExplorerOpenWithWindowTests -reporter verbose -result-trx artifacts/TestResults/solid-stage8-windows.trx
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.ArchiveExplorerWindowTests -reporter verbose -result-trx artifacts/TestResults/solid-stage8-archives.trx
+git diff --check
+```
+
+Зависимости восстановлены в режиме `--locked-mode`. Исходная и итоговая сборки решения с доступом MSBuild к Windows SDK вне песочницы прошли без ошибок и предупреждений. Журналы — `artifacts/solid-stage8-restore.log`, `artifacts/solid-stage8-before.log`, `artifacts/solid-stage8-full-build.log`.
+
+**Полный прогон** прошёл с первой попытки при штатном параллелизме xUnit в 16 потоков. По 14 отчётам TRX прошли все 1 736 тестов без пропусков, включая 11 проверок `WindowLayoutDefaultsTests`. Сравнение с `artifacts/TestResults/search-fix-full-recheck/` подтвердило сохранение всех 1 728 проверок и добавление восьми новых. Отчёты — `artifacts/TestResults/solid-stage8-full/`, журнал с замерами — `artifacts/solid-stage8-full.log`.
+
+**Повторные проверки** прошли в отдельных процессах. В `artifacts/TestResults/solid-stage8-focused.trx` прошли 178 из 178 профильных тестов, в `solid-stage8-windows.trx` — 11 из 11 оконных, в `solid-stage8-archives.trx` — 3 из 3 архивных. Замеры совпали с полным прогоном. Проверка `git diff --check` прошла. Новые файлы дополнительно проверены через `git diff --no-index --check`.
+
+**Условия проверки и ограничения**
+
+В автотестах окна WPF открывались программно. Проверки проводника использовали временные каталоги и архивы, настройки в памяти, имитацию задержек, диалогов, мониторинга и транспорта Android/MTP. Отдельно проверялись реальные команды и привязки WPF, перезагрузка настроек через `Settings.Reload()`, работа с локальными файлами и архивами.
+
+#### Проверка интерфейса и физического устройства от 27.12.2026
+
+На Samsung Galaxy Tab S7+ через USB и Windows MTP проверена текущая Release-сборка. Эти проверки проводились отдельно от 1 736 автотестов. Для окон WPF использован локальный проект `artifacts/solid-stage8-device/LiveExplorer.csproj` с настройками в памяти. На планшете создавались отдельные временные каталоги. После проверок все они удалены.
+
+| Проверка | Результат | Локальный журнал в `artifacts/` |
+|---|---|---|
+| [WpdIntegrationSmoke](tools/WpdIntegrationSmoke/README.md) | Прошли передача в обоих направлениях, операции с папками, переименование, проверка SHA-256, вложенные архивы, шифрование и расшифровка TXT и PNG. При обнаружении повреждённой копии исходный файл сохранился | `solid-stage8-device-wpd.log` |
+| Замена и отмена | Исходные данные сохранились при отмене после загрузки и после двух переименований. Перемещение с заменой прошло в обоих направлениях и на самом планшете | `solid-stage8-device-replacement.log` |
+| Команды проводника WPF | При закрытии окна прогресса дерево и список уже отражали копирование и перемещение. Обновление, переименование и удаление во вложенной папке прошли. Независимое чтение через WPD подтвердило содержимое файла и последующее удаление тестового каталога | `solid-stage8-device-explorer.log` |
+| Встроенный плеер | Открылись два JPEG и два беззвучных MP4 с кириллическими именами. Проверены переключение файлов и перемотка видео | `solid-stage8-device-media.log` |
+| Два окна одной папки | Через интерфейс Windows заданы разные фильтры и выбраны разные файлы. Переходы, режим «Все файлы» и сворачивание дерева в первом окне сохранили адрес, дерево, фильтр, выделение и предпросмотр второго. После закрытия второго окна первое продолжило работать | `solid-stage8-device-ui.log` |
+| Повторное открытие | Новое окно без заданного начального пути восстановило вложенную папку на планшете. Фильтр, выделение и история переходов сбросились. Переход на уровень вверх сработал | `solid-stage8-device-ui.log` |
+
+Действия в двух окнах выполнены через элементы интерфейса Windows, включая щелчки по дереву, двойной щелчок по строке списка, кнопки навигации и закрытие окон с клавиатуры. Проверки передачи, замены, команд файловых операций и плеера выполнялись программно. Контрольное чтение с планшета подтвердило отсутствие каталогов четырёх тестовых серий (`artifacts/solid-stage8-device-audit.log`). Для физического подключения использовался MTP. ADB в этот прогон не входил.
+
+#### Отключение USB и исправления
+
+При имитации потери доступа к подключённому планшету оба окна очистили списки и заблокировали создание папок. Затем при физическом отключении кабеля в 16:36:43 устройство исчезло из списка дисков и оба окна сами перешли на `C:\`. После подключения в 16:37:12 кнопка «Назад» вернула в каждом окне 35 элементов хранилища. Оба события записаны в `artifacts/solid-stage8-device-simulated.log`. Исчезновение устройства из списка не имитировалось.
+
+- Новый тест `TwoExplorers_RemovingCurrentDriveKeepsAddressUntilRetry` в [FileExplorerOpenWithWindowTests](CryptoBook.Tests/FileExplorerOpenWithWindowTests.cs) воспроизвёл переход на `C:\` в окнах WPF с подменой транспорта без предварительного изменения прав. До исправления тест падал (`artifacts/solid-stage8-usb-before.log`). При удалении ветви WPF выбирал первый доступный диск. [FileExplorerTreeInteractionBehavior](CryptoBook/Behaviors/FileExplorerTreeInteractionBehavior.cs) теперь снимает это автоматическое выделение и останавливает событие до команды навигации. Тест проверяет сохранение адреса, блокировку создания папок, пустой список, независимое восстановление обоих окон через «Повторить» и отсутствие лишнего перехода в истории.
+- На корне устройства проводник показывал «0 B ГБ из 0 B ГБ». [FileExplorer.xaml](CryptoBook/Views/FileExplorer.xaml) и [TreeViewStyles.xaml](CryptoBook/Styles/TreeViewStyles.xaml) теперь используют общий шаблон. При неизвестной ёмкости он показывает только тип подключения и статус. Для локальных дисков единицы уже возвращает конвертер. Тест `DriveSummary_ShowsStatusOrCapacityWithOneUnitPerSize` проверяет оба варианта при смене данных строки.
+
+**Повторная проверка физического отключения с исправленным обработчиком** прошла без имитации. При отключении USB в 16:47:09 оба окна сохранили адрес `/Внутреннее хранилище`, очистили списки, заблокировали создание папки и показали «Диск не готов» с кнопкой «Повторить». В 16:47:25 планшет снова появился в дереве. После нажатия «Повторить» в окне B восстановились все 35 элементов и выделение папки в дереве. Окно A оставалось в состоянии ожидания до отдельного нажатия «Повторить», после которого в нём тоже восстановились 35 элементов и выделение папки. В обоих окнах команда «Назад» оставалась недоступной. Журнал — `artifacts/solid-stage8-device-usb-recheck.log`.
+
+При отдельной загрузке словаря XAML промежуточный стиль обращался к конвертеру до создания окна. В итоговом варианте загрузка отложена до применения шаблона. Все три проверки шаблона, дерева и переподключения прошли (`artifacts/solid-stage8-usb-template.log`).
+
+В двух заново открытых окнах с итоговым шаблоном проверены статус `MTP • online`, единицы объёма локальных дисков и выделение папки подключённого планшета. Повторное чтение с устройства подтвердило отсутствие тестовых каталогов. Журналы — `artifacts/solid-stage8-device-labels.log` и `artifacts/solid-stage8-device-audit-final.log`.
+
+Итоговая проверка после исправлений выполнена из корня проекта.
+
+```powershell
+dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
+./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage8-usb-full
+git diff --check
+```
+
+Сборка прошла без ошибок и предупреждений, `git diff --check` прошёл. В 14 отчётах TRX прошли все 1 738 тестов без пропусков. Сравнение с `artifacts/TestResults/solid-stage8-full/` подтвердило сохранение 1 736 тестов и добавление двух проверок выше. Журналы — `artifacts/solid-stage8-usb-full-build.log` и `artifacts/solid-stage8-usb-full.log`.
+
+**Следующий шаг** — план разделения ответственности завершён. Новых этапов в этом плане нет.

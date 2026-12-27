@@ -14,6 +14,37 @@ namespace CryptoBook.Tests;
 public sealed class FileExplorerCollectionPerformanceTests
 {
     [Fact]
+    public void TwoTrees_KeepOneMonitorUntilTheLastWindowReleasesTheDirectory()
+    {
+        var monitoring = new MonitoringStub();
+        var folder = CreateContainer(monitoring);
+        folder.FullPath = @"C:\catalog";
+        using var left = new CancellationTokenSource();
+        using var right = new CancellationTokenSource();
+        var first = new ExplorerTreeState(left.Token);
+        var second = new ExplorerTreeState(right.Token);
+        first.Select(folder);
+        second.Select(folder);
+        var row = first.For(folder);
+        Assert.Equal(1, monitoring.Starts);
+        first.CollapseAll();
+        Assert.False(row.IsExpanded);
+        Assert.True(second.For(folder).IsExpanded);
+        left.Cancel();
+        Assert.False(row.IsSelected);
+        Assert.True(folder.IsSelected);
+        Assert.True(folder.IsExpanded);
+        Assert.Equal(0, monitoring.Stops);
+
+        right.Cancel();
+        row.IsExpanded = true;
+        Assert.False(folder.IsExpanded);
+        Assert.False(folder.IsSelected);
+        Assert.Equal(1, monitoring.Starts);
+        Assert.Equal(1, monitoring.Stops);
+    }
+
+    [Fact]
     public async Task ExplorerRefresh_TenThousandItems_BatchesAndRetainsMatchingObjects()
     {
         var storage = DispatchProxy.Create<IStorageFacade, FileExplorerSelectionCommandTests.CountingStorage>();
@@ -626,6 +657,8 @@ public sealed class FileExplorerCollectionPerformanceTests
 
     private sealed class MonitoringStub: IDirectoryMonitoringService
     {
+        public int Starts { get; private set; }
+        public int Stops { get; private set; }
         public Action<RenamedEventArgs>? Renamed { get; private set; }
         public Action<FileSystemEventArgs>? Changed { get; private set; }
         public Action<FileSystemEventArgs>? Created { get; private set; }
@@ -644,13 +677,18 @@ public sealed class FileExplorerCollectionPerformanceTests
                 NotifyFilters.LastWrite,
             int internalBufferSize = 64 * 1024)
         {
+            Starts++;
             Renamed = onRenamed;
             Changed = onChanged;
             Created = onCreated;
             Deleted = onDeleted;
             return true;
         }
-        public bool StopMonitoring(string directoryPath) => true;
+        public bool StopMonitoring(string directoryPath)
+        {
+            Stops++;
+            return true;
+        }
         public void Dispose()
         {
         }

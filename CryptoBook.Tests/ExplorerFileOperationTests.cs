@@ -43,7 +43,7 @@ public sealed class ExplorerFileOperationTests
         Assert.Equal([file.FullPath], test.Clipboard.GetData().SourcePaths);
 
         test.Conflict = FileConflictAction.KeepBoth;
-        test.Model.ViewRefreshRequested += () => throw new IOException("refresh failed");
+        test.View.ViewRefreshRequested += () => throw new IOException("refresh failed");
         await ExecuteAsync(paste);
         Assert.False(File.Exists(file.FullPath));
         Assert.Equal("old", File.ReadAllText(target));
@@ -69,7 +69,7 @@ public sealed class ExplorerFileOperationTests
             var original = test.Write("from", "first.txt");
             var newer = test.Write("from", "second.txt");
             test.Vm.CutCommand.Execute(original);
-            test.Model.ViewRefreshRequested += () =>
+            test.View.ViewRefreshRequested += () =>
             {
                 other.CopyCommand.Execute(newer);
                 return Task.CompletedTask;
@@ -316,7 +316,7 @@ public sealed class ExplorerFileOperationTests
     {
         private readonly IContainer container;
         public ILifetimeScope Scope { get; }
-        public IFileExplorerModel Model { get; }
+        public ExplorerViewSynchronizationService View => Scope.Resolve<ExplorerViewSynchronizationService>();
         public IFileExplorerViewModel Vm { get; }
         public IDriveItem Root { get; }
         public IFileClipboardService Clipboard => Scope.Resolve<IFileClipboardService>();
@@ -364,9 +364,8 @@ public sealed class ExplorerFileOperationTests
             Root.RootDirectory = Root.FullPath = Directory.CreateDirectory(Path.Combine(path, "files")).FullName;
             Root.IsLoaded = true;
             roots.Add(Root);
-            Model = Scope.Resolve<IFileExplorerModel>();
             Vm = Scope.Resolve<IFileExplorerViewModel>();
-            ((IExplorerNavigationHost)Model).ShowDirectory(Root, Root.FullPath, Root.FullPath, null);
+            Scope.Resolve<IExplorerNavigationHost>().ShowDirectory(Root, Root.FullPath, Root.FullPath, null);
         }
 
         public ILifetimeScope OpenScope() => container.BeginLifetimeScope(builder =>

@@ -6,29 +6,37 @@ using CryptoBook.Services;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 
 namespace CryptoBook.Models
 {
-    public class FileExplorerModel: ViewModelBase, IFileExplorerModel, IExplorerNavigationHost, IExplorerOperationHost
+    public sealed class FileExplorerModel: ViewModelBase, IFileExplorerModel, IExplorerNavigationHost, IDisposable
     {
-        public event Func<Task>? ViewRefreshRequested;
-        private readonly ExplorerNavigationService _navigation;
-        private readonly StoragePathDisplayService _display;
-        private readonly ExplorerRefreshService _refresh;
-        private readonly IStorageFacade _storage;
         private readonly IWindowManager _windowManager;
-        private readonly IViewRenderSynchronizationService _viewRenderSynchronizationService;
+        private readonly ExplorerSelectionService _selection;
         private readonly ExplorerArchiveService _archives;
+        private readonly CancellationTokenSource _lifetime = new();
+        private bool _loaded;
+
+        public FileExplorerModel(IDriveManagerService drives, ExplorerSelectionService selection,
+            ExplorerArchiveService archives, IWindowManager windowManager)
+        {
+            ArgumentNullException.ThrowIfNull(drives);
+            GetDrives = drives.WritableDrives;
+            _selection = selection ?? throw new ArgumentNullException(nameof(selection));
+            _archives = archives ?? throw new ArgumentNullException(nameof(archives));
+            _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
+            WindowClosed = _lifetime.Token;
+        }
+
+        public Guid WindowId { get; } = Guid.NewGuid();
+        public CancellationToken WindowClosed { get; }
+        public ReadOnlyObservableCollection<IDriveItem> GetDrives { get; }
         public IReadOnlyList<IContainerSystemItem> ArchiveDirectories => _archives.Directories;
-        private bool _closed;
+        IEnumerable<IContainerSystemItem> IExplorerNavigationHost.ExplorerRoots => GetDrives.Concat(ArchiveDirectories);
         private bool _hasPendingRecovery;
         public bool HasPendingRecovery { get => _hasPendingRecovery; private set => SetProperty(ref _hasPendingRecovery, value); }
-
-        private CancellationTokenSource _cancellationTokenSource = new();
 
         public double WindowWidth { get => _windowWidth; set => SetProperty(ref _windowWidth, value); }
         private double _windowWidth;
@@ -44,21 +52,14 @@ namespace CryptoBook.Models
         private double _leftColumnPercent;
         public double RightColumnPercent { get => _rightColumnPercent; set => SetProperty(ref _rightColumnPercent, value); }
         private double _rightColumnPercent;
-        public Guid WindowId { get => _windowId; private set => SetProperty(ref _windowId, value); }
-        private Guid _windowId;
         public bool IsHiddenFilesVisible { get => _isHiddenFilesVisible; set => SetProperty(ref _isHiddenFilesVisible, value); }
         private bool _isHiddenFilesVisible;
-        public bool IsFlatViewEnabled
-        {
-            get => _isFlatViewEnabled;
-            set => SetProperty(ref _isFlatViewEnabled, value);
-        }
+        public bool IsFlatViewEnabled { get => _isFlatViewEnabled; set => SetProperty(ref _isFlatViewEnabled, value); }
         private bool _isFlatViewEnabled;
         public ISystemItem? SelectedItem { get => _selectedItem; set => SetProperty(ref _selectedItem, value); }
         private ISystemItem? _selectedItem;
         public ISystemItem? SelectedListItem { get => _selectedListItem; set => SetProperty(ref _selectedListItem, value); }
         private ISystemItem? _selectedListItem;
-        private readonly ExplorerSelectionService _selection;
         public IReadOnlyList<ISystemItem> SelectedItemsSnapshot
         {
             get => _selection.Items;
@@ -70,17 +71,14 @@ namespace CryptoBook.Models
         }
         public string CurrentPath { get => _currentPath; private set => SetProperty(ref _currentPath, value); }
         private string _currentPath = string.Empty;
-        public string CurrentDisplayPath => _display.FormatPath(CurrentPath);
+        public string CurrentDisplayPath { get => _currentDisplayPath; private set => SetProperty(ref _currentDisplayPath, value); }
+        private string _currentDisplayPath = string.Empty;
         public string AddressText { get => _addressText; set => SetProperty(ref _addressText, value); }
         private string _addressText = string.Empty;
         public bool IsCurrentDirectoryUnavailable
         {
             get => _isCurrentDirectoryUnavailable;
-            private set
-            {
-                if(SetProperty(ref _isCurrentDirectoryUnavailable, value))
-                    System.Windows.Input.CommandManager.InvalidateRequerySuggested();
-            }
+            private set => SetProperty(ref _isCurrentDirectoryUnavailable, value);
         }
         private bool _isCurrentDirectoryUnavailable;
         public FileExplorerNavigationErrorKind? LastNavigationError
@@ -95,46 +93,20 @@ namespace CryptoBook.Models
             private set => SetProperty(ref _navigationErrorMessage, value);
         }
         private string _navigationErrorMessage = string.Empty;
-        public ReadOnlyObservableCollection<IDriveItem> GetDrives => _navigation.Drives;
-
-        public FileExplorerModel(
-            ExplorerNavigationService navigation,
-            StoragePathDisplayService display,
-            ExplorerSelectionService selection,
-            ExplorerRefreshService refresh,
-            ExplorerArchiveService archives,
-            IWindowManager? windowManager,
-            IViewRenderSynchronizationService viewRenderSynchronizationService,
-            IStorageFacade storageFacade)
-        {
-            WindowId = Guid.NewGuid();
-            _selection = selection ?? throw new ArgumentNullException(nameof(selection));
-            _refresh = refresh ?? throw new ArgumentNullException(nameof(refresh));
-            _archives = archives ?? throw new ArgumentNullException(nameof(archives));
-            _storage = storageFacade ?? throw new ArgumentNullException(nameof(storageFacade));
-            _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
-            _display = display ?? throw new ArgumentNullException(nameof(display));
-            _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
-            _viewRenderSynchronizationService = viewRenderSynchronizationService ?? throw new ArgumentNullException(nameof(viewRenderSynchronizationService));
-            _navigation.Attach(this);
-        }
 
         void IExplorerNavigationHost.ShowDirectory(IContainerSystemItem directory, string path, string address, ISystemItem? selectedFile)
         {
             if(ArchiveStorageProvider.IsArchive(directory.Location))
                 IsFlatViewEnabled = false;
-            if(SelectedItem is IContainerSystemItem previous && !ReferenceEquals(previous, directory))
-                previous.IsSelected = false;
 
             SelectedItem = directory;
             SelectedListItem = null;
             SelectedItemsSnapshot = [];
             HasPendingRecovery = false;
+            CurrentDisplayPath = address;
             CurrentPath = path;
             AddressText = address;
             SetNavigationError(null, string.Empty, false);
-            directory.IsSelected = true;
-            directory.IsExpanded = true;
             SelectedListItem = selectedFile;
         }
 
@@ -148,6 +120,7 @@ namespace CryptoBook.Models
             IsCurrentDirectoryUnavailable = unavailable;
             if(unavailable)
             {
+                HasPendingRecovery = false;
                 SelectedListItem = null;
                 SelectedItemsSnapshot = [];
             }
@@ -155,137 +128,66 @@ namespace CryptoBook.Models
 
         void IExplorerNavigationHost.NotifyArchiveDirectoriesChanged() => OnPropertyChanged(nameof(ArchiveDirectories));
 
-        Task IExplorerNavigationHost.RefreshRecoveryAvailabilityAsync(CancellationToken token) =>
-            RefreshRecoveryAvailabilityAsync(token);
+        void IExplorerNavigationHost.SetRecoveryAvailability(bool available) => HasPendingRecovery = available;
 
-        private async Task RefreshRecoveryAvailabilityAsync(CancellationToken token)
-        {
-            string directory = CurrentPath;
-            bool available = false;
-            try
-            {
-                available = !IsCurrentDirectoryUnavailable && await _refresh.HasPendingRecoveryAsync(directory, token);
-            }
-            catch(OperationCanceledException) { return; }
-            catch(Exception e) { Debug.WriteLine(e); }
-            if(_closed || token.IsCancellationRequested || !_storage.PathsEqual(directory, CurrentPath)) return;
-            HasPendingRecovery = available;
-        }
+        public bool CanExecute_Close(object? obj) => !WindowClosed.IsCancellationRequested && _windowManager.IsWindowOpen(WindowId);
 
-        public bool CanExecute_Close(object? obj)
-        {
-            return _windowManager.IsWindowOpen(WindowId);
-        }
         public void Execute_Close(object? obj)
         {
-            _navigation.Dispose();
-            _cancellationTokenSource.Cancel();
-            _windowManager.CloseWindow(WindowId);
+            // A Closing handler can still veto this request.
+            if(!WindowClosed.IsCancellationRequested)
+                _windowManager.CloseWindow(WindowId);
         }
-        public bool CanExecute_Loaded(object? obj)
-        {
-            return true;
-        }
+
+        public bool CanExecute_Loaded(object? obj) => !_loaded && !WindowClosed.IsCancellationRequested;
+
         public void Execute_Loaded(object? obj)
         {
-            double savedHeight = Properties.Settings.Default.WindowHeight_FileExplorer;
-            double savedWidth = Properties.Settings.Default.WindowWidth_FileExplorer;
-            if(WindowLayoutDefaults.IsLegacyExplorerSize(savedWidth, savedHeight))
-            {
-                Rect placement = WindowLayoutDefaults.CreateExplorer(SystemParameters.WorkArea);
-                WindowHeight = placement.Height;
-                WindowWidth = placement.Width;
-                WindowLeft = placement.Left;
-                WindowTop = placement.Top;
-            }
-            else
-            {
-                WindowHeight = savedHeight;
-                WindowWidth = savedWidth;
-                WindowLeft = Properties.Settings.Default.WindowLeft_FileExplorer;
-                WindowTop = Properties.Settings.Default.WindowTop_FileExplorer;
-            }
-            WindowState = Properties.Settings.Default.WindowState_FileExplorer;
-            RightColumnPercent = Properties.Settings.Default.RightColumnPercent_FileExplorer;
-            LeftColumnPercent = Properties.Settings.Default.LeftColumnPercent_FileExplorer;
-            IsHiddenFilesVisible = Properties.Settings.Default.IsHiddenFilesVisible_FileExplorer;
+            if(!CanExecute_Loaded(obj)) return;
+            var settings = Properties.Settings.Default;
+            double width = settings.WindowWidth_FileExplorer;
+            double height = settings.WindowHeight_FileExplorer;
+            Rect bounds = WindowLayoutDefaults.IsLegacyExplorerSize(width, height)
+                ? WindowLayoutDefaults.CreateExplorer(SystemParameters.WorkArea)
+                : new Rect(settings.WindowLeft_FileExplorer, settings.WindowTop_FileExplorer, width, height);
+            WindowHeight = bounds.Height;
+            WindowWidth = bounds.Width;
+            WindowLeft = bounds.Left;
+            WindowTop = bounds.Top;
+            WindowState = settings.WindowState_FileExplorer;
+            RightColumnPercent = settings.RightColumnPercent_FileExplorer;
+            LeftColumnPercent = settings.LeftColumnPercent_FileExplorer;
+            IsHiddenFilesVisible = settings.IsHiddenFilesVisible_FileExplorer;
+            _loaded = true;
         }
-        public bool CanExecute_Closing(object? obj)
-        {
-            return true;
-        }
+
+        public bool CanExecute_Closing(object? obj) => _loaded && !WindowClosed.IsCancellationRequested;
+
         public void Execute_Closing(object? obj)
         {
-            Properties.Settings.Default.WindowHeight_FileExplorer = WindowHeight;
-            Properties.Settings.Default.WindowLeft_FileExplorer = WindowLeft;
-            Properties.Settings.Default.WindowTop_FileExplorer = WindowTop;
-            Properties.Settings.Default.WindowWidth_FileExplorer = WindowWidth;
-            Properties.Settings.Default.WindowState_FileExplorer = WindowState;
-            Properties.Settings.Default.RightColumnPercent_FileExplorer = RightColumnPercent;
-            Properties.Settings.Default.LeftColumnPercent_FileExplorer = LeftColumnPercent;
-            Properties.Settings.Default.IsHiddenFilesVisible_FileExplorer = IsHiddenFilesVisible;
-            Properties.Settings.Default.Save();
+            if(!CanExecute_Closing(obj)) return;
+            var settings = Properties.Settings.Default;
+            settings.WindowHeight_FileExplorer = WindowHeight;
+            settings.WindowLeft_FileExplorer = WindowLeft;
+            settings.WindowTop_FileExplorer = WindowTop;
+            settings.WindowWidth_FileExplorer = WindowWidth;
+            settings.WindowState_FileExplorer = WindowState;
+            settings.RightColumnPercent_FileExplorer = RightColumnPercent;
+            settings.LeftColumnPercent_FileExplorer = LeftColumnPercent;
+            settings.IsHiddenFilesVisible_FileExplorer = IsHiddenFilesVisible;
+            settings.Save();
         }
-        public bool CanExecute_Closed(object? obj)
+
+        public bool CanExecute_Closed(object? obj) => !WindowClosed.IsCancellationRequested;
+        public void Execute_Closed(object? obj) => Dispose();
+
+        public void Dispose()
         {
-            return true;
-        }
-        public void Execute_Closed(object? obj)
-        {
-            if(_closed) return;
-            _closed = true;
-            _navigation.Dispose();
+            if(WindowClosed.IsCancellationRequested) return;
+            _lifetime.Cancel();
             _selection.Dispose();
-            _cancellationTokenSource.Cancel();
             _archives.Dispose();
-            _cancellationTokenSource.Dispose();
-        }
-
-        Task IExplorerNavigationHost.WaitForRenderAsync(CancellationToken token) => WaitForFileExplorerRenderAsync(token);
-
-        private async Task WaitForFileExplorerRenderAsync(CancellationToken token)
-        {
-            Window? explorerWindow = _windowManager.FindHostWindow(WindowId)?.Window;
-            if(explorerWindow is not { IsLoaded: true, IsVisible: true })
-                return;
-
-            await _viewRenderSynchronizationService.WaitForRenderAsync(
-                explorerWindow,
-                token);
-        }
-
-        bool IExplorerOperationHost.IsClosed => _closed;
-        public IEnumerable<IContainerSystemItem> ExplorerRoots => GetDrives.Concat(ArchiveDirectories);
-
-        public async Task RefreshAffectedContainersAsync(IReadOnlyList<IContainerSystemItem> containers)
-        {
-            if(_closed) return;
-            // Отмена операции оставляет частичный результат. Обновление прерывает только закрытие окна.
-            CancellationToken token = _cancellationTokenSource.Token;
-            try
-            {
-                try
-                {
-                    foreach(var container in containers)
-                        await _refresh.RefreshAsync(container, IsHiddenFilesVisible, token);
-                }
-                finally
-                {
-                    // The journal may have changed even if a directory failed to reload.
-                    if(!token.IsCancellationRequested && containers.Any(container => _storage.PathsEqual(container.FullPath, CurrentPath)))
-                        await RefreshRecoveryAvailabilityAsync(token);
-                }
-                if(ViewRefreshRequested is { } handlers)
-                {
-                    foreach(Func<Task> refresh in handlers.GetInvocationList())
-                        await refresh();
-                }
-                token.ThrowIfCancellationRequested();
-                await WaitForFileExplorerRenderAsync(token);
-            }
-            catch(OperationCanceledException) when(token.IsCancellationRequested)
-            {
-            }
+            _lifetime.Dispose();
         }
     }
 }

@@ -1,14 +1,12 @@
 ﻿using CryptoBook.DTO;
 
-using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 
 namespace CryptoBook.Interfaces
 {
-    public interface IFileExplorerModel:IModel,IWindowWithId,IWindowOptions
+    public interface IFileExplorerModel: IModel, IWindowWithId, IWindowOptions
     {
-        event Func<Task>? ViewRefreshRequested;
         double LeftColumnPercent { get; set; }
         double RightColumnPercent { get; set; }
         bool IsHiddenFilesVisible { get; set; }

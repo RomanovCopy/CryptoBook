@@ -72,6 +72,8 @@ namespace CryptoBook.ViewModels
             }
 
             await _service.InitializeAsync(cancellationToken);
+            // A store may complete after the explorer and its subscriptions were disposed.
+            cancellationToken.ThrowIfCancellationRequested();
             _initialized = true;
             _service.Changed += Service_Changed;
             await RebuildAsync(cancellationToken);
@@ -175,9 +177,11 @@ namespace CryptoBook.ViewModels
             {
                 try
                 {
-                    item.IsAvailable = await _service.IsAvailableAsync(
+                    bool available = await _service.IsAvailableAsync(
                         item.Path,
                         cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    item.IsAvailable = available;
                 }
                 catch(OperationCanceledException)
                 {
