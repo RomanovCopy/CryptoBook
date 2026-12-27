@@ -13,12 +13,14 @@ namespace CryptoBook.Services
         private readonly ISecureFileProcessor _secureFileProcessor;
         private readonly IEncryptionKeyRequestService _keyRequestService;
         private readonly SecureMediaPlaybackOptions playbackOptions;
+        private readonly DeviceMediaService? deviceMedia;
 
         public MediaSourcePreparationService(
             ISecureFileValidator secureFileValidator,
             ISecureFileProcessor secureFileProcessor,
             IEncryptionKeyRequestService keyRequestService,
-            SecureMediaPlaybackOptions? playbackOptions = null)
+            SecureMediaPlaybackOptions? playbackOptions = null,
+            DeviceMediaService? deviceMedia = null)
         {
             _secureFileValidator = secureFileValidator ??
                 throw new ArgumentNullException(nameof(secureFileValidator));
@@ -28,6 +30,7 @@ namespace CryptoBook.Services
                 throw new ArgumentNullException(nameof(keyRequestService));
             this.playbackOptions = playbackOptions ?? new SecureMediaPlaybackOptions();
             this.playbackOptions.Validate();
+            this.deviceMedia = deviceMedia;
         }
 
         public async Task<IPreparedMediaSource> PrepareAsync(
@@ -35,6 +38,12 @@ namespace CryptoBook.Services
             CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+            if(DeviceMediaService.TryParse(sourcePath, out var deviceLocation))
+            {
+                if(deviceMedia is null)
+                    throw new NotSupportedException(LocalizationManager.GetString("Media.OpenFailed"));
+                return await deviceMedia.PrepareAsync(deviceLocation, cancellationToken);
+            }
             string fullPath = Path.GetFullPath(sourcePath);
 
             if(!await _secureFileValidator.HasCryptoBookHeaderAsync(

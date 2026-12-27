@@ -68,7 +68,20 @@ namespace CryptoBook.Injections
                 .As<ICurrentDocumentSaver>()
                 .InstancePerLifetimeScope();
             builder.RegisterType<NewFileDialogModel>().As<INewFileDialogModel>().InstancePerLifetimeScope();
-            builder.RegisterType<FileExplorerModel>().As<IFileExplorerModel>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerSelectionService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerRefreshService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerViewSynchronizationService>()
+                .AsSelf().As<IExplorerOperationHost>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerArchiveService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerNavigationService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerItemOpenService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerFileSecurityDialogs>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerFileSecurityService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerFileOperationService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerItemEditService>().InstancePerLifetimeScope();
+            builder.RegisterType<ExplorerDocumentLinkService>().InstancePerLifetimeScope();
+            builder.RegisterType<FileExplorerModel>()
+                .As<IFileExplorerModel>().As<IExplorerNavigationHost>().InstancePerLifetimeScope();
             builder.RegisterType<TitleBarModel>().As<ITitleBarModel>().InstancePerLifetimeScope();
             builder.RegisterType<MyFrameModel>().As<IMyFrameModel>().InstancePerLifetimeScope();
             builder.RegisterType<MainWindowModel>().As<IMainWindowModel>().InstancePerLifetimeScope();
@@ -542,6 +555,7 @@ namespace CryptoBook.Injections
             builder.RegisterType<MediaPlaybackCoordinator>()
                 .As<IMediaPlaybackCoordinator>()
                 .SingleInstance();
+            builder.RegisterType<DeviceMediaService>().SingleInstance();
             builder.RegisterType<MediaSourcePreparationService>()
                 .As<IMediaSourcePreparationService>()
                 .InstancePerDependency();

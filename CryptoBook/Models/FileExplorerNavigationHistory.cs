@@ -18,10 +18,18 @@ namespace CryptoBook.Models
         internal IReadOnlyList<string> BackPaths => _backPaths;
         internal IReadOnlyList<string> ForwardPaths => _forwardPaths;
 
-        internal void RemoveWhere(Predicate<string> predicate)
+        internal void RemoveWhere(Predicate<string> predicate, string currentPath)
         {
-            _backPaths.RemoveAll(predicate);
-            _forwardPaths.RemoveAll(predicate);
+            Prune(_backPaths);
+            Prune(_forwardPaths);
+
+            void Prune(List<string> paths)
+            {
+                paths.RemoveAll(predicate);
+                // Removing archive entries can expose the fallback folder itself.
+                while(paths.Count > 0 && storage.PathsEqual(paths[^1], currentPath))
+                    paths.RemoveAt(paths.Count - 1);
+            }
         }
 
         public void Commit(

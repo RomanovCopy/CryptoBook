@@ -133,9 +133,10 @@ namespace CryptoBook.Tests
         {
             await File.WriteAllTextAsync(Path.Combine(testDirectory, "a.txt"), "aAaAa");
             await File.WriteAllTextAsync(Path.Combine(testDirectory, "b.txt"), "no match");
+            var clock = new SearchClock();
             using var index = new WorkspaceSearchIndex(
                 new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()],
-                new WorkspaceContentSearchOptions { MaxResults = 1, IndexDirectory = indexDirectory });
+                new WorkspaceContentSearchOptions { MaxResults = 1, IndexDirectory = indexDirectory }, clock);
             var service = new WorkspaceContentSearchService(new WorkspaceStub(testDirectory), index,
                 new ProcessorStub(), new KeyRequestStub(allowed: false));
 
@@ -144,6 +145,8 @@ namespace CryptoBook.Tests
             Assert.Equal(2, Assert.Single(exact.Results).MatchCount);
 
             await File.WriteAllTextAsync(Path.Combine(testDirectory, "z.txt"), "aa");
+            // Проверяем лимит выдачи после сверки, независимо от скорости уведомления Windows.
+            clock.AdvanceSeconds(60);
             WorkspaceContentSearchOutcome truncated = await service.SearchAsync("aa");
             Assert.True(truncated.IsTruncated);
             Assert.Equal("a.txt", Assert.Single(truncated.Results).Name);
@@ -431,19 +434,79 @@ namespace CryptoBook.Tests
         }
 
         [Fact]
+        public async Task SearchAsync_RefreshesChangedRootBeforeNotificationArrives()
+        {
+            string first = Path.Combine(testDirectory, "a.txt");
+            string second = Path.Combine(testDirectory, "z.txt");
+            await File.WriteAllTextAsync(first, "needle");
+            var changes = new ManualChanges();
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()],
+                CreateOptions(), new SearchClock(), changes.Watch);
+            var (_, initial) = await index.SearchAsync(testDirectory, "needle");
+            Assert.Single(initial.Results);
+
+            // Задаём разные метки явно, даже если две записи уложились в один такт файловой системы.
+            DateTime stamp = Directory.GetLastWriteTimeUtc(testDirectory);
+            await File.WriteAllTextAsync(second, "needle");
+            Directory.SetLastWriteTimeUtc(testDirectory, stamp.AddMinutes(-2));
+            var (_, added) = await index.SearchAsync(testDirectory, "needle");
+            Assert.Equal(["a.txt", "z.txt"], added.Results.Select(result => result.Name));
+
+            File.Delete(first);
+            Directory.SetLastWriteTimeUtc(testDirectory, stamp.AddMinutes(-1));
+            var (_, removed) = await index.SearchAsync(testDirectory, "needle");
+            Assert.Equal("z.txt", Assert.Single(removed.Results).Name);
+        }
+
+        [Fact]
+        public async Task SearchAsync_RefreshesWhenChangeArrivesDuringCachedQuery()
+        {
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "a.txt"), "needle");
+            DateTime stamp = Directory.GetLastWriteTimeUtc(testDirectory);
+            var changes = new ManualChanges();
+            using var index = new WorkspaceSearchIndex(
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()],
+                CreateOptions(), new SearchClock(), changes.Watch);
+            var (_, initial) = await index.SearchAsync(testDirectory, "needle");
+            Assert.Single(initial.Results);
+
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "z.txt"), "needle");
+            // Сверку должен вызвать только сигнал во время чтения кеша.
+            Directory.SetLastWriteTimeUtc(testDirectory, stamp);
+            changes.SignalAfterNextCheck();
+            int visits = 0;
+            var progress = new SearchProgress(() => visits++);
+            var (_, updated) = await index.SearchAsync(testDirectory, "needle", progress);
+            Assert.Equal(["a.txt", "z.txt"], updated.Results.Select(result => result.Name));
+            Assert.Equal(2, visits);
+            await index.SearchAsync(testDirectory, "needle", progress);
+            Assert.Equal(2, visits);
+        }
+
+        [Fact]
         public async Task SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange()
         {
             string file = Path.Combine(testDirectory, "a.txt");
             await File.WriteAllTextAsync(file, "first");
+            DateTime stamp = Directory.GetLastWriteTimeUtc(testDirectory);
+            var changes = new ManualChanges();
             using var index = new WorkspaceSearchIndex(
-                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()], CreateOptions());
+                new NeverEncryptedValidator(), [new PlainTextDocumentTextExtractor()],
+                CreateOptions(), new SearchClock(), changes.Watch);
             await index.SearchAsync(testDirectory, "first");
             await File.WriteAllTextAsync(file, "second");
+            Directory.SetLastWriteTimeUtc(testDirectory, stamp);
+            changes.Signal();
             using var cancellation = new CancellationTokenSource();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => index.SearchAsync(
                 testDirectory, "second", new SearchProgress(cancellation.Cancel), cancellation.Token));
-            var (_, retried) = await index.SearchAsync(testDirectory, "second");
+            Assert.True(cancellation.IsCancellationRequested);
+            // Повтор должен запустить отменённую сверку без нового сигнала и без истечения минуты.
+            int visits = 0;
+            var (_, retried) = await index.SearchAsync(testDirectory, "second", new SearchProgress(() => visits++));
+            Assert.Equal(1, visits);
             Assert.Equal("second", Assert.Single(retried.Results).Snippet);
         }
 
@@ -532,6 +595,35 @@ namespace CryptoBook.Tests
                 Directory.Delete(testDirectory, recursive: true);
             if(Directory.Exists(indexDirectory))
                 Directory.Delete(indexDirectory, recursive: true);
+        }
+
+        private sealed class ManualChanges
+        {
+            private int version;
+            private bool pending;
+
+            public void Signal() => version++;
+            public void SignalAfterNextCheck() => pending = true;
+            public IWorkspaceChangeNotification Watch(string root) => new Notification(this, version);
+
+            private sealed class Notification(ManualChanges source, int initialVersion): IWorkspaceChangeNotification
+            {
+                public bool IsUnchanged
+                {
+                    get
+                    {
+                        bool unchanged = source.version == initialVersion;
+                        if(source.pending)
+                        {
+                            source.pending = false;
+                            source.Signal();
+                        }
+                        return unchanged;
+                    }
+                }
+
+                public void Dispose() { }
+            }
         }
 
         private sealed class SearchClock: TimeProvider

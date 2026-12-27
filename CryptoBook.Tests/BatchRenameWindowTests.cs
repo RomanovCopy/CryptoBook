@@ -205,7 +205,7 @@ public sealed class BatchRenameWindowTests
         var vm = scope.Resolve<IFileExplorerViewModel>();
         try
         {
-            Assert.True(await scope.Resolve<IFileExplorerModel>().NavigateAsync(path, FileExplorerNavigationMode.Standard));
+            Assert.True(await scope.Resolve<ExplorerNavigationService>().NavigateAsync(path, FileExplorerNavigationMode.Standard));
             var files = vm.ChildrenView.OfType<IFileItem>()
                 .Where(f => Path.GetExtension(f.FullPath) == ".txt").ToArray();
             Assert.Equal(2, files.Length);

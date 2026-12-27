@@ -45,6 +45,11 @@ public sealed class StoragePathDisplayService
         {
             return path;
         }
+        catch(System.IO.DirectoryNotFoundException)
+        {
+            // An archive can close while WPF is still reading the previous address.
+            return path;
+        }
     }
 
     public string FormatMessage(string message)

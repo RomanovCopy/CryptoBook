@@ -267,12 +267,15 @@ public sealed class WpdStorageProviderTests
         public Action<string, string>? AfterRename { get; set; }
         public Action<string>? BeforeDelete { get; set; }
         public bool Disconnected { get; set; }
+        public Func<CancellationToken, Task>? BeforeDiscovery { get; set; }
+        public Func<string, CancellationToken, Task>? BeforeBrowse { get; set; }
 
-        public Task<IReadOnlyList<WpdDeviceInfo>> GetDevicesAsync(
+        public async Task<IReadOnlyList<WpdDeviceInfo>> GetDevicesAsync(
             CancellationToken cancellationToken = default)
         {
             DeviceRequests++;
-            return Task.FromResult(Devices);
+            if(BeforeDiscovery is not null) await BeforeDiscovery(cancellationToken);
+            return Devices;
         }
 
         public Task<WpdStorageEntry?> GetMetadataAsync(
@@ -288,12 +291,13 @@ public sealed class WpdStorageProviderTests
                     : null);
         }
 
-        public Task<IReadOnlyList<WpdStorageEntry>> GetChildrenAsync(
+        public async Task<IReadOnlyList<WpdStorageEntry>> GetChildrenAsync(
             string deviceId,
             string containerRelativePath,
             CancellationToken cancellationToken = default)
         {
             BrowsedPaths.Add(containerRelativePath);
+            if(BeforeBrowse is not null) await BeforeBrowse(containerRelativePath, cancellationToken);
             string prefix = containerRelativePath == "/"
                 ? "/"
                 : containerRelativePath.TrimEnd('/') + "/";
@@ -303,7 +307,7 @@ public sealed class WpdStorageProviderTests
                     !pair.Key.Path[prefix.Length..].Contains('/'))
                 .Select(pair => pair.Value)
                 .ToArray();
-            return Task.FromResult<IReadOnlyList<WpdStorageEntry>>(children);
+            return children;
         }
 
         public Task<Stream> OpenReadAsync(

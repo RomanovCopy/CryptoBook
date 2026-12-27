@@ -276,6 +276,53 @@ namespace CryptoBook.Tests
             service.Dispose();
         }
 
+        [Theory]
+        [InlineData(".jpg", true)]
+        [InlineData(".MP4", true)]
+        [InlineData(".exe", false)]
+        [InlineData(".cbook", false)]
+        public async Task MtpFiles_OnlyReadableMediaCanOpenInBuiltInViewer(string extension, bool allowed)
+        {
+            string path = "/Phone/Тест" + extension;
+            var bridge = new WpdStorageProviderTests.BridgeStub();
+            bridge.Entries[("phone", path)] = new(path, Path.GetFileName(path), false, 3, null);
+            var storage = new StorageFacade([new LocalStorageProvider(), new WpdStorageProvider(bridge)]);
+            var location = WpdLocatorCodec.Encode("phone", path);
+            var file = new FileItem
+            {
+                Location = location, Name = "Тест", Extension = extension,
+                Capabilities = storage.GetCapabilities(location)
+            };
+            using var selection = new ExplorerSelectionService(storage);
+            Assert.Equal(allowed, selection.CanOpen(file));
+            Assert.Null(selection.GetOpenWithFile(file));
+            file.Capabilities &= ~StorageProviderCapabilities.Read;
+            Assert.False(selection.CanOpen(file));
+
+            var windows = new WindowManagerStub();
+            var launcher = new FileLauncherStub();
+            using var service = new WorkspaceFileOpenService(
+                new SecureFileValidatorStub(encrypted: false), new SecureFileProcessorStub(extension),
+                new KeyRequestStub(), windows, new ProgressDialogServiceStub(), launcher,
+                CreateTemplateRegistry(), new InternalFileOpenServiceStub(), new UnsavedChangesGuardStub(),
+                new DocumentSessionStub(), new RecoveryServiceStub(), new DocumentDialogServiceStub(),
+                deviceMedia: new DeviceMediaService(storage));
+            var catalog = new MediaCatalogSelection(file.FullPath, [file.FullPath]);
+
+            var result = await service.OpenAsync(file.FullPath, catalog);
+
+            Assert.Equal(allowed, result.Success);
+            Assert.Equal(allowed, result.OpenedInternally);
+            Assert.Null(launcher.OpenedPath);
+            Assert.Equal(allowed ? 1 : 0, windows.ShowCount);
+            if(allowed)
+            {
+                Assert.Equal(typeof(Views.MediaPlayer), windows.CreatedWindowType);
+                Assert.Equal(file.FullPath, windows.CreatedArguments?["path"]);
+                Assert.Same(catalog, windows.CreatedArguments?[MediaCatalogSelection.WindowContextKey]);
+            }
+        }
+
         [Fact]
         public async Task LocalProviderPath_IsOpenedInsideCryptoBook()
         {

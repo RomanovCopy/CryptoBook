@@ -5,8 +5,13 @@ using System.Runtime.InteropServices;
 
 namespace CryptoBook.Services;
 
-/// <summary>Однократный сигнал об изменении дерева. Проверяется перед поиском без ожидания.</summary>
-internal sealed class WorkspaceChangeNotification: SafeHandleZeroOrMinusOneIsInvalid
+internal interface IWorkspaceChangeNotification: IDisposable
+{
+    bool IsUnchanged { get; }
+}
+
+/// <summary>Однократный сигнал об изменении дерева. Проверяется без ожидания.</summary>
+internal sealed class WorkspaceChangeNotification: SafeHandleZeroOrMinusOneIsInvalid, IWorkspaceChangeNotification
 {
     private const uint WaitTimeout = 0x102;
     private const NotifyFilters Changes = NotifyFilters.FileName | NotifyFilters.DirectoryName |

@@ -39,6 +39,7 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
         base.OnAttached();
         AssociatedObject.PreviewMouseLeftButtonDown +=
             PreviewMouseLeftButtonDown;
+        AssociatedObject.SelectedItemChanged += IgnoreRemovedDriveFallback;
         AssociatedObject.Loaded += TreeLoaded;
         AssociatedObject.Unloaded += TreeUnloaded;
         AssociatedObject.IsVisibleChanged += TreeStateChanged;
@@ -49,11 +50,28 @@ public sealed class FileExplorerTreeInteractionBehavior: Behavior<WpfTreeView>
     {
         AssociatedObject.PreviewMouseLeftButtonDown -=
             PreviewMouseLeftButtonDown;
+        AssociatedObject.SelectedItemChanged -= IgnoreRemovedDriveFallback;
         AssociatedObject.Loaded -= TreeLoaded;
         AssociatedObject.Unloaded -= TreeUnloaded;
         AssociatedObject.IsVisibleChanged -= TreeStateChanged;
         CancelReveal();
         base.OnDetaching();
+    }
+
+    private void IgnoreRemovedDriveFallback(object sender, RoutedPropertyChangedEventArgs<object> args)
+    {
+        // WPF selects the first remaining drive when the selected branch disappears.
+        // Keep the unavailable path and Retry until the user chooses a destination.
+        if(args.OldValue is not ISystemItem previous || args.NewValue is not IDriveItem next)
+            return;
+        while(previous.Parent is ISystemItem parent)
+            previous = parent;
+        if(previous is not IDriveItem || AssociatedObject.Items.Contains(previous))
+            return;
+
+        args.Handled = true;
+        if(AssociatedObject.ItemContainerGenerator.ContainerFromItem(next) is TreeViewItem row)
+            row.SetCurrentValue(TreeViewItem.IsSelectedProperty, false);
     }
 
     private void TreeLoaded(object sender, RoutedEventArgs args) => RevealSelectedArchive();

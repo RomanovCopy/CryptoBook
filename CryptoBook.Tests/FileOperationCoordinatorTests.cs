@@ -92,6 +92,27 @@ public sealed class FileOperationCoordinatorTests
     }
 
     [Fact]
+    public async Task TransferAsync_RefreshFailureDoesNotLoseCommittedLocalMove()
+    {
+        using var temp = new TempDirectory();
+        string source = Path.Combine(temp.Path, "file.txt");
+        string target = Directory.CreateDirectory(Path.Combine(temp.Path, "target")).FullName;
+        File.WriteAllText(source, "moved");
+        var coordinator = new FileOperationCoordinator(new FileManagerStub(), new ProgressDialogStub(),
+            new ConflictResolverStub(FileConflictAction.Skip));
+
+        var result = await coordinator.TransferAsync([source], target, FileTransferKind.Move,
+            synchronizeViewAsync: () => throw new IOException("refresh failed"));
+
+        Assert.False(File.Exists(source));
+        Assert.Equal("moved", File.ReadAllText(Path.Combine(target, "file.txt")));
+        Assert.True(result.Success);
+        Assert.Equal("refresh failed", result.ViewRefreshError);
+        Assert.Equal(1, result.CompletedCount);
+        Assert.False(await coordinator.HasRecoveryAsync(target));
+    }
+
+    [Fact]
     public async Task TransferAsync_KeepBoth_UsesUniqueDestinationName()
     {
         using var temp = new TempDirectory();
@@ -236,6 +257,33 @@ public sealed class FileOperationCoordinatorTests
         Assert.Equal(16, new FileInfo(Path.Combine(bin.Items[root], "child", "data.bin")).Length);
         Assert.False(await coordinator.HasRecoveryAsync(temp.Path));
         Assert.Empty(Directory.GetDirectories(temp.Path));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_FailedViewRefreshStillDeliversTheResultBeforeProgressCloses()
+    {
+        using var temp = new TempDirectory();
+        string file = Path.Combine(temp.Path, "test.txt");
+        File.WriteAllText(file, "test");
+        using var bin = new RecycleBinStub();
+        var progress = new ProgressDialogStub();
+        var coordinator = new FileOperationCoordinator(new FileManagerStub(), progress,
+            new ConflictResolverStub(FileConflictAction.Skip), recycleBin: bin);
+        FileOperationBatchResult? observed = null;
+        var result = await coordinator.DeleteAsync([file],
+            synchronizeViewAsync: () => throw new IOException("refresh failed"),
+            synchronizeResultAsync: outcome =>
+            {
+                Assert.True(progress.IsOperationActive);
+                observed = outcome;
+                return Task.CompletedTask;
+            });
+
+        Assert.Same(result, observed);
+        Assert.True(result.Success);
+        Assert.Equal(1, result.CompletedCount);
+        Assert.False(File.Exists(file));
+        Assert.Equal("refresh failed", result.ViewRefreshError);
     }
 
     [Fact]

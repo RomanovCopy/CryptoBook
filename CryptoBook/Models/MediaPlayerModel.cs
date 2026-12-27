@@ -1,6 +1,7 @@
 using CryptoBook.DTO;
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
+using CryptoBook.Services;
 using CryptoBook.ViewModels;
 using CryptoBook.Views;
 
@@ -40,6 +41,7 @@ namespace CryptoBook.Models
         private bool _isEditing;
         private readonly IMessageService _messageService;
         private readonly IMediaSourcePreparationService _mediaSourcePreparationService;
+        private readonly DeviceMediaService? _deviceMedia;
         private readonly IFileExplorerService _fileExplorerService;
         private readonly IWindowManager _windowManager;
         private readonly IMediaPlaybackCoordinator _playbackCoordinator;
@@ -74,7 +76,8 @@ namespace CryptoBook.Models
             IFileExplorerService fileExplorerService,
             IWindowManager windowManager,
             IMediaPlaybackCoordinator playbackCoordinator,
-            IViewRenderSynchronizationService viewRenderSynchronizationService)
+            IViewRenderSynchronizationService viewRenderSynchronizationService,
+            DeviceMediaService? deviceMedia = null)
         {
             VideoService = videoService ?? throw new ArgumentNullException(nameof(videoService));
             ImageService = imageService ?? throw new ArgumentNullException(nameof(imageService));
@@ -86,6 +89,7 @@ namespace CryptoBook.Models
                 throw new ArgumentNullException(nameof(messageService));
             _mediaSourcePreparationService = mediaSourcePreparationService ??
                 throw new ArgumentNullException(nameof(mediaSourcePreparationService));
+            _deviceMedia = deviceMedia;
             _fileExplorerService = fileExplorerService ??
                 throw new ArgumentNullException(nameof(fileExplorerService));
             _windowManager = windowManager ??
@@ -173,7 +177,8 @@ namespace CryptoBook.Models
         public bool CanExecute_EditImage(object? obj) =>
             !_disposed && !_isClosing && !_isOpening && !_isEditing &&
             _deleteCancellation is null && _isImageVisible &&
-            _activeSource is not null && ImageService.ImageSource is BitmapSource;
+            _activeSource is not null && !DeviceMediaService.TryParse(_activeSource.OriginalPath, out _) &&
+            ImageService.ImageSource is BitmapSource;
 
         public void Execute_EditImage(object? obj)
         {
@@ -252,7 +257,8 @@ namespace CryptoBook.Models
             _deleteCancellation is null &&
             _isImageVisible &&
             _currentImageIndex >= 0 &&
-            _currentImageIndex < _imagePaths.Count;
+            _currentImageIndex < _imagePaths.Count &&
+            !DeviceMediaService.TryParse(_imagePaths[_currentImageIndex], out _);
 
         public void Execute_DeleteCurrentImage(object? obj) =>
             _ = DeleteCurrentImageAsync();
@@ -346,10 +352,14 @@ namespace CryptoBook.Models
                 selection.SelectedPath);
         }
 
-        private string? GetInitialDirectory() =>
-            _activeSource?.OriginalPath is { Length: > 0 } path
-                ? Path.GetDirectoryName(path)
-                : null;
+        private string? GetInitialDirectory()
+        {
+            if(_activeSource?.OriginalPath is not { Length: > 0 } path)
+                return null;
+            return DeviceMediaService.TryParse(path, out var device)
+                ? _deviceMedia?.GetDirectory(device)
+                : Path.GetDirectoryName(path);
+        }
 
         private async Task OpenPathAsync(
             string path,
@@ -367,17 +377,29 @@ namespace CryptoBook.Models
             _isOpening = true;
             CommandManager.InvalidateRequerySuggested();
 
-            SetLocalizedStatus("Media.Loading", Path.GetFileName(path));
-            _usesDefaultTitle = false;
-            _currentDisplayName = Path.GetFileName(path);
-            UpdateMediaTitle();
-
             IPreparedMediaSource? preparedSource = null;
             try
             {
+                _currentDisplayName = DeviceMediaService.TryParse(path, out var device)
+                    ? _deviceMedia?.GetName(device) ?? throw new NotSupportedException(LocalizationManager.GetString("Media.OpenFailed"))
+                    : Path.GetFileName(path);
+                SetLocalizedStatus("Media.Loading", _currentDisplayName);
+                _usesDefaultTitle = false;
+                UpdateMediaTitle();
+                // Some MTP devices allow only one active read across all files.
+                if(_activeSource is DeviceMediaService.DeviceSource { PlaybackStream: not null } previous)
+                {
+                    VideoService.Stop();
+                    previous.ReleaseStream();
+                }
                 preparedSource = await _mediaSourcePreparationService.PrepareAsync(path, token);
+                token.ThrowIfCancellationRequested();
                 string playbackPath = preparedSource.PlaybackPath;
                 string mediaExtension = preparedSource.OriginalExtension;
+                string catalogPath = sequencePath ?? path;
+                bool includeSecureFiles = preparedSource.IsEncrypted ||
+                    (!DeviceMediaService.TryParse(catalogPath, out _) &&
+                     SecureFileExtensions.Contains(Path.GetExtension(catalogPath)));
 
                 if(ImageExtensions.Contains(mediaExtension))
                 {
@@ -387,8 +409,11 @@ namespace CryptoBook.Models
                     {
                         await ImageService.LoadImageAsync(
                             imageStream,
-                            preparedSource.OriginalPath,
+                            playbackPath,
                             token);
+                        // BitmapCacheOption.OnLoad has finished reading the image.
+                        if(preparedSource is DeviceMediaService.DeviceSource image)
+                            image.ReleaseStream();
                     }
                     else
                     {
@@ -402,9 +427,6 @@ namespace CryptoBook.Models
                         throw new InvalidOperationException(
                             LocalizationManager.GetString("Media.DecodeFailed"));
 
-                    string catalogPath = sequencePath ?? path;
-                    bool includeSecureFiles = preparedSource.IsEncrypted ||
-                        SecureFileExtensions.Contains(Path.GetExtension(catalogPath));
                     UpdateImageSequence(catalogPath, includeSecureFiles);
                     SetMode(isImage: true);
                 }
@@ -417,7 +439,7 @@ namespace CryptoBook.Models
                     {
                         await VideoService.OpenAsync(
                             mediaStream,
-                            preparedSource.OriginalPath,
+                            playbackPath,
                             autoPlay,
                             token);
                     }
@@ -432,9 +454,6 @@ namespace CryptoBook.Models
                     if(_disposed || _isClosing)
                         return;
 
-                    string catalogPath = sequencePath ?? path;
-                    bool includeSecureFiles = preparedSource.IsEncrypted ||
-                        SecureFileExtensions.Contains(Path.GetExtension(catalogPath));
                     UpdateVideoSequence(catalogPath, includeSecureFiles);
                 }
 
@@ -596,6 +615,12 @@ namespace CryptoBook.Models
 
         private void UpdateImageSequence(string path, bool isEncrypted)
         {
+            if(_deviceMedia is not null && DeviceMediaService.TryParse(path, out var device))
+            {
+                (_imagePaths, _currentImageIndex) = _deviceMedia.BuildSequence(device, _catalogPaths, images: true);
+                CommandManager.InvalidateRequerySuggested();
+                return;
+            }
             var fullPath = Path.GetFullPath(path);
             var directory = Path.GetDirectoryName(fullPath);
 
@@ -629,6 +654,12 @@ namespace CryptoBook.Models
 
         private void UpdateVideoSequence(string path, bool isEncrypted)
         {
+            if(_deviceMedia is not null && DeviceMediaService.TryParse(path, out var device))
+            {
+                (_videoPaths, _currentVideoIndex) = _deviceMedia.BuildSequence(device, _catalogPaths, images: false);
+                CommandManager.InvalidateRequerySuggested();
+                return;
+            }
             var fullPath = Path.GetFullPath(path);
             var directory = Path.GetDirectoryName(fullPath);
 
@@ -713,6 +744,12 @@ namespace CryptoBook.Models
 
         private void ApplyCatalog(MediaCatalogSelection selection)
         {
+            if(DeviceMediaService.TryParse(selection.SelectedPath, out _))
+            {
+                // Provider keys determine identity. Encoded locators are case-sensitive.
+                _catalogPaths = selection.FilePaths;
+                return;
+            }
             if(selection.FilePaths.Count == 0)
             {
                 _catalogPaths = Array.Empty<string>();

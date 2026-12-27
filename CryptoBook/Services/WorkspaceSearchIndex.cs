@@ -25,6 +25,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
     private readonly ISecureFileValidator secureFileValidator;
     private readonly IReadOnlyList<IDocumentTextExtractor> extractors;
     private readonly TimeProvider timeProvider;
+    private readonly Func<string, IWorkspaceChangeNotification> watch;
     private static readonly Regex LegacyIndexFile = new(
         @"\A[0-9A-Fa-f]{32}\.db(?:-wal|-shm|-journal)?\z", RegexOptions.CultureInvariant);
 
@@ -32,9 +33,10 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
     private SqliteConnection? activeConnection;
     private string? activeRoot;
     private string? activeRootId;
-    private WorkspaceChangeNotification? notification;
+    private IWorkspaceChangeNotification? notification;
     private WorkspaceSearchIndexUpdateOutcome? lastUpdate;
     private long lastScanTimestamp;
+    private DateTime lastRootWriteTimeUtc;
     private bool legacyCleanupCompleted;
     private volatile bool disposed;
 
@@ -43,6 +45,16 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         IEnumerable<IDocumentTextExtractor> extractors,
         WorkspaceContentSearchOptions options,
         TimeProvider? timeProvider = null)
+        : this(secureFileValidator, extractors, options, timeProvider, WorkspaceChangeNotification.Watch)
+    {
+    }
+
+    internal WorkspaceSearchIndex(
+        ISecureFileValidator secureFileValidator,
+        IEnumerable<IDocumentTextExtractor> extractors,
+        WorkspaceContentSearchOptions options,
+        TimeProvider? timeProvider,
+        Func<string, IWorkspaceChangeNotification> watch)
     {
         this.secureFileValidator = secureFileValidator ??
             throw new ArgumentNullException(nameof(secureFileValidator));
@@ -50,6 +62,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
             throw new ArgumentNullException(nameof(extractors));
         Options = options ?? throw new ArgumentNullException(nameof(options));
         this.timeProvider = timeProvider ?? TimeProvider.System;
+        this.watch = watch ?? throw new ArgumentNullException(nameof(watch));
     }
 
     public WorkspaceContentSearchOptions Options { get; }
@@ -63,32 +76,46 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         IProgress<WorkspaceContentSearchProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        string root = NormalizeRoot(workspaceRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRoot));
         ArgumentException.ThrowIfNullOrWhiteSpace(query);
         await gate.WaitAsync(cancellationToken);
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            var directory = new DirectoryInfo(root);
+            if(!directory.Exists)
+                throw new DirectoryNotFoundException(root);
+            // Создание и удаление в корне могут изменить его метку раньше сигнала Windows.
+            // DirectoryInfo уже получил метаданные при проверке Exists.
+            DateTime rootWriteTimeUtc = directory.LastWriteTimeUtc;
             if(!legacyCleanupCompleted)
                 RemoveLegacyIndexes();
             SqliteConnection connection = await GetConnectionAsync(root, cancellationToken);
-            if(lastUpdate is null || activeRootId is null ||
-               timeProvider.GetElapsedTime(lastScanTimestamp) >= FullScanInterval ||
-               notification?.IsUnchanged != true)
+
+            // SQLite читает синхронно. Оба чтения выполняем вне потока WPF под тем же gate.
+            Task<WorkspaceSearchMatches> ReadAsync() => Task.Run(
+                () => ReadMatches(connection, query, cancellationToken), cancellationToken);
+
+            if(lastUpdate is not null && activeRootId is not null &&
+               lastRootWriteTimeUtc == rootWriteTimeUtc &&
+               timeProvider.GetElapsedTime(lastScanTimestamp) < FullScanInterval &&
+               notification?.IsUnchanged == true)
             {
-                // Наблюдаем с начала обхода, чтобы изменения во время сверки не потерялись.
-                lastUpdate = null;
-                notification?.Dispose();
-                notification = WorkspaceChangeNotification.Watch(root);
-                lastUpdate = await UpdateIndexAsync(connection, root, progress, cancellationToken);
-                lastScanTimestamp = timeProvider.GetTimestamp();
+                var cached = await ReadAsync();
+                // Сигнал Windows мог прийти, пока SQLite искал в предыдущем снимке.
+                if(notification.IsUnchanged)
+                    return (lastUpdate, cached);
             }
 
-            // SQLite читает синхронно. Весь проход выполняем вне потока WPF под тем же gate.
-            WorkspaceSearchMatches matches = await Task.Run(
-                () => ReadMatches(connection, query, cancellationToken), cancellationToken)
-                .ConfigureAwait(false);
-            return (lastUpdate, matches);
+            // Одна сверка на запрос. Изменения во время обхода учтёт следующий поиск.
+            lastUpdate = null;
+            notification?.Dispose();
+            notification = watch(root);
+            lastUpdate = await UpdateIndexAsync(connection, root, progress, cancellationToken);
+            lastRootWriteTimeUtc = rootWriteTimeUtc;
+            lastScanTimestamp = timeProvider.GetTimestamp();
+            return (lastUpdate, await ReadAsync().ConfigureAwait(false));
         }
         finally
         {
@@ -622,15 +649,6 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         notification = null;
         activeConnection?.Dispose();
         activeConnection = null;
-    }
-
-    private static string NormalizeRoot(string workspaceRoot)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
-        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRoot));
-        if(!Directory.Exists(root))
-            throw new DirectoryNotFoundException(root);
-        return root;
     }
 
     private sealed record CatalogEntry(long ModifiedTicks, long Length);

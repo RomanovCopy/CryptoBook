@@ -179,11 +179,7 @@ public sealed class FileExplorerFlatViewTests
             FullPath = Path.Combine(root, "two", "second.mp4")
         };
 
-        MediaCatalogSelection selection =
-            FileExplorerViewModel.CreateMediaCatalogSelection(
-                second.FullPath,
-                includeFlatCatalog: true,
-                [first, second]);
+        var selection = Assert.IsType<MediaCatalogSelection>(ExplorerItemOpenService.CaptureCatalog(second, [first, second]));
 
         Assert.Equal(second.FullPath, selection.SelectedPath);
         Assert.Equal(

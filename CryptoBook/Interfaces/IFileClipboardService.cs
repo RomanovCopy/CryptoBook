@@ -16,11 +16,17 @@ namespace CryptoBook.Interfaces
         // Поместить в буфер пути для перемещения (вырезать)
         void SetMove(IEnumerable<string> sourcePaths);
 
+        // Верхнеуровневые объекты уже проверены и сгруппированы по ключам провайдера.
+        void SetOperationItems(IReadOnlyList<ISystemItem> items, ClipboardOperationKind operation);
+
         // Вернуть текущие данные буфера
         ClipboardData GetData();
 
         // Очистить буфер явно (например, после успешного Cut+Paste)
         void Clear();
+
+        // Завершение вставки не должно очищать более новый буфер другого окна.
+        void ClearIfCurrent(ClipboardData source);
 
     }
 }

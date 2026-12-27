@@ -39,6 +39,7 @@ namespace CryptoBook.Services
         private readonly string temporaryRoot;
         private bool disposed;
         private readonly Lazy<ArchiveDocumentService>? archiveDocuments;
+        private readonly DeviceMediaService? deviceMedia;
 
         public WorkspaceFileOpenService(
             ISecureFileValidator secureFileValidator,
@@ -55,7 +56,8 @@ namespace CryptoBook.Services
             IDocumentDialogService dialogService,
             IKeyResetService? keyResetService = null,
             IRecentDocumentService? recentDocumentService = null,
-            Lazy<ArchiveDocumentService>? archiveDocuments = null)
+            Lazy<ArchiveDocumentService>? archiveDocuments = null,
+            DeviceMediaService? deviceMedia = null)
         {
             this.secureFileValidator = secureFileValidator ??
                 throw new ArgumentNullException(nameof(secureFileValidator));
@@ -84,6 +86,7 @@ namespace CryptoBook.Services
             this.keyResetService = keyResetService;
             this.recentDocumentService = recentDocumentService;
             this.archiveDocuments = archiveDocuments;
+            this.deviceMedia = deviceMedia;
 
             string externalRoot = Path.Combine(
                 Path.GetTempPath(),
@@ -214,6 +217,19 @@ namespace CryptoBook.Services
             using IDisposable? timerPause = keyResetService?.Pause();
             if(string.IsNullOrWhiteSpace(targetPath))
                 return WorkspaceFileOpenResult.Fail("File path is empty.");
+
+            if(DeviceMediaService.TryParse(targetPath, out var deviceLocation))
+            {
+                await switchGate.WaitAsync(cancellationToken);
+                try
+                {
+                    if(deviceMedia is null || !await deviceMedia.CanReadAsync(deviceLocation, cancellationToken))
+                        return WorkspaceFileOpenResult.Fail(LocalizationManager.GetString("Media.OpenFailed"));
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return OpenMedia(targetPath, targetPath, mediaCatalog);
+                }
+                finally { switchGate.Release(); }
+            }
 
             if(StorageLocation.TryParse(targetPath, out var archiveLocation) && ArchiveStorageProvider.IsArchive(archiveLocation))
             {

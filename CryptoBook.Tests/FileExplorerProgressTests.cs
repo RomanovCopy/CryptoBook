@@ -22,6 +22,32 @@ public sealed class FileExplorerProgressTests
 {
     public FileExplorerProgressTests() => MemorySettingsProvider.Install();
 
+    [WpfFact]
+    public async Task RefreshCommand_AwaitsTheUpdatedContainerAndFlatList()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.LoadAsync();
+        string added = Path.Combine(explorer.Path, "new.txt");
+        File.WriteAllText(added, "test");
+        explorer.FlatView.GateNextScan = true;
+        var refresh = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.RefreshCommand);
+
+        Task pending = refresh.ExecuteAsync();
+        await explorer.FlatView.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(pending.IsCompleted);
+        Assert.False(refresh.CanExecute(explorer.Root));
+        Assert.Contains(explorer.Root.Children, item => item.FullPath == added);
+        Assert.DoesNotContain(explorer.ViewModel.ChildrenView.Cast<IFileItem>(), item => item.FullPath == added);
+
+        explorer.FlatView.ReleaseScan.TrySetResult();
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(refresh.CanExecute(explorer.Root));
+        var file = Assert.Single(explorer.ViewModel.ChildrenView.Cast<IFileItem>(), item => item.FullPath == added);
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.OpenCommand).ExecuteAsync(file);
+        Assert.Equal(added, explorer.Catalog?.SelectedPath);
+        Assert.Equal(Directory.GetFiles(explorer.Path).Order(), explorer.Catalog!.FilePaths.Order());
+    }
+
     [WpfTheory]
     [InlineData(ClipboardOperationKind.Copy, "Explorer.CopyError")]
     [InlineData(ClipboardOperationKind.Move, "Explorer.MoveError")]
@@ -31,7 +57,7 @@ public sealed class FileExplorerProgressTests
             ? throw new IOException("archive transfer failed") : null);
         using var explorer = new ExplorerFixture(coordinator);
         explorer.Clipboard = new ClipboardData { SourcePaths = ["archive://session/file.txt"], Operation = operation };
-        explorer.Model.Execute_PasteCommand(null);
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.PasteCommand).ExecuteAsync();
         var message = await explorer.MessageRaised.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(CryptoBook.Infrastructure.LocalizationManager.GetString(expectedKey), message.Title);
         Assert.Equal("archive transfer failed", message.Message);
@@ -78,13 +104,14 @@ public sealed class FileExplorerProgressTests
         explorer.Recycle.CancelAfter = cancel ? 75 : int.MaxValue;
         ISystemItem[] selection = explorer.Root.Children.ToArray();
 
-        explorer.Model.Execute_DeleteCommand(selection);
+        Task deletion = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.DeleteCommand).ExecuteAsync(selection);
         await explorer.FlatView.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(explorer.Progress.Active);
         Assert.False(explorer.Progress.Completed.Task.IsCompleted);
         explorer.FlatView.ReleaseScan.TrySetResult();
         await explorer.Progress.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await deletion.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Null(explorer.Progress.Error);
         Assert.False(explorer.Progress.Active);
@@ -92,7 +119,12 @@ public sealed class FileExplorerProgressTests
         Assert.Equal(cancel ? 125 : 0, expected.Length);
         Assert.Equal(expected.Order(), explorer.Root.Children.Select(item => item.FullPath).Order());
         Assert.Equal(expected.Order(), explorer.ViewModel.ChildrenView.Cast<ISystemItem>().Select(item => item.FullPath).Order());
-        Assert.Equal(expected.Order(), explorer.Model.FlatFilePathsSnapshot.Order());
+        if(cancel)
+        {
+            var file = explorer.ViewModel.ChildrenView.Cast<IFileItem>().First();
+            await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.OpenCommand).ExecuteAsync(file);
+            Assert.Equal(expected.Order(), explorer.Catalog!.FilePaths.Order());
+        }
         Assert.Contains(explorer.Progress.Messages, message => message ==
             CryptoBook.Infrastructure.LocalizationManager.GetString("Explorer.RefreshingAfterOperation"));
     }
@@ -117,11 +149,13 @@ public sealed class FileExplorerProgressTests
             return Task.FromException<FileOperationBatchResult>(new IOException("simulated partial failure"));
         };
 
-        explorer.Model.Execute_EncryptCommand(explorer.Root.Children.ToArray());
+        var encrypt = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.EncryptCommand);
+        Task pending = encrypt.ExecuteAsync(explorer.Root.Children.ToArray());
         await explorer.FlatView.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(pending.IsCompleted);
         Assert.True(explorer.Progress.Active);
         explorer.FlatView.ReleaseScan.TrySetResult();
-        await explorer.Progress.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.NotNull(explorer.Progress.Error);
         Assert.Equal(cancel, explorer.Progress.Error is OperationCanceledException);
@@ -129,6 +163,31 @@ public sealed class FileExplorerProgressTests
         Assert.Equal(75, expected.Count(path => path.EndsWith(".cbook")));
         Assert.Equal(expected.Order(), explorer.ViewModel.ChildrenView.Cast<ISystemItem>().Select(item => item.FullPath).Order());
         Assert.Equal(expected.Order(), explorer.Root.Children.Select(item => item.FullPath).Order());
+    }
+
+    [WpfFact]
+    public async Task ClosingDuringProtectedCopy_CancelsOnlyThatCommandAndSkipsTheResultDialog()
+    {
+        using var explorer = new ExplorerFixture();
+        await explorer.LoadAsync();
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        explorer.ProtectedCopyAction = async (_, _, token) =>
+        {
+            started.TrySetResult(token);
+            await Task.Delay(Timeout.Infinite, token);
+            return new FileOperationBatchResult([], 0, 0, false, false);
+        };
+        var copy = Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.CreateProtectedCopyCommand);
+        var item = explorer.Root.Children[0];
+        Task pending = copy.ExecuteAsync(item);
+        var operation = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(copy.CanExecute(item));
+        explorer.ViewModel.Closed.Execute(null);
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(operation.IsCancellationRequested);
+        Assert.False(explorer.Progress.Cancellation.IsCancellationRequested);
+        Assert.False(copy.CanExecute(item));
+        Assert.False(explorer.MessageRaised.Task.IsCompleted);
     }
 
     [WpfFact]
@@ -151,7 +210,8 @@ public sealed class FileExplorerProgressTests
 
         Assert.True(explorer.ViewModel.CreateProtectedCopyCommand.CanExecute(new[] { folder }));
         Assert.False(explorer.ViewModel.CreateProtectedCopyCommand.CanExecute(new[] { explorer.Root }));
-        explorer.ViewModel.CreateProtectedCopyCommand.Execute(new[] { folder });
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.CreateProtectedCopyCommand)
+            .ExecuteAsync(new[] { folder });
         var request = await called.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await explorer.Progress.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -168,6 +228,7 @@ public sealed class FileExplorerProgressTests
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CryptoBook.Tests", Guid.NewGuid().ToString("N"));
         public FileExplorerModel Model { get; }
+        public MediaCatalogSelection? Catalog { get; private set; }
         public FileExplorerViewModel ViewModel { get; }
         public DriveItem Root { get; }
         public ProgressStub Progress { get; } = new();
@@ -191,68 +252,83 @@ public sealed class FileExplorerProgressTests
                 Stub<ISystemItemCreateService>(), new SystemItemSortService())
             {
                 FullPath = Path, RootDirectory = Path, IsLoaded = true,
-                Capabilities = StorageProviderCapabilities.Read | StorageProviderCapabilities.Write | StorageProviderCapabilities.Delete
+                Capabilities = StorageProviderCapabilities.Read | StorageProviderCapabilities.Write |
+                    StorageProviderCapabilities.Delete | StorageProviderCapabilities.Encrypt
             };
             files = Stub<IFileManagerService>((method, _) => method.Name == "BrowseAsync"
                 ? Task.FromResult(ReadFiles()) : null);
             FlatView = new FlatViewStub(ReadFiles);
             Recycle = new RecycleStub(Progress.Cancellation, FlatView);
-            var coordinator = new FileOperationCoordinator(files, Progress,
-                Stub<IFileConflictResolver>(), recycleBin: Recycle);
+            var storage = new StorageFacade([new LocalStorageProvider()]);
+            var coordinator = coordinatorOverride ?? new FileOperationCoordinator(files, Progress,
+                Stub<IFileConflictResolver>(), storage, recycleBin: Recycle);
             var drives = new ReadOnlyObservableCollection<IDriveItem>(new ObservableCollection<IDriveItem> { Root });
-            var services = new Dictionary<Type, object>
+            var driveManager = Stub<IDriveManagerService>((method, _) => method.Name == "get_WritableDrives" ? drives : null);
+            var clipboard = Stub<IFileClipboardService>((method, _) => method.Name == "GetData" ? Clipboard : null);
+            var keys = Stub<IKeyProvider>((method, _) => method.Name == "get_HasKey" ? true : null);
+            var folders = Stub<IFolderPickerService>((method, _) =>
             {
-                [typeof(IFileManagerService)] = files,
-                [typeof(IDriveManagerService)] = Stub<IDriveManagerService>((method, _) =>
-                    method.Name == "get_WritableDrives" ? drives : null),
-                [typeof(IProgressDialogService)] = Progress,
-                [typeof(IFileOperationCoordinator)] = coordinatorOverride ?? coordinator,
-                [typeof(IFileClipboardService)] = Stub<IFileClipboardService>((method, _) => method.Name == "GetData" ? Clipboard : null),
-                [typeof(IKeyProvider)] = Stub<IKeyProvider>((method, _) => method.Name == "get_HasKey" ? true : null),
-                [typeof(IFolderPickerService)] = Stub<IFolderPickerService>((method, _) =>
+                if(method.Name != "PickFolderAsync") return null;
+                FolderPickCount++;
+                return Task.FromResult(PickedDirectory);
+            });
+            var fileSecurity = Stub<IFileSecurityService>((method, args) => method.Name switch
+            {
+                "EncryptAsync" when args![0] is IReadOnlyList<ISystemItem> items =>
+                    EncryptAction!(items, (CancellationToken)args[^1]!),
+                "CreateProtectedCopiesAsync" => ProtectedCopyAction!(
+                    (IReadOnlyList<ISystemItem>)args![0]!, (string)args[1]!, (CancellationToken)args[^1]!),
+                _ => null
+            });
+            var messages = Stub<IMessageService>((method, args) =>
+            {
+                if(method.Name == "ShowMessage")
                 {
-                    if(method.Name != "PickFolderAsync")
-                        return null;
-                    FolderPickCount++;
-                    return Task.FromResult(PickedDirectory);
-                }),
-                [typeof(IFileSecurityService)] = Stub<IFileSecurityService>((method, args) =>
-                    method.Name switch
-                    {
-                        "EncryptAsync" when args![0] is IReadOnlyList<ISystemItem> items =>
-                            EncryptAction!(items, (CancellationToken)args[^1]!),
-                        "CreateProtectedCopiesAsync" => ProtectedCopyAction!(
-                            (IReadOnlyList<ISystemItem>)args![0]!, (string)args[1]!, (CancellationToken)args[^1]!),
-                        _ => null
-                    }),
-                [typeof(IMessageService)] = Stub<IMessageService>((method, args) =>
-                {
-                    if(method.Name == "ShowMessage")
-                    {
-                        MessageRaised.TrySetResult(((string)args![0]!, (string)args[1]!));
-                        return Task.FromResult(Guid.NewGuid());
-                    }
-                    return method.Name == "ShowConfirmation" ? true : null;
-                })
-            };
-            ConstructorInfo constructor = Assert.Single(typeof(FileExplorerModel).GetConstructors());
-            Model = (FileExplorerModel)constructor.Invoke(constructor.GetParameters().Select(parameter =>
-                services.TryGetValue(parameter.ParameterType, out object? service) ? service :
-                parameter.HasDefaultValue ? parameter.DefaultValue :
-                DispatchProxy.Create(parameter.ParameterType, typeof(PassiveProxy))).ToArray());
-            Model.SelectedItem = Root;
-            typeof(FileExplorerModel).GetProperty(nameof(Model.CurrentPath))!.SetValue(Model, Path);
+                    MessageRaised.TrySetResult(((string)args![0]!, (string)args[1]!));
+                    return Task.FromResult(Guid.NewGuid());
+                }
+                return method.Name == "ShowConfirmation" ? true : null;
+            });
+            var windows = Stub<IWindowManager>();
+            var document = Stub<IDocumentSession>();
+            var factory = Stub<ISystemItemCreateService>();
+            var local = new LocalFileSystemFacade();
+            var display = new StoragePathDisplayService(storage);
+            var selection = new ExplorerSelectionService(storage);
+            var refresh = new ExplorerRefreshService(files, storage, coordinator);
+            var archives = new ExplorerArchiveService(storage, Progress, windows, messages);
+            Model = new FileExplorerModel(driveManager, selection, archives, windows);
+            var view = new ExplorerViewSynchronizationService(Model, refresh, storage, windows,
+                Stub<IViewRenderSynchronizationService>());
+            var navigation = new ExplorerNavigationService(driveManager, storage, local, display, refresh,
+                archives, factory, document, messages, Model, view);
+            var workspace = Stub<IWorkspaceFileOpenService>((method, args) =>
+            {
+                if(method.Name != nameof(IWorkspaceFileOpenService.OpenAsync)) return null;
+                Catalog = (MediaCatalogSelection?)args![1];
+                return Task.FromResult(WorkspaceFileOpenResult.Cancel());
+            });
+            var open = new ExplorerItemOpenService(navigation, archives, workspace, Stub<IFileLauncherService>(), messages);
+            ((IExplorerNavigationHost)Model).ShowDirectory(Root, Path, Path, null);
+
+            var dialogs = new ExplorerFileSecurityDialogs(windows, folders, Stub<ITextInputService>(), messages, storage, local, display);
+            var security = new ExplorerFileSecurityService(view, refresh, dialogs, fileSecurity,
+                Stub<IDecryptionExportService>(), keys, Progress, messages, storage, local, files);
+            var links = new ExplorerDocumentLinkService(document, Stub<IPinnedDocumentService>(),
+                Stub<IRecentDocumentService>(), storage, view, messages);
+            var operations = new ExplorerFileOperationService(view, refresh, navigation, links, coordinator,
+                storage, clipboard, Stub<ITextClipboardService>(), folders, messages);
+            var edit = new ExplorerItemEditService(view, archives, links, refresh, files, storage, local, factory, windows, messages);
             ViewModel = new FileExplorerViewModel(Model,
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
-                (IMessageService)services[typeof(IMessageService)], Stub<IFilePropertiesService>(),
-                Stub<IWindowManager>(), new WindowContext(new Dictionary<string, object?>()),
-                new StorageFacade([new LocalStorageProvider()]));
+                messages, Stub<IFilePropertiesService>(), windows, new WindowContext(new Dictionary<string, object?>()),
+                storage, selection, navigation, security, operations, edit, open, view);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem
         {
             Name = System.IO.Path.GetFileName(path), FullPath = path, Parent = Root,
-            Extension = ".txt", Capabilities = Root.Capabilities
+            Extension = ".txt", Capabilities = Root.Capabilities | StorageProviderCapabilities.OpenExternally
         }).ToList();
 
         public async Task LoadAsync()
