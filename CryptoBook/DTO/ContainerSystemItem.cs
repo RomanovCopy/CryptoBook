@@ -287,11 +287,13 @@ namespace CryptoBook.DTO
 
             await _dispatcherService.InvokeAsync(() =>
             {
+                ct.ThrowIfCancellationRequested();
                 ISystemItem[] sorted = _children
                     .OrderBy(
                         item => item,
                         _systemItemSortService.GetComparer(sortType, dir))
                     .ToArray();
+                ct.ThrowIfCancellationRequested();
                 ReplaceChildren(sorted);
             });
             return FileOperationResult.Ok();

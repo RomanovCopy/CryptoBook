@@ -50,6 +50,10 @@
                     </TextBlock.Style>
                 </TextBlock>
                 <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding DataContext.RenameCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                    CommandParameter="{Binding}"/>
+                    </TextBox.InputBindings>
                     <TextBox.Style>
                         <Style TargetType="TextBox">
                             <Setter Property="Visibility" Value="Collapsed"/>
@@ -923,10 +927,7 @@
                 <ListView.InputBindings>
                     <KeyBinding Key="Enter" Modifiers="Alt" Command="{Binding DetailedPropertiesCommand}"
                                 CommandParameter="{Binding SelectedItemsSnapshot}"/>
-                    <KeyBinding Key="Enter" Command="{Binding RenameCommand}" CommandParameter="{Binding SelectedItem,
-                        RelativeSource={RelativeSource AncestorType=ListView}}"/>
-                    <KeyBinding Key="Escape" Command="{Binding CancelRenameCommand}" CommandParameter="{Binding SelectedItem,
-                        RelativeSource={RelativeSource AncestorType=ListView}}" />
+                    <KeyBinding Key="Escape" Command="{Binding CancelRenameCommand}" CommandParameter="{Binding SelectedListItem}"/>
                 </ListView.InputBindings>
                 <i:Interaction.Behaviors>
                     <behaviors:GridViewColumnRatioBehavior

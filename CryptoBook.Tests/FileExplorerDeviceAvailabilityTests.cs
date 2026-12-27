@@ -59,9 +59,9 @@ public sealed class FileExplorerDeviceAvailabilityTests
         };
         using var explorer = new ExplorerFixture(androidBridge: bridge);
         var vm = explorer.ViewModel;
-        await explorer.Model.RefreshDrivesAsync();
+        await explorer.Navigation.RefreshDrivesAsync(default);
         string first = AndroidLocatorCodec.Encode("device", root + "/Docs").ToString();
-        Assert.True(await explorer.Model.NavigateAsync(first, FileExplorerNavigationMode.Restore));
+        Assert.True(await explorer.Navigation.NavigateAsync(first, FileExplorerNavigationMode.Restore));
         vm.AddressText = root + "/docs";
         await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
         Assert.Equal(AndroidLocatorCodec.Encode("device", root + "/docs").ToString(), vm.CurrentPath);
@@ -71,11 +71,11 @@ public sealed class FileExplorerDeviceAvailabilityTests
         Assert.Equal("Docs", vm.SelectedItem?.Name);
 
         devices[0] = new("device", "Phone", AndroidDeviceState.Unauthorized);
-        await explorer.Model.RefreshDrivesAsync();
+        await explorer.Navigation.RefreshDrivesAsync(default);
         Assert.True(vm.IsCurrentDirectoryUnavailable);
         Assert.Equal(FileExplorerNavigationErrorKind.AccessDenied, vm.LastNavigationError);
         devices[0] = new("device", "Phone", AndroidDeviceState.Online);
-        await explorer.Model.RefreshDrivesAsync();
+        await explorer.Navigation.RefreshDrivesAsync(default);
         await Assert.IsAssignableFrom<IAsyncCommand>(vm.RetryNavigationCommand).ExecuteAsync();
         Assert.False(vm.IsCurrentDirectoryUnavailable);
         Assert.Equal(first, vm.CurrentPath);
@@ -188,7 +188,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
         await explorer.OpenAsync("/Download/Reports");
         CryptoBook.Properties.Settings.Default.LastDirectory_FileExplorer =
             WpdLocatorCodec.Encode("absent", "/Missing").ToString();
-        await explorer.Model.RestoreLastDirectoryAsync();
+        await explorer.Navigation.RestoreLastDirectoryAsync(default);
         var vm = explorer.ViewModel;
         Assert.Same(Assert.Single(vm.GetDrives), vm.SelectedItem);
         Assert.Equal("/", vm.CurrentDisplayPath);
@@ -211,7 +211,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
             started.TrySetResult(token);
             return ready.Task;
         };
-        Task<bool> Navigate(string path) => explorer.Model.NavigateAsync(
+        Task<bool> Navigate(string path) => explorer.Navigation.NavigateAsync(
             WpdLocatorCodec.Encode("phone", path).ToString(), FileExplorerNavigationMode.Standard);
         Task<bool> first = Navigate("/Download/Reports");
         var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -230,9 +230,40 @@ public sealed class FileExplorerDeviceAvailabilityTests
     }
 
     [WpfFact]
-    public async Task DeviceMedia_OpenAndPickerUseLoadedFolderWithoutAnotherDeviceScan()
+    public Task OpenButton_DisablesOnDisconnectAndRecoversAfterRetry() => WpfTestApplication.RunAsync(async _ =>
     {
         using var explorer = new ExplorerFixture();
+        await explorer.OpenAsync("/Download");
+        var vm = explorer.ViewModel;
+        var folder = Assert.Single(vm.ChildrenView.OfType<IContainerSystemItem>());
+        var button = new System.Windows.Controls.Button { Command = vm.OpenCommand, CommandParameter = folder };
+        Assert.True(button.IsEnabled);
+        explorer.Devices.Clear();
+        await explorer.Manager.RefreshAsync();
+        Assert.False(button.IsEnabled);
+        Assert.False(vm.ListViewItemDoubleClickCommand.CanExecute(folder));
+        explorer.Devices.Add(new("phone", "Phone"));
+        await explorer.Manager.RefreshAsync();
+        Assert.False(button.IsEnabled);
+        await Assert.IsAssignableFrom<IAsyncCommand>(vm.RetryNavigationCommand).ExecuteAsync();
+        Assert.True(button.IsEnabled);
+        await Assert.IsAssignableFrom<IAsyncCommand>(vm.ListViewItemDoubleClickCommand)
+            .ExecuteAsync(Assert.Single(vm.ChildrenView.OfType<IContainerSystemItem>()));
+        Assert.Equal("/Download/Reports", vm.CurrentDisplayPath);
+    });
+
+    [WpfFact]
+    public async Task DeviceMedia_OpenAndPickerUseLoadedFolderWithoutAnotherDeviceScan()
+    {
+        MediaCatalogSelection? catalog = null;
+        var workspace = DispatchProxy.Create<IWorkspaceFileOpenService, FileExplorerProgressTests.PassiveProxy>();
+        ((FileExplorerProgressTests.PassiveProxy)workspace).Handler = (method, args) =>
+        {
+            if(method.Name != nameof(IWorkspaceFileOpenService.OpenAsync)) return null;
+            catalog = (MediaCatalogSelection?)args![1];
+            return Task.FromResult(WorkspaceFileOpenResult.Cancel());
+        };
+        using var explorer = new ExplorerFixture(workspace: workspace);
         foreach(string name in new[] { "A.jpg", "B.JPG", "C.mp4" })
             explorer.Bridge.Entries[("phone", "/Download/" + name)] =
                 new("/Download/" + name, name, false, 5, null);
@@ -248,7 +279,8 @@ public sealed class FileExplorerDeviceAvailabilityTests
         Assert.True(explorer.ViewModel.OpenCommand.CanExecute(new[] { video }));
         Assert.False(explorer.ViewModel.OpenCommand.CanExecute(new[] { text }));
         Assert.False(explorer.ViewModel.OpenWithCommand.CanExecute(new[] { video }));
-        var catalog = FileExplorerViewModel.CreateMediaCatalogSelection(photo.FullPath, false, [], photo);
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.OpenCommand).ExecuteAsync(photo);
+        Assert.NotNull(catalog);
         Assert.Equal(photo.FullPath, catalog.SelectedPath);
         Assert.Equal(files.Where(file => file != text).Select(file => file.FullPath), catalog.FilePaths);
         Assert.Empty(explorer.Bridge.BrowsedPaths);
@@ -441,9 +473,11 @@ public sealed class FileExplorerDeviceAvailabilityTests
         public WpdStorageProviderTests.BridgeStub Bridge { get; }
         public DriveManagerService Manager { get; }
         public FileExplorerModel Model { get; }
+        public ExplorerNavigationService Navigation { get; }
         public FileExplorerViewModel ViewModel { get; }
 
-        public ExplorerFixture(string? documentPath = null, IAndroidStorageBridge? androidBridge = null)
+        public ExplorerFixture(string? documentPath = null, IAndroidStorageBridge? androidBridge = null,
+            IWorkspaceFileOpenService? workspace = null)
         {
             var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
             var factory = new ItemFactory(dispatcher);
@@ -469,12 +503,13 @@ public sealed class FileExplorerDeviceAvailabilityTests
             var document = DispatchProxy.Create<IDocumentSession, PassiveProxy>();
             ((PassiveProxy)document).FilePath = documentPath;
             var local = new LocalFileSystemFacade();
-            var navigation = new ExplorerNavigationService(Manager, storage, local, display,
+            Navigation = new ExplorerNavigationService(Manager, storage, local, display,
                 refresh, archives, factory, document, messages);
-            Model = new FileExplorerModel(navigation, display, selection, refresh, archives, windows, messages,
-                DispatchProxy.Create<IViewRenderSynchronizationService, PassiveProxy>(),
-                DispatchProxy.Create<IWorkspaceFileOpenService, PassiveProxy>(),
-                DispatchProxy.Create<IFileLauncherService, PassiveProxy>(), storage);
+            Model = new FileExplorerModel(Navigation, display, selection, refresh, archives, windows,
+                DispatchProxy.Create<IViewRenderSynchronizationService, PassiveProxy>(), storage);
+            var open = new ExplorerItemOpenService(Navigation, archives,
+                workspace ?? DispatchProxy.Create<IWorkspaceFileOpenService, PassiveProxy>(),
+                DispatchProxy.Create<IFileLauncherService, PassiveProxy>(), messages);
             var folders = DispatchProxy.Create<IFolderPickerService, PassiveProxy>();
             var dialogs = new ExplorerFileSecurityDialogs(windows, folders,
                 DispatchProxy.Create<ITextInputService, PassiveProxy>(), messages, storage, local, display);
@@ -483,7 +518,7 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 DispatchProxy.Create<IKeyProvider, PassiveProxy>(), progress, messages, storage, local, files);
             var links = new ExplorerDocumentLinkService(document, DispatchProxy.Create<IPinnedDocumentService, PassiveProxy>(),
                 DispatchProxy.Create<IRecentDocumentService, PassiveProxy>(), storage, Model, messages);
-            var operations = new ExplorerFileOperationService(Model, refresh, navigation, links, coordinator,
+            var operations = new ExplorerFileOperationService(Model, refresh, Navigation, links, coordinator,
                 storage, new FileClipboardService(storage), DispatchProxy.Create<ITextClipboardService, PassiveProxy>(),
                 folders, messages);
             var edit = new ExplorerItemEditService(Model, archives, links, refresh, files, storage, local, factory, windows, messages);
@@ -493,14 +528,14 @@ public sealed class FileExplorerDeviceAvailabilityTests
                 DispatchProxy.Create<IFileExplorerFlatViewService, PassiveProxy>(),
                 messages,
                 DispatchProxy.Create<IFilePropertiesService, PassiveProxy>(),
-                windows, new WindowContext(new Dictionary<string, object?>()), storage, selection, navigation, security,
-                operations, edit);
+                windows, new WindowContext(new Dictionary<string, object?>()), storage, selection, Navigation, security,
+                operations, edit, open);
         }
 
         public async Task OpenAsync(string path)
         {
             await Manager.RefreshAsync();
-            Assert.True(await Model.NavigateAsync(WpdLocatorCodec.Encode("phone", path).ToString(),
+            Assert.True(await Navigation.NavigateAsync(WpdLocatorCodec.Encode("phone", path).ToString(),
                 FileExplorerNavigationMode.Standard), Model.NavigationErrorMessage);
         }
 

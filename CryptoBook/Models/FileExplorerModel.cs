@@ -21,10 +21,7 @@ namespace CryptoBook.Models
         private readonly ExplorerRefreshService _refresh;
         private readonly IStorageFacade _storage;
         private readonly IWindowManager _windowManager;
-        private readonly IMessageService _messageService;
         private readonly IViewRenderSynchronizationService _viewRenderSynchronizationService;
-        private readonly IWorkspaceFileOpenService _fileOpenService;
-        private readonly IFileLauncherService _fileLauncherService;
         private readonly ExplorerArchiveService _archives;
         public IReadOnlyList<IContainerSystemItem> ArchiveDirectories => _archives.Directories;
         private bool _closed;
@@ -71,13 +68,6 @@ namespace CryptoBook.Models
                     OnPropertyChanged();
             }
         }
-        public IReadOnlyList<string> FlatFilePathsSnapshot
-        {
-            get => _flatFilePathsSnapshot;
-            set => _flatFilePathsSnapshot = value?.ToArray() ?? Array.Empty<string>();
-        }
-        private IReadOnlyList<string> _flatFilePathsSnapshot =
-            Array.Empty<string>();
         public string CurrentPath { get => _currentPath; private set => SetProperty(ref _currentPath, value); }
         private string _currentPath = string.Empty;
         public string CurrentDisplayPath => _display.FormatPath(CurrentPath);
@@ -114,10 +104,7 @@ namespace CryptoBook.Models
             ExplorerRefreshService refresh,
             ExplorerArchiveService archives,
             IWindowManager? windowManager,
-            IMessageService messageService,
             IViewRenderSynchronizationService viewRenderSynchronizationService,
-            IWorkspaceFileOpenService fileOpenService,
-            IFileLauncherService fileLauncherService,
             IStorageFacade storageFacade)
         {
             WindowId = Guid.NewGuid();
@@ -128,27 +115,9 @@ namespace CryptoBook.Models
             _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
             _display = display ?? throw new ArgumentNullException(nameof(display));
             _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
-            _messageService = messageService ?? throw new ArgumentNullException(nameof(messageService));
             _viewRenderSynchronizationService = viewRenderSynchronizationService ?? throw new ArgumentNullException(nameof(viewRenderSynchronizationService));
-            _fileOpenService = fileOpenService ?? throw new ArgumentNullException(nameof(fileOpenService));
-            _fileLauncherService = fileLauncherService ?? throw new ArgumentNullException(nameof(fileLauncherService));
             _navigation.Attach(this);
         }
-
-        public Task RefreshDrivesAsync(CancellationToken cancellationToken = default) =>
-            _navigation.RefreshDrivesAsync(cancellationToken);
-
-        public Task RestoreLastDirectoryAsync(CancellationToken cancellationToken = default) =>
-            _navigation.RestoreLastDirectoryAsync(cancellationToken);
-
-        public Task<bool> NavigateAsync(string path, FileExplorerNavigationMode mode, CancellationToken cancellationToken = default) =>
-            _navigation.NavigateAsync(path, mode, cancellationToken);
-
-        public Task<bool> OpenArchiveAsync(string path, CancellationToken cancellationToken = default) =>
-            _navigation.OpenArchiveAsync(path, cancellationToken);
-
-        public Task RefreshAsync(IContainerSystemItem container, CancellationToken cancellationToken = default) =>
-            _navigation.RefreshAsync(container, cancellationToken);
 
         void IExplorerNavigationHost.ShowDirectory(IContainerSystemItem directory, string path, string address, ISystemItem? selectedFile)
         {
@@ -189,94 +158,6 @@ namespace CryptoBook.Models
         Task IExplorerNavigationHost.RefreshRecoveryAvailabilityAsync(CancellationToken token) =>
             RefreshRecoveryAvailabilityAsync(token);
 
-        public bool CanExecute_SortedCommand(object? obj)
-        {
-            return !IsCurrentDirectoryUnavailable &&
-            obj is string name && !string.IsNullOrWhiteSpace(name) &&
-            SelectedItem is IContainerSystemItem item && item.Children.Count > 1;
-        }
-        public bool CanExecute_ListViewSelectionChangedCommand(object? obj)
-        {
-            return obj is not null;
-        }
-        public bool CanExecute_WindowSizeChanged(object? obj)
-        {
-            return true;
-        }
-
-
-        public async void Execute_OpenCommand(object? obj)
-        {
-            ISystemItem? item = _selection.GetSingleItem(obj);
-            if(item is null)
-                return;
-
-            await OpenSelectionAsync(item);
-        }
-
-        public async void Execute_OpenWithCommand(object? obj)
-        {
-            if(IsCurrentDirectoryUnavailable ||
-                _selection.GetOpenWithFile(obj) is not { } file)
-                return;
-
-            try
-            {
-                WorkspaceFileOpenResult result = await _fileOpenService
-                    .OpenWithAsync(
-                        file.FullPath,
-                        _cancellationTokenSource.Token);
-                if(result.Cancelled || result.Success)
-                    return;
-
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.FileOpenError"),
-                    result.Error);
-            }
-            catch(OperationCanceledException)
-            {
-            }
-            catch(Exception ex)
-            {
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.FileOpenError"),
-                    LocalizationManager.Format(
-                        "Explorer.FileOpenFailed",
-                        file.Name,
-                        Environment.NewLine,
-                        ex.Message));
-            }
-        }
-
-        public async Task OpenFolderWithAsync(string path, string verb)
-        {
-            if(_closed || IsCurrentDirectoryUnavailable)
-                return;
-
-            LaunchResult result = _fileLauncherService.OpenFolderWith(path, verb);
-            if(!result.Success)
-            {
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.FileOpenError"),
-                    result.Error);
-            }
-        }
-
-        public async void Execute_RevealInExplorerCommand(object? obj)
-        {
-            ISystemItem? item = _selection.GetSingleItem(obj);
-            if(item is null)
-                return;
-
-            LaunchResult result = _fileLauncherService.RevealInExplorer(item.FullPath);
-            if(!result.Success)
-            {
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.FileOpenError"),
-                    result.Error);
-            }
-        }
-
         private async Task RefreshRecoveryAvailabilityAsync(CancellationToken token)
         {
             string directory = CurrentPath;
@@ -291,104 +172,6 @@ namespace CryptoBook.Models
             HasPendingRecovery = available;
         }
 
-        public async void Execute_SortedCommand(object? obj)
-        {
-            if(obj is string name && !string.IsNullOrWhiteSpace(name) && SelectedItem is IContainerSystemItem container)
-            {
-                if(Enum.TryParse<SystemItemSortType>(name, ignoreCase: true, out SystemItemSortType result))
-                {
-                    var fileOperationResult = await container.SortingAsync(result);
-                    if(fileOperationResult.Success)
-                        return;
-                    _ = await _messageService.ShowMessage(
-                        LocalizationManager.GetString("Explorer.SortError"),
-                        fileOperationResult.ErrorMessage);
-                } else
-                {
-                    Console.WriteLine("Не удалось распознать");
-                    _ = await _messageService.ShowMessage(
-                        LocalizationManager.GetString("Explorer.SortError"),
-                        LocalizationManager.GetString(
-                            "Explorer.UnknownSortColumn"));
-                }
-            }
-        }
-        public async void Execute_ListViewItemDoubleClickCommand(object? obj)
-        {
-            ISystemItem? item = _selection.GetSingleItem(obj);
-            if(item is not null)
-                await OpenSelectionAsync(item);
-        }
-
-        private async Task OpenSelectionAsync(ISystemItem item)
-        {
-            try
-            {
-                switch(item)
-                {
-                    case IFileItem archive when _archives.IsAvailable &&
-                        ArchivePathPolicy.IsSupportedArchive(archive.Name + archive.Extension):
-                        await OpenArchiveAsync(archive.FullPath, _cancellationTokenSource.Token);
-                        break;
-                    case IContainerSystemItem container when FileExplorerSelectionPolicy.Supports(
-                        container,
-                        StorageProviderCapabilities.Browse):
-                        await NavigateAsync(
-                            container.FullPath,
-                            FileExplorerNavigationMode.Standard);
-                        break;
-                    case IFileItem file when !file.IsEditing && ExplorerSelectionService.CanOpenFile(file):
-                        await OpenFileAsync(file, _cancellationTokenSource.Token);
-                        break;
-                }
-            }
-            catch(OperationCanceledException)
-            {
-            }
-            catch(Exception ex)
-            {
-                await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.FileOpenError"),
-                    LocalizationManager.Format(
-                        "Explorer.FileOpenFailed",
-                        item.Name,
-                        Environment.NewLine,
-                        ex.Message));
-            }
-        }
-
-        private async Task OpenFileAsync(IFileItem file, CancellationToken cancellationToken)
-        {
-            MediaCatalogSelection? mediaCatalog = IsFlatViewEnabled
-                ? new MediaCatalogSelection(
-                    file.FullPath,
-                    FlatFilePathsSnapshot)
-                : DeviceMediaService.CaptureFolder(file);
-            WorkspaceFileOpenResult result = await _fileOpenService.OpenAsync(
-                file.FullPath,
-                mediaCatalog,
-                cancellationToken);
-            if(result.Cancelled)
-                return;
-            if(!result.Success)
-            {
-                _ = await _messageService.ShowMessage(
-                    LocalizationManager.GetString("Explorer.FileOpenError"),
-                    result.Error ?? LocalizationManager.Format(
-                        "Explorer.OpenFileDefaultFailed",
-                        file.Name));
-                return;
-            }
-
-            if(!ArchiveStorageProvider.IsArchive(file.Location)) _windowManager.CloseWindow(WindowId);
-        }
-        public void Execute_ListViewSelectionChangedCommand(object? obj)
-        {
-        }
-        public void Execute_WindowSizeChanged(object? obj)
-        {
-            OnPropertyChanged([nameof(LeftColumnPercent), nameof(RightColumnPercent)]);
-        }
         public bool CanExecute_Close(object? obj)
         {
             return _windowManager.IsWindowOpen(WindowId);

@@ -37,13 +37,15 @@ public sealed class FileExplorerProgressTests
         Assert.False(pending.IsCompleted);
         Assert.False(refresh.CanExecute(explorer.Root));
         Assert.Contains(explorer.Root.Children, item => item.FullPath == added);
-        Assert.DoesNotContain(added, explorer.Model.FlatFilePathsSnapshot);
+        Assert.DoesNotContain(explorer.ViewModel.ChildrenView.Cast<IFileItem>(), item => item.FullPath == added);
 
         explorer.FlatView.ReleaseScan.TrySetResult();
         await pending.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(refresh.CanExecute(explorer.Root));
-        Assert.Contains(added, explorer.Model.FlatFilePathsSnapshot);
-        Assert.Contains(explorer.ViewModel.ChildrenView.Cast<ISystemItem>(), item => item.FullPath == added);
+        var file = Assert.Single(explorer.ViewModel.ChildrenView.Cast<IFileItem>(), item => item.FullPath == added);
+        await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.OpenCommand).ExecuteAsync(file);
+        Assert.Equal(added, explorer.Catalog?.SelectedPath);
+        Assert.Equal(Directory.GetFiles(explorer.Path).Order(), explorer.Catalog!.FilePaths.Order());
     }
 
     [WpfTheory]
@@ -117,7 +119,12 @@ public sealed class FileExplorerProgressTests
         Assert.Equal(cancel ? 125 : 0, expected.Length);
         Assert.Equal(expected.Order(), explorer.Root.Children.Select(item => item.FullPath).Order());
         Assert.Equal(expected.Order(), explorer.ViewModel.ChildrenView.Cast<ISystemItem>().Select(item => item.FullPath).Order());
-        Assert.Equal(expected.Order(), explorer.Model.FlatFilePathsSnapshot.Order());
+        if(cancel)
+        {
+            var file = explorer.ViewModel.ChildrenView.Cast<IFileItem>().First();
+            await Assert.IsAssignableFrom<IAsyncCommand>(explorer.ViewModel.OpenCommand).ExecuteAsync(file);
+            Assert.Equal(expected.Order(), explorer.Catalog!.FilePaths.Order());
+        }
         Assert.Contains(explorer.Progress.Messages, message => message ==
             CryptoBook.Infrastructure.LocalizationManager.GetString("Explorer.RefreshingAfterOperation"));
     }
@@ -221,6 +228,7 @@ public sealed class FileExplorerProgressTests
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "CryptoBook.Tests", Guid.NewGuid().ToString("N"));
         public FileExplorerModel Model { get; }
+        public MediaCatalogSelection? Catalog { get; private set; }
         public FileExplorerViewModel ViewModel { get; }
         public DriveItem Root { get; }
         public ProgressStub Progress { get; } = new();
@@ -291,8 +299,15 @@ public sealed class FileExplorerProgressTests
             var archives = new ExplorerArchiveService(storage, Progress, windows, messages);
             var navigation = new ExplorerNavigationService(driveManager, storage, local, display, refresh,
                 archives, factory, document, messages);
-            Model = new FileExplorerModel(navigation, display, selection, refresh, archives, windows, messages,
-                Stub<IViewRenderSynchronizationService>(), Stub<IWorkspaceFileOpenService>(), Stub<IFileLauncherService>(), storage);
+            Model = new FileExplorerModel(navigation, display, selection, refresh, archives, windows,
+                Stub<IViewRenderSynchronizationService>(), storage);
+            var workspace = Stub<IWorkspaceFileOpenService>((method, args) =>
+            {
+                if(method.Name != nameof(IWorkspaceFileOpenService.OpenAsync)) return null;
+                Catalog = (MediaCatalogSelection?)args![1];
+                return Task.FromResult(WorkspaceFileOpenResult.Cancel());
+            });
+            var open = new ExplorerItemOpenService(navigation, archives, workspace, Stub<IFileLauncherService>(), messages);
             ((IExplorerNavigationHost)Model).ShowDirectory(Root, Path, Path, null);
 
             var dialogs = new ExplorerFileSecurityDialogs(windows, folders, Stub<ITextInputService>(), messages, storage, local, display);
@@ -306,13 +321,13 @@ public sealed class FileExplorerProgressTests
             ViewModel = new FileExplorerViewModel(Model,
                 Stub<IFavoriteDirectoriesViewModel>(), Stub<IFilePreviewViewModel>(), FlatView,
                 messages, Stub<IFilePropertiesService>(), windows, new WindowContext(new Dictionary<string, object?>()),
-                storage, selection, navigation, security, operations, edit);
+                storage, selection, navigation, security, operations, edit, open);
         }
 
         private List<ISystemItem> ReadFiles() => Directory.GetFiles(Path).Select(path => (ISystemItem)new FileItem
         {
             Name = System.IO.Path.GetFileName(path), FullPath = path, Parent = Root,
-            Extension = ".txt", Capabilities = Root.Capabilities
+            Extension = ".txt", Capabilities = Root.Capabilities | StorageProviderCapabilities.OpenExternally
         }).ToList();
 
         public async Task LoadAsync()

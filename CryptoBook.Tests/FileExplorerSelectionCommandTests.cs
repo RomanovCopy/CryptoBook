@@ -170,12 +170,23 @@ public sealed class FileExplorerSelectionCommandTests
             vm.SelectedItemsSnapshot = [file];
             var archive = new Button { Command = vm.OpenArchiveCommand };
             var copy = new Button { Command = vm.CopyCommand, CommandParameter = vm.SelectedItemsSnapshot };
+            var open = new Button { Command = vm.OpenCommand, CommandParameter = vm.SelectedItemsSnapshot };
+            var openWith = new Button { Command = vm.OpenWithCommand, CommandParameter = vm.SelectedItemsSnapshot };
             Assert.False(archive.IsEnabled);
             Assert.True(copy.IsEnabled);
+            Assert.True(open.IsEnabled);
+            Assert.True(openWith.IsEnabled);
+            file.IsEditing = true;
+            Assert.False(open.IsEnabled);
+            file.IsEditing = false;
+            file.Capabilities = StorageProviderCapabilities.Read;
+            Assert.False(open.IsEnabled);
+            Assert.False(openWith.IsEnabled);
             file.Extension = ".zip";
             file.Capabilities = StorageProviderCapabilities.Delete;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Assert.True(archive.IsEnabled);
+            Assert.True(open.IsEnabled);
             Assert.False(copy.IsEnabled);
             vm.SelectedItemsSnapshot = [];
             Assert.False(archive.IsEnabled);
@@ -286,6 +297,91 @@ public sealed class FileExplorerSelectionCommandTests
         Assert.Equal(0, first.Subscriptions);
         Assert.False(vm.CopyCommand.CanExecute(second));
     });
+
+    [WpfFact]
+    public Task SortCommand_TracksChildrenAndCancelsQueuedSortOnClose() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dispatcher = DispatchProxy.Create<IDispatcherService, FileExplorerProgressTests.PassiveProxy>();
+        TaskCompletionSource? gate = null;
+        async Task DispatchAsync(Action action)
+        {
+            if(gate is not null) await gate.Task;
+            action();
+        }
+        ((FileExplorerProgressTests.PassiveProxy)dispatcher).Handler = (method, args) =>
+            method.Name == nameof(IDispatcherService.InvokeAsync) ? DispatchAsync((Action)args![0]!) : null;
+        using var container = new Startup().ConfigureServices(app);
+        using var scope = container.BeginLifetimeScope(builder =>
+            builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>())));
+        var vm = scope.Resolve<IFileExplorerViewModel>();
+        var folder = new DirectoryItem(dispatcher, scope.Resolve<IDirectoryMonitoringService>(),
+            scope.Resolve<ISystemItemCreateService>(), new SystemItemSortService()) { FullPath = @"C:\work" };
+        var first = new FileItem { FullPath = @"C:\work\a.txt", Name = "a", Size = 2 };
+        var second = new FileItem { FullPath = @"C:\work\b.txt", Name = "b", Size = 1 };
+        var sort = Assert.IsAssignableFrom<IAsyncCommand>(vm.SortedCommand);
+        var button = new Button { Command = sort, CommandParameter = "Name" };
+        vm.SelectedItem = folder;
+        await folder.AddChildAsync([second], item => item.FullPath);
+        Assert.False(button.IsEnabled);
+        await folder.AddChildAsync([first], item => item.FullPath);
+        Assert.True(button.IsEnabled);
+        await sort.ExecuteAsync("Name");
+        Assert.Equal([first, second], folder.Children);
+        gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task pending = sort.ExecuteAsync("Size");
+        Assert.True(sort.IsRunning);
+        Assert.False(button.IsEnabled);
+        vm.Closed.Execute(null);
+        gate.SetResult();
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal([first, second], folder.Children);
+        Assert.False(button.IsEnabled);
+    });
+
+    [WpfFact]
+    public Task Preview_LastSelectionWinsAndCloseCancelsPendingLoad() => WpfTestApplication.RunAsync(async app =>
+    {
+        var previews = new DelayedPreviews();
+        using var container = new Startup().ConfigureServices(app);
+        using var scope = container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()));
+            builder.RegisterInstance<IFilePreviewService>(previews);
+        });
+        var vm = scope.Resolve<IFileExplorerViewModel>();
+        var first = new FileItem { FullPath = @"C:\one.txt", Name = "one" };
+        var last = new FileItem { FullPath = @"C:\two.txt", Name = "two" };
+        var select = vm.ListViewSelectionChangedCommand;
+        select.Execute(first);
+        select.Execute(last);
+        Assert.True(previews.Loads[0].Token.IsCancellationRequested);
+        previews.Loads[1].Result.SetResult(new FilePreviewContent(FilePreviewKind.Text, Text: "last"));
+        previews.Loads[0].Result.SetResult(new FilePreviewContent(FilePreviewKind.Text, Text: "first"));
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal("two", vm.Preview.FileName);
+        Assert.Equal("last", vm.Preview.Text);
+
+        select.Execute(first);
+        vm.Closed.Execute(null);
+        previews.Loads[2].Result.SetResult(new FilePreviewContent(FilePreviewKind.Text, Text: "late"));
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.True(previews.Loads[2].Token.IsCancellationRequested);
+        Assert.Equal(FilePreviewKind.Empty, vm.Preview.PreviewKind);
+        Assert.False(select.CanExecute(last));
+        select.Execute(last);
+        Assert.Equal(3, previews.Loads.Count);
+    });
+
+    private sealed class DelayedPreviews: IFilePreviewService
+    {
+        public List<(CancellationToken Token, TaskCompletionSource<FilePreviewContent> Result)> Loads { get; } = [];
+        public Task<FilePreviewContent> LoadAsync(IFileItem file, CancellationToken cancellationToken = default)
+        {
+            var result = new TaskCompletionSource<FilePreviewContent>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Loads.Add((cancellationToken, result));
+            return result.Task;
+        }
+    }
 
     private sealed class TrackedFile: FileItem
     {

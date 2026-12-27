@@ -107,11 +107,12 @@ public sealed class FileExplorerArchitectureTests
     }
 
     [WpfFact]
-    public Task ManageMode_UsesWorkspaceOpenerAndClosesOnlyAfterSuccessfulOpen() => WpfTestApplication.RunAsync(app =>
+    public Task ManageMode_UsesWorkspaceOpenerAndClosesOnlyAfterSuccessfulOpen() => WpfTestApplication.RunAsync(async app =>
     {
         var windows = new WindowManagerStub();
         var opener = new WorkspaceOpener();
         var launcher = DispatchProxy.Create<IFileLauncherService, RecordingLauncher>();
+        var messages = new RecordingMessages();
         using var container = new Startup().ConfigureServices(app);
         using var scope = container.BeginLifetimeScope(builder =>
         {
@@ -119,6 +120,7 @@ public sealed class FileExplorerArchitectureTests
             builder.RegisterInstance<IWindowManager>(windows);
             builder.RegisterInstance<IWorkspaceFileOpenService>(opener);
             builder.RegisterInstance(launcher);
+            builder.RegisterInstance<IMessageService>(messages);
         });
         var vm = scope.Resolve<IFileExplorerViewModel>();
         try
@@ -127,19 +129,26 @@ public sealed class FileExplorerArchitectureTests
             vm.SelectedItemsSnapshot = [new FileItem { FullPath = path, Name = "protected", Extension = ".cbook" }];
             var selected = vm.SelectedItemsSnapshot;
             Assert.True(vm.OpenWithCommand.CanExecute(selected));
-            vm.OpenWithCommand.Execute(selected);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.OpenWithCommand).ExecuteAsync(selected);
             Assert.Equal([path], opener.OpenedWith);
             Assert.Empty(windows.Closed);
 
             Assert.True(vm.OpenCommand.CanExecute(selected));
-            vm.OpenCommand.Execute(selected);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.OpenCommand).ExecuteAsync(selected);
             Assert.Equal([path], opener.Opened);
             Assert.Empty(windows.Closed);
-            opener.Result = WorkspaceFileOpenResult.InternalSuccess();
-            vm.OpenCommand.Execute(selected);
-            Assert.Equal([path, path], opener.Opened);
-            Assert.Equal([vm.WindowId], windows.Closed);
+            opener.Result = WorkspaceFileOpenResult.Fail("access denied");
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ListViewItemDoubleClickCommand).ExecuteAsync(selected);
+            Assert.Equal(["access denied"], messages.Errors);
+            Assert.Empty(windows.Closed);
             Assert.Empty(((RecordingLauncher)launcher).Calls);
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.RevealInExplorerCommand).ExecuteAsync(selected);
+            Assert.Equal([nameof(IFileLauncherService.RevealInExplorer)], ((RecordingLauncher)launcher).Calls);
+            opener.Result = WorkspaceFileOpenResult.InternalSuccess();
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.OpenCommand).ExecuteAsync(selected);
+            Assert.Equal([path, path, path], opener.Opened);
+            Assert.Equal([vm.WindowId], windows.Closed);
+            Assert.Equal([nameof(IFileLauncherService.RevealInExplorer)], ((RecordingLauncher)launcher).Calls);
         }
         finally { vm.Closed.Execute(null); }
     });
@@ -176,6 +185,46 @@ public sealed class FileExplorerArchitectureTests
         Assert.Contains("IFilePropertiesService", viewModelSource);
         Assert.DoesNotContain("Execute_PropertiesCommand", modelSource);
     }
+
+    [WpfTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task CloseDuringOpen_CancelsOnceAndIgnoresLateResults(bool withApplication, bool fail) =>
+        WpfTestApplication.RunAsync(async app =>
+        {
+            var windows = new WindowManagerStub();
+            var pending = new TaskCompletionSource<WorkspaceFileOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var opener = new WorkspaceOpener { Pending = pending.Task };
+            var messages = new RecordingMessages();
+            using var container = new Startup().ConfigureServices(app);
+            using var scope = container.BeginLifetimeScope(builder =>
+            {
+                builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>()));
+                builder.RegisterInstance<IWindowManager>(windows);
+                builder.RegisterInstance<IWorkspaceFileOpenService>(opener);
+                builder.RegisterInstance<IMessageService>(messages);
+            });
+            var vm = scope.Resolve<IFileExplorerViewModel>();
+            vm.SelectedItemsSnapshot = [new FileItem { FullPath = @"C:\work\file.txt", Name = "file", Extension = ".txt" }];
+            var selected = vm.SelectedItemsSnapshot;
+            var command = Assert.IsAssignableFrom<IAsyncCommand>(withApplication ? vm.OpenWithCommand : vm.OpenCommand);
+            Task opening = command.ExecuteAsync(selected);
+            Assert.False(command.CanExecute(selected));
+            (withApplication ? vm.OpenWithCommand : vm.ListViewItemDoubleClickCommand).Execute(selected);
+            vm.Closed.Execute(null);
+            if(fail) pending.SetException(new IOException("late error"));
+            else pending.SetResult(WorkspaceFileOpenResult.ExternalSuccess());
+            await opening.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.True(opener.Token.IsCancellationRequested);
+            Assert.Empty(messages.Errors);
+            Assert.Empty(windows.Closed);
+            Assert.Single(withApplication ? opener.OpenedWith : opener.Opened);
+            Assert.False(command.CanExecute(selected));
+            Assert.False(vm.ListViewItemDoubleClickCommand.CanExecute(selected));
+        });
 
     [Fact]
     public void WorkspaceOpener_UsesReadOnlyCopyAndNativeDialogForOpenWith()
@@ -278,39 +327,88 @@ public sealed class FileExplorerArchitectureTests
         Assert.Contains("FileSelectionHandlerContextKey", pickerSource);
     }
 
-    [Fact]
-    public void PersistentFileSelection_InvokesHandlerWithoutClosingExplorer()
+    [WpfFact]
+    public Task PersistentFileSelection_InvokesHandlerWithoutClosingExplorer() => WpfTestApplication.RunAsync(async app =>
     {
-        string source = File.ReadAllText(FindRepositoryFile(
-            "CryptoBook",
-            "ViewModels",
-            "FileExplorerViewModel.cs"));
-        int methodStart = source.IndexOf(
-            "private void ConfirmSelection(",
-            StringComparison.Ordinal);
-        int methodEnd = source.IndexOf(
-            "private string? ResolvePickerSelection()",
-            methodStart,
-            StringComparison.Ordinal);
+        var windows = new WindowManagerStub();
+        var opener = new WorkspaceOpener();
+        var picked = new List<MediaCatalogSelection>();
+        using var container = new Startup().ConfigureServices(app);
+        using var scope = container.BeginLifetimeScope(builder =>
+        {
+            builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>
+            {
+                [FileExplorerService.ModeContextKey] = FileExplorerMode.SelectFile,
+                [FileExplorerService.FileSelectionHandlerContextKey] = (Action<MediaCatalogSelection>)picked.Add
+            }));
+            builder.RegisterInstance<IWindowManager>(windows);
+            builder.RegisterInstance<IWorkspaceFileOpenService>(opener);
+        });
+        var vm = scope.Resolve<IFileExplorerViewModel>();
+        var first = new FileItem { FullPath = @"C:\Media\one.jpg" };
+        var second = new FileItem { FullPath = @"C:\Media\two.mp4" };
+        try
+        {
+            vm.SelectedListItem = first;
+            vm.SelectedItemsSnapshot = [first];
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.OpenCommand).ExecuteAsync(vm.SelectedItemsSnapshot);
+            vm.SelectedItemsSnapshot = [second];
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ListViewItemDoubleClickCommand).ExecuteAsync(vm.SelectedItemsSnapshot);
+            Assert.Equal([first.FullPath, second.FullPath], picked.Select(item => item.SelectedPath));
+            Assert.Empty(opener.Opened);
+            Assert.Empty(windows.Closed);
+            Assert.False(vm.HasResult);
+        }
+        finally { vm.Closed.Execute(null); }
+        vm.ConfirmSelectionCommand.Execute(null);
+        vm.CancelSelectionCommand.Execute(null);
+        Assert.Equal(2, picked.Count);
+        Assert.Empty(windows.Closed);
+    });
 
-        Assert.True(methodStart >= 0);
-        Assert.True(methodEnd > methodStart);
-        string methodSource = source[methodStart..methodEnd];
-        int handlerCall = methodSource.IndexOf(
-            "_fileSelectionHandler(CreateMediaCatalogSelection(",
-            StringComparison.Ordinal);
-        int earlyReturn = methodSource.IndexOf(
-            "return;",
-            handlerCall,
-            StringComparison.Ordinal);
-        int closeWindow = methodSource.IndexOf(
-            "CloseWindow(WindowId)",
-            StringComparison.Ordinal);
-
-        Assert.True(handlerCall >= 0);
-        Assert.True(earlyReturn > handlerCall);
-        Assert.True(closeWindow > earlyReturn);
-    }
+    [WpfTheory]
+    [InlineData(FileExplorerMode.SelectFolder)]
+    [InlineData(FileExplorerMode.SelectFile)]
+    public Task Picker_ConfirmsOnlyTheRequestedKindWithoutOpeningFiles(FileExplorerMode mode) =>
+        WpfTestApplication.RunAsync(async app =>
+        {
+            var windows = new WindowManagerStub();
+            var opener = new WorkspaceOpener();
+            using var container = new Startup().ConfigureServices(app);
+            using var scope = container.BeginLifetimeScope(builder =>
+            {
+                builder.RegisterInstance<IWindowContext>(new WindowContext(new Dictionary<string, object?>
+                    { [FileExplorerService.ModeContextKey] = mode }));
+                builder.RegisterInstance<IWindowManager>(windows);
+                builder.RegisterInstance<IWorkspaceFileOpenService>(opener);
+            });
+            var vm = scope.Resolve<IFileExplorerViewModel>();
+            var file = new FileItem { FullPath = @"C:\work\note.txt" };
+            var folder = scope.Resolve<IDirectoryItem>();
+            folder.FullPath = @"C:\work";
+            try
+            {
+                vm.SelectedListItem = folder;
+                Assert.Equal(mode == FileExplorerMode.SelectFolder, vm.ConfirmSelectionCommand.CanExecute(null));
+                Assert.True(vm.ListViewItemDoubleClickCommand.CanExecute(folder));
+                vm.SelectedListItem = file;
+                vm.SelectedItemsSnapshot = [file];
+                var command = Assert.IsAssignableFrom<IAsyncCommand>(vm.ListViewItemDoubleClickCommand);
+                Assert.Equal(mode == FileExplorerMode.SelectFile, command.CanExecute(vm.SelectedItemsSnapshot));
+                await command.ExecuteAsync(vm.SelectedItemsSnapshot);
+                if(mode == FileExplorerMode.SelectFolder)
+                {
+                    Assert.Empty(windows.Closed);
+                    Assert.False(vm.CanUseFlatView);
+                    vm.SelectedListItem = folder;
+                    vm.ConfirmSelectionCommand.Execute(null);
+                }
+                Assert.Equal(mode == FileExplorerMode.SelectFile ? file.FullPath : folder.FullPath, vm.Result);
+                Assert.Equal([vm.WindowId], windows.Closed);
+                Assert.Empty(opener.Opened);
+            }
+            finally { vm.Closed.Execute(null); }
+        });
 
     [Fact]
     public void FileExplorerService_PersistentSelection_IsModelessAndKeepsHandler()
@@ -473,6 +571,8 @@ public sealed class FileExplorerArchitectureTests
             "CryptoBook", "Services", "ExplorerFileSecurityDialogs.cs"));
         string operations = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "ExplorerFileOperationService.cs"));
+        string open = File.ReadAllText(FindRepositoryFile(
+            "CryptoBook", "Services", "ExplorerItemOpenService.cs"));
         string edit = File.ReadAllText(FindRepositoryFile(
             "CryptoBook", "Services", "ExplorerItemEditService.cs"));
         string links = File.ReadAllText(FindRepositoryFile(
@@ -483,7 +583,7 @@ public sealed class FileExplorerArchitectureTests
             "FileOperationCoordinator.cs"));
 
         foreach(string source in new[] { modelSource, selectionSource, refreshSource, archiveSource, navigationSource,
-            securitySource, securityDialogs, operations, edit, links, coordinatorSource })
+            securitySource, securityDialogs, operations, open, edit, links, coordinatorSource })
         {
             Assert.DoesNotContain("Path.Get", source);
             Assert.DoesNotContain("Path.Combine", source);
@@ -600,20 +700,36 @@ public sealed class FileExplorerArchitectureTests
     private sealed class WorkspaceOpener: IWorkspaceFileOpenService
     {
         public WorkspaceFileOpenResult Result { get; set; } = WorkspaceFileOpenResult.Cancel();
+        public Task<WorkspaceFileOpenResult>? Pending { get; init; }
+        public CancellationToken Token { get; private set; }
         public List<string> Opened { get; } = [];
         public List<string> OpenedWith { get; } = [];
 
         public Task<WorkspaceFileOpenResult> OpenAsync(string filePath, CancellationToken cancellationToken = default)
         {
             Opened.Add(filePath);
-            return Task.FromResult(Result);
+            Token = cancellationToken;
+            return Pending ?? Task.FromResult(Result);
         }
 
         public Task<WorkspaceFileOpenResult> OpenWithAsync(string filePath, CancellationToken cancellationToken = default)
         {
             OpenedWith.Add(filePath);
-            return Task.FromResult(WorkspaceFileOpenResult.ExternalSuccess());
+            Token = cancellationToken;
+            return Pending ?? Task.FromResult(WorkspaceFileOpenResult.ExternalSuccess());
         }
+    }
+
+    private sealed class RecordingMessages: IMessageService
+    {
+        public List<string> Errors { get; } = [];
+        public Task<Guid> ShowMessage(string title, string message, bool isCanceled = false)
+        {
+            Errors.Add(message);
+            return Task.FromResult(Guid.NewGuid());
+        }
+        public void CloseDialog(Guid id) { }
+        public bool ShowConfirmation(Guid id) => false;
     }
 
     public class RecordingLauncher: DispatchProxy

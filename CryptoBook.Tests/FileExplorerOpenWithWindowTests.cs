@@ -14,11 +14,14 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 using FileDropRequest = CryptoBook.DTO.FileDropRequest;
 using FileTransferKind = CryptoBook.DTO.FileTransferKind;
 using LaunchResult = CryptoBook.DTO.LaunchResult;
+using WorkspaceFileOpenResult = CryptoBook.DTO.WorkspaceFileOpenResult;
 
 using Xunit;
 
@@ -44,6 +47,145 @@ public sealed class FileExplorerOpenWithWindowTests
         foreach(var dictionary in dictionaries)
             app.Resources.MergedDictionaries.Add(dictionary);
         return dictionaries;
+    }
+
+    [WpfFact]
+    public Task Open_DefaultButtonEnterAndDoubleClickUseTheVisibleSelection() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dictionaries = InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string path = Path.Combine(directory.Path, "test.txt");
+        File.WriteAllText(path, "test");
+        var opener = new CancelledOpener();
+        using var container = new Startup().ConfigureServices(app, builder =>
+            builder.RegisterInstance<IWorkspaceFileOpenService>(opener));
+        var windows = container.Resolve<IWindowManager>();
+        Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
+        {
+            [FileExplorerService.InitialDirectoryContextKey] = directory.Path
+        });
+        var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
+        var vm = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+        try
+        {
+            window.Show();
+            var list = Assert.IsType<ListView>(window.FindName("listview"));
+            await WaitForAsync(() => vm.CurrentPath == directory.Path && list.Items.Count == 1);
+            var button = Assert.Single(Descendants(window).OfType<Button>(), b => b.IsDefault);
+            Assert.Same(vm.OpenCommand, button.Command);
+            Assert.False(button.IsEnabled);
+            list.SelectedIndex = 0;
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.True(button.IsEnabled);
+            var invoke = Assert.IsAssignableFrom<IInvokeProvider>(
+                new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke));
+            invoke.Invoke();
+            await WaitForAsync(() => opener.Paths.Count == 1);
+            list.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                { RoutedEvent = Control.MouseDoubleClickEvent });
+            Assert.Equal([path, path], opener.Paths);
+
+            PressKey(list, Key.Enter);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Equal([path, path, path], opener.Paths);
+            list.UnselectAll();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.False(button.IsEnabled);
+        }
+        finally
+        {
+            window.Close();
+            foreach(var dictionary in dictionaries)
+                app.Resources.MergedDictionaries.Remove(dictionary);
+        }
+    });
+
+    [WpfFact]
+    public Task InlineRename_EnterCommitsAndEscapeRevertsWithoutOpeningTheFile() => WpfTestApplication.RunAsync(async app =>
+    {
+        var dictionaries = InstallWindowResources(app);
+        using var directory = new ArchiveTestDirectory();
+        string path = Path.Combine(directory.Path, "test.txt");
+        string renamed = Path.Combine(directory.Path, "renamed.txt");
+        File.WriteAllText(path, "test");
+        var opener = new CancelledOpener();
+        var dialogs = DispatchProxy.Create<IMessageService, FileExplorerProgressTests.PassiveProxy>();
+        ((FileExplorerProgressTests.PassiveProxy)dialogs).Handler = (method, _) =>
+            method.Name == nameof(IMessageService.ShowConfirmation) ? true : null;
+        using var container = new Startup().ConfigureServices(app, builder =>
+        {
+            builder.RegisterInstance<IWorkspaceFileOpenService>(opener);
+            builder.RegisterInstance(dialogs);
+            builder.RegisterInstance(DispatchProxy.Create<IPinnedDocumentService, FileExplorerDeviceAvailabilityTests.PassiveProxy>());
+            builder.RegisterInstance(DispatchProxy.Create<IRecentDocumentService, FileExplorerDeviceAvailabilityTests.PassiveProxy>());
+        });
+        var windows = container.Resolve<IWindowManager>();
+        Guid id = windows.CreateOwnedWindow<FileExplorer>(null, new Dictionary<string, object?>
+        {
+            [FileExplorerService.InitialDirectoryContextKey] = directory.Path
+        });
+        var window = Assert.IsType<FileExplorer>(windows.FindHostWindow(id)!.Window);
+        var vm = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+        try
+        {
+            window.Show();
+            var list = Assert.IsType<ListView>(window.FindName("listview"));
+            await WaitForAsync(() => vm.CurrentPath == directory.Path && list.Items.Count == 1);
+            list.SelectedIndex = 0;
+            var item = Assert.IsAssignableFrom<IFileItem>(list.SelectedItem);
+            var rename = Assert.IsAssignableFrom<IAsyncCommand>(vm.RenameClickCommand);
+            await rename.ExecuteAsync(vm.SelectedItemsSnapshot);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var editor = Assert.Single(Descendants(list).OfType<TextBox>(), box => box.IsVisible && box.DataContext == item);
+            editor.Text = "cancelled";
+            PressKey(editor, Key.Escape);
+            await WaitForAsync(() => !item.IsEditing);
+            Assert.Equal("test", item.Name);
+            Assert.True(File.Exists(path));
+            await rename.ExecuteAsync(vm.SelectedItemsSnapshot);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            editor.Text = "renamed";
+            PressKey(editor, Key.Enter);
+            await WaitForAsync(() => !item.IsEditing && File.Exists(renamed));
+            Assert.Equal("test", File.ReadAllText(renamed));
+            Assert.False(File.Exists(path));
+            Assert.Empty(opener.Paths);
+        }
+        finally
+        {
+            window.Close();
+            foreach(var dictionary in dictionaries)
+                app.Resources.MergedDictionaries.Remove(dictionary);
+        }
+    });
+
+    private static void PressKey(UIElement element, Key key)
+    {
+        element.Focus();
+        InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(element), 0, key)
+            { RoutedEvent = Keyboard.KeyDownEvent, Source = element });
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+    {
+        for(int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); ++i)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach(var descendant in Descendants(child))
+                yield return descendant;
+        }
+    }
+
+    private sealed class CancelledOpener: IWorkspaceFileOpenService
+    {
+        public List<string> Paths { get; } = [];
+        public Task<WorkspaceFileOpenResult> OpenAsync(string filePath, CancellationToken cancellationToken = default)
+        {
+            Paths.Add(filePath);
+            return Task.FromResult(WorkspaceFileOpenResult.Cancel());
+        }
     }
 
     [WpfFact]
@@ -74,6 +216,8 @@ public sealed class FileExplorerOpenWithWindowTests
             var second = Assert.IsType<FileExplorerViewModel>(right.DataContext);
             Assert.NotSame(windows.FindHostWindow(first.WindowId)!.Scope.Resolve<ExplorerRefreshService>(),
                 windows.FindHostWindow(second.WindowId)!.Scope.Resolve<ExplorerRefreshService>());
+            Assert.NotSame(windows.FindHostWindow(first.WindowId)!.Scope.Resolve<ExplorerItemOpenService>(),
+                windows.FindHostWindow(second.WindowId)!.Scope.Resolve<ExplorerItemOpenService>());
             var leftList = Assert.IsType<ListView>(left.FindName("listview"));
             var rightList = Assert.IsType<ListView>(right.FindName("listview"));
             await WaitForAsync(() => leftList.Items.Count == 2 && rightList.Items.Count == 2);

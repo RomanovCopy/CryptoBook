@@ -223,6 +223,8 @@ public sealed class ExplorerFileSecurityTests
         var encrypt = test.Vm.EncryptCommand;
         var decrypt = test.Vm.DecryptCommand;
         var copy = test.Vm.CreateProtectedCopyCommand;
+        var button = new System.Windows.Controls.Button { Command = copy, CommandParameter = source };
+        Assert.False(button.IsEnabled);
         int changes = 0;
         foreach(var command in new[] { encrypt, decrypt, copy })
         {
@@ -239,7 +241,9 @@ public sealed class ExplorerFileSecurityTests
         Assert.True(encrypt.CanExecute(source));
         Assert.True(decrypt.CanExecute(source));
         Assert.True(copy.CanExecute(source));
+        Assert.True(button.IsEnabled);
         test.Vm.Closed.Execute(null);
+        Assert.False(button.IsEnabled);
         Assert.False(encrypt.CanExecute(source));
         Assert.False(decrypt.CanExecute(source));
         Assert.False(copy.CanExecute(source));

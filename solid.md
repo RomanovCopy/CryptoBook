@@ -1,12 +1,12 @@
 # CryptoBook · Разделение ответственности в проводнике
 
-**Статус на 26.12.2026** — этапы 0–6 выполнены. Выделены сервисы выделения, обновления, архивов, навигации, защиты файлов, файловых операций, создания и переименования, обновления ссылок на документы. Результаты проверок приведены в конце документа. В плане остаются этапы 7 и 8.
+**Статус на 27.12.2026** — этапы 0–7 выполнены. Команды проводника находятся во ViewModel, открытие файлов и папок выделено в отдельный сервис. В модели остались состояние, взаимодействие с сервисами через интерфейсы окна и методы жизненного цикла `IModel`. Результаты проверок приведены в конце документа. В плане остаётся этап 8.
 
 ## Как начать в новом чате
 
 Для продолжения можно отправить такое задание.
 
-> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–6. Выполни этап 7, заверши перенос команд во ViewModel. Сохрани привязки WPF, режимы выбора, открытие через IWorkspaceFileOpenService и отмену при закрытии. Проверь доступность команд и быстрые действия пользователя. Покажи изменённые файлы, результаты проверок, ограничения и следующий шаг. Этап 8 пока оставь в плане.
+> Прочитай `solid.md` в корне CryptoBook. Проверь Git, инструкции и результаты этапов 0–7. Выполни этап 8, упрости модель и проверь итог разделения ответственности. Сохрани привязки WPF, настройки и жизненный цикл окна. Проверь повторное открытие, изоляцию окон, отписки и отмену при закрытии. Сравни результаты с исходными замерами, выполни полную Release-сборку и тесты. Покажи изменённые файлы, результаты и ограничения.
 
 Документ описывает предложенную последовательность работ. Объём реализации определяет запрос в новом чате. Перед продолжением сверь уже выполненные изменения с кодом и результатами проверок.
 
@@ -28,7 +28,7 @@
 | Компонент | Ответственность | Действие |
 |---|---|---|
 | `FileExplorerModel` | Наблюдаемое состояние проводника | Упростить |
-| `FileExplorerViewModel` | Команды, привязки, взаимодействие с интерфейсом | Переработать |
+| [FileExplorerViewModel](CryptoBook/ViewModels/FileExplorerViewModel.cs) | Команды, привязки, взаимодействие с интерфейсом | Перенос команд завершён на этапе 7 |
 | [ExplorerNavigationService](CryptoBook/Services/ExplorerNavigationService.cs) | Навигация, история, адресная строка, доступность каталогов | Выделен на этапе 4 |
 | [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs) | Выделение, подписки, кеширование, доступность операций | Выделен на этапе 1 |
 | [ExplorerArchiveService](CryptoBook/Services/ExplorerArchiveService.cs) | Открытие архивов, управление сеансами, освобождение ресурсов | Выделен на этапе 3 |
@@ -37,6 +37,7 @@
 | [ExplorerFileOperationService](CryptoBook/Services/ExplorerFileOperationService.cs) | Буфер обмена, переносы, удаление, восстановление и синхронизация окна | Выделен на этапе 6 |
 | [ExplorerItemEditService](CryptoBook/Services/ExplorerItemEditService.cs) | Диалоги создания, создание папок и редактирование имени | Выделен на этапе 6 |
 | [ExplorerDocumentLinkService](CryptoBook/Services/ExplorerDocumentLinkService.cs) | Ссылки открытого, закреплённых и недавних документов после переименования и восстановления | Выделен на этапе 6 |
+| [ExplorerItemOpenService](CryptoBook/Services/ExplorerItemOpenService.cs) | Открытие папок, архивов и файлов, снимок каталога для медиаплеера, запуск системного проводника | Выделен на этапе 7 |
 | [FileOperationCoordinator](CryptoBook/Services/FileOperationCoordinator.cs) | Копирование, перемещение, удаление и восстановление для проводника и медиаплеера | Общий экземпляр, контракт сохранён |
 
 ### Что уже реализовано
@@ -97,7 +98,7 @@
 
 **Риск средний.** Перенести [первичную загрузку](CryptoBook/Services/ExplorerRefreshService.cs#L18), [обновление контейнеров](CryptoBook/Services/ExplorerRefreshService.cs#L36), поиск затронутых каталогов и обновление существующих элементов. Для сравнения использовать ключи провайдера. Сохранить обработку событий мониторинга до и после синхронизации.
 
-Во ViewModel оставить [обновление ChildrenView и плоского списка](CryptoBook/ViewModels/FileExplorerViewModel.cs#L313). Завершения обновления и отрисовки нужно дождаться до закрытия окна прогресса, в том числе при отмене с частичным результатом.
+Во ViewModel оставить [обновление ChildrenView и плоского списка](CryptoBook/ViewModels/FileExplorerViewModel.cs#L308). Завершения обновления и отрисовки нужно дождаться до закрытия окна прогресса, в том числе при отмене с частичным результатом.
 
 **Приёмка.** После операции дерево и список соответствуют фактическому содержимому. При пакетном обновлении 10 000 элементов сохраняется один `Reset` в сценариях добавления и синхронизации. Одиночные события мониторинга сохраняют точечные уведомления.
 
@@ -115,7 +116,7 @@
 
 ### Этап 4. Выделить ExplorerNavigationService
 
-**Риск повышенный.** Перенести [навигационные команды](CryptoBook/ViewModels/FileExplorerViewModel.cs#L507), [разрешение пути, историю и ошибки](CryptoBook/Services/ExplorerNavigationService.cs#L255), [отслеживание доступности](CryptoBook/Services/ExplorerNavigationService.cs#L515). Сохранить последовательную обработку переходов, отмену при закрытии окна и отписку от корневого диска и коллекций.
+**Риск повышенный.** Перенести [навигационные команды](CryptoBook/ViewModels/FileExplorerViewModel.cs#L527), [разрешение пути, историю и ошибки](CryptoBook/Services/ExplorerNavigationService.cs#L255), [отслеживание доступности](CryptoBook/Services/ExplorerNavigationService.cs#L515). Сохранить последовательную обработку переходов, отмену при закрытии окна и отписку от корневого диска и коллекций.
 
 Использовать существующие `FileExplorerNavigationHistory`, [FileExplorerNavigationErrorClassifier](CryptoBook/Services/FileExplorerNavigationErrorClassifier.cs) и `StoragePathDisplayService`. Разделять редактируемый адрес, отображаемый путь и идентификатор хранилища. Записывать успешный переход в историю только после загрузки каталога.
 
@@ -155,7 +156,7 @@
 
 **Риск низкий после переноса поведения.** Удалить неиспользуемые зависимости и дублирование. Оставить наблюдаемое состояние окна, каталога, выделения, параметров отображения и ошибок. Учесть [IModel](CryptoBook/Interfaces/IModel.cs), который требует методы жизненного цикла окна. При изменении наследования `IFileExplorerModel` проверить потребителей и не менять контракт остальных моделей без необходимости.
 
-Проверить [загрузку и сохранение настроек](CryptoBook/Models/FileExplorerModel.cs#L406), отписку, закрытие во время операции и повторное открытие. Прогнать [WindowLayoutDefaultsTests](CryptoBook.Tests/WindowLayoutDefaultsTests.cs) и полный комплект Release-тестов.
+Проверить [загрузку и сохранение настроек](CryptoBook/Models/FileExplorerModel.cs#L189), отписку, закрытие во время операции и повторное открытие. Прогнать [WindowLayoutDefaultsTests](CryptoBook.Tests/WindowLayoutDefaultsTests.cs) и полный комплект Release-тестов.
 
 **Целевой результат.** В модели нет асинхронных методов команд `async void` и прикладных файловых операций. Навигацию, выделение и архивные сеансы можно тестировать независимо. Предварительные ориентиры для модели — 200–400 строк и 0–4 параметра конструктора. Это оценка, а не критерий готовности. Не объединять несвязанные зависимости в один объект ради уменьшения числа параметров.
 
@@ -219,9 +220,9 @@ dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-bu
 
 **Проверки после переноса.** Повторный запуск восьми классов дал 112 из 112 в `artifacts/TestResults/solid-stage1.trx`. После добавления проверок кнопок и команд для устройств прошли 8 из 8 тестов `FileExplorerSelectionCommandTests` и `FileExplorerOpenWithWindowTests` в `artifacts/TestResults/solid-stage1-commands.trx`. Числа из разных запусков не суммируются. Итоговая сборка `dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore` прошла без ошибок и предупреждений.
 
-Первый полный запуск после переноса через `./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-final` дал 1 659 из 1 660, все проверки проводника прошли. В [SearchAsync_TruncatesOnlyAfterAnExtraActualMatch](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L148) второй поиск сразу после создания файла вернул `IsTruncated == false`. На исходном запуске этот тест прошёл. В отдельном повторе `-class CryptoBook.Tests.WorkspaceContentSearchServiceTests` прошли 20 из 20 (`artifacts/TestResults/solid-search-recheck.trx`). Возможна задержка [уведомления Windows](CryptoBook/Services/WorkspaceChangeNotification.cs), причина не подтверждена. Поиск и его тесты не изменялись.
+Первый полный запуск после переноса через `./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-final` дал 1 659 из 1 660, все проверки проводника прошли. В [SearchAsync_TruncatesOnlyAfterAnExtraActualMatch](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L132) второй поиск сразу после создания файла вернул `IsTruncated == false`. На исходном запуске этот тест прошёл. В отдельном повторе `-class CryptoBook.Tests.WorkspaceContentSearchServiceTests` прошли 20 из 20 (`artifacts/TestResults/solid-search-recheck.trx`). Возможна задержка [уведомления Windows](CryptoBook/Services/WorkspaceChangeNotification.cs), причина не подтверждена. Поиск и его тесты не изменялись.
 
-Во втором полном запуске с параметром `-ResultsDirectory artifacts/TestResults/solid-final-recheck` прошли 1 659 из 1 660. Первая ошибка не повторилась. В [SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L444) после изменения файла не возникло ожидаемое исключение отмены. Отдельная проверка `WorkspaceChangeNotification.IsUnchanged` сразу после `File.WriteAllTextAsync` не воспроизвела задержку ни в 80 циклах создания и перезаписи в каталоге проекта, ни в 160 циклах во временном каталоге песочницы. Журналы находятся в `artifacts/solid-notification-check.log` и `artifacts/solid-notification-temp.log`. Оба нестабильных теста стоит исследовать отдельно при обычной параллельной нагрузке.
+Во втором полном запуске с параметром `-ResultsDirectory artifacts/TestResults/solid-final-recheck` прошли 1 659 из 1 660. Первая ошибка не повторилась. В [SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L488) после изменения файла не возникло ожидаемое исключение отмены. Отдельная проверка `WorkspaceChangeNotification.IsUnchanged` сразу после `File.WriteAllTextAsync` не воспроизвела задержку ни в 80 циклах создания и перезаписи в каталоге проекта, ни в 160 циклах во временном каталоге песочницы. Журналы находятся в `artifacts/solid-notification-check.log` и `artifacts/solid-notification-temp.log`. Оба нестабильных теста стоит исследовать отдельно при обычной параллельной нагрузке.
 
 **Контрольный полный прогон** прошёл без пропусков, 1 660 из 1 660 в 14 процессах. Для этого запуска в отдельном процессе PowerShell уменьшено число потоков xUnit с восьми до четырёх. Настройки проекта не менялись.
 
@@ -393,7 +394,7 @@ git diff --check
 
 Сборка прошла без ошибок и предупреждений. До изменений прошёл 121 из 121 профильного теста. После изменений прошли 128 из 128 профильных, отдельно 4 из 4 оконных тестов проводника и 3 из 3 оконных тестов архивов. Журналы находятся в `artifacts/solid-stage4-*.log`, отчёты в `artifacts/TestResults/solid-stage4-*.trx`. Воспроизведения ошибок сохранены с суффиксами `archive-before`, `queue-before`, `archive-queue` и `archive-diagnostic`.
 
-Первый полный прогон дал 1 689 из 1 690. В [SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L444) не возникло ожидаемое исключение отмены. Этот сбой уже наблюдался на этапе 1. В отдельном повторе прошли все 20 тестов поиска. Причина нестабильности не установлена. Поиск и его тесты не изменялись. После первого прогона добавлена проверка Android.
+Первый полный прогон дал 1 689 из 1 690. В [SearchAsync_CancelledRefreshIsRetriedWithoutAnotherChange](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L488) не возникло ожидаемое исключение отмены. Этот сбой уже наблюдался на этапе 1. В отдельном повторе прошли все 20 тестов поиска. Причина нестабильности не установлена. Поиск и его тесты не изменялись. После первого прогона добавлена проверка Android.
 
 **Контрольный полный прогон** прошёл при штатном параллелизме xUnit в 16 потоков. По 14 отчётам TRX прошёл 1 691 тест из 1 691 без пропусков, включая восемь новых проверок этапа 4. Сбой поиска не повторился. Отчёты двух запусков находятся в `artifacts/TestResults/solid-stage4-full/` и `artifacts/TestResults/solid-stage4-full-recheck/`, журналы — в `artifacts/solid-stage4-full.log` и `artifacts/solid-stage4-full-recheck.log`. Проверка `git diff --check` прошла.
 
@@ -445,7 +446,7 @@ git diff --check
 
 ### Результаты этапа 6 от 26.12.2026
 
-Ветка `updates`, базовый коммит `aef4781299beddba37153bf1fe8bc4d5810b237d` включает этап 5. Перед началом рабочее дерево было чистым. Изменения этапа 6 и отчёт оставлены без коммита. SDK .NET 10.0.404. Сверены 14 отчётов контрольного прогона этапа 5, прошли все 1 702 теста.
+Ветка `updates`, базовый коммит `aef4781299beddba37153bf1fe8bc4d5810b237d` включает этап 5. Перед началом рабочее дерево было чистым. Изменения этапа 6 и отчёт вошли в коммит `31eaa02a`. SDK .NET 10.0.404. Сверены 14 отчётов контрольного прогона этапа 5, прошли все 1 702 теста.
 
 **Изменённые файлы**
 
@@ -487,4 +488,69 @@ git diff --check
 
 **Полный прогон** прошёл с первой попытки при штатном параллелизме xUnit в 16 потоков. В 14 отчётах TRX прошли все 1 715 тестов без пропусков. Сравнение имён тестов с контрольным запуском этапа 5 подтвердило сохранение всех 1 702 проверок и добавление 13 новых. Журнал — `artifacts/solid-stage6-full.log`, отчёты — `artifacts/TestResults/solid-stage6-full/`. Проверка `git diff --check` прошла.
 
-**Следующий шаг** — [этап 7](#этап-7-завершить-перенос-команд-во-viewmodel). В модели остаются пять команд `async void` для открытия, «Открыть с помощью», показа в системном проводнике, сортировки и двойного щелчка. При переносе проверить быстрые повторные действия, режимы выбора, предпросмотр и закрытие окна. Этапы 7 и 8 не начаты.
+### Результаты этапа 7 от 27.12.2026
+
+Ветка `updates`, базовый коммит `31eaa02a2b9316c8e8cb0d2eb20ae2f881f0550b`, SDK .NET 10.0.404. До начала рабочее дерево было чистым. Сверены 14 отчётов этапа 6, прошли все 1 715 тестов. Изменения этапа 7 и этот отчёт оставлены без коммита.
+
+**Изменённые файлы**
+
+- Из [FileExplorerModel](CryptoBook/Models/FileExplorerModel.cs) и [IFileExplorerModel](CryptoBook/Interfaces/IFileExplorerModel.cs) убраны пять обработчиков `async void`, обработчики выбора строки и размера окна, проверки доступности, промежуточные вызовы навигации и дублирующий список путей. Модель сократилась с 508 до 291 строки, конструктор с 11 до 8 параметров. Методы `IModel` и настройки окна сохранены.
+- [FileExplorerViewModel](CryptoBook/ViewModels/FileExplorerViewModel.cs#L574) создаёт одну асинхронную команду для кнопки «Открыть», контекстного меню и двойного щелчка. Команды «Открыть с помощью», показа в системном проводнике, свойств, открытия архива и сортировки используют общую обработку ошибок, обновление доступности и отмену. Для дерева сохранена очередь навигации. При быстром выборе файлов каждый запрос доходит до предпросмотра, который отменяет предыдущую загрузку. При закрытии окна предпросмотр очищается.
+- [ExplorerItemOpenService](CryptoBook/Services/ExplorerItemOpenService.cs) зарегистрирован в [Startup.cs](CryptoBook/Injections/Startup.cs) через `InstancePerLifetimeScope`. Для файлов используются `IWorkspaceFileOpenService.OpenAsync` и `OpenWithAsync`, для папок и архивов — сервис навигации. Снимок для плеера формируется при открытии или выборе файла. Открытие документа внутри архива сохраняет окно проводника.
+- [ExplorerSelectionService](CryptoBook/Services/ExplorerSelectionService.cs) исключает открытие редактируемой строки. В [FileExplorer.xaml](CryptoBook/Views/FileExplorer.xaml#L54) клавиша Enter для переименования привязана к полю имени, Escape передаёт выбранную строку. Имена команд WPF сохранены. [ContainerSystemItem](CryptoBook/DTO/ContainerSystemItem.cs#L281) проверяет отмену после ожидания диспетчера и перед заменой отсортированной коллекции.
+
+**Проверенные сценарии**
+
+- На исходной реализации пять новых проверок воспроизвели повторные вызовы открытия, повторное закрытие окна или вывод ошибки при позднем ответе и продолжение предпросмотра после закрытия. Отчёт — `artifacts/TestResults/solid-stage7-regression-before.trx`. [FileExplorerArchitectureTests](CryptoBook.Tests/FileExplorerArchitectureTests.cs) проверяет отказ, ошибку и успех открытия, выбор файла и папки, повторный выбор для плеера и отмену при закрытии. Проверка повторного выбора по тексту исходника заменена вызовами команд.
+- [FileExplorerOpenWithWindowTests](CryptoBook.Tests/FileExplorerOpenWithWindowTests.cs) воспроизвёл перехват Enter привязкой переименования при обычном выборе файла. Отчёт — `artifacts/TestResults/solid-stage7-keyboard-before.trx`. После исправления проверены кнопка по умолчанию, Enter, двойной щелчок, контекстное меню, отмена и сохранение нового имени временного файла, независимость двух окон. [ArchiveExplorerWindowTests](CryptoBook.Tests/ArchiveExplorerWindowTests.cs) и [BatchRenameWindowTests](CryptoBook.Tests/BatchRenameWindowTests.cs) используют навигацию напрямую.
+- [FileExplorerSelectionCommandTests](CryptoBook.Tests/FileExplorerSelectionCommandTests.cs) проверяет кнопки при изменении прав и редактировании, обратный порядок ответов предпросмотра и закрытие до выполнения сортировки. [ExplorerFileSecurityTests](CryptoBook.Tests/ExplorerFileSecurityTests.cs) и [FileExplorerDeviceAvailabilityTests](CryptoBook.Tests/FileExplorerDeviceAvailabilityTests.cs) проверяют кнопки после ввода ключа, отключения устройства и повторного подключения. Проверены быстрый возврат в дереве и передача каталога MTP без повторного чтения устройства.
+- [FileExplorerFlatViewTests](CryptoBook.Tests/FileExplorerFlatViewTests.cs) и [FileExplorerProgressTests](CryptoBook.Tests/FileExplorerProgressTests.cs) сверяют состав каталога для плеера, в том числе после обновления и частичного удаления. В первом прогоне двух проверок тестовые файлы не имели права `OpenExternally`, поэтому команда не выполнялась. Исправлены права тестовых элементов. Рабочие правила доступа сохранены.
+- Оконные тесты программно открывали окна WPF, вызывали команды и события ввода на временных данных. Использованы настройки в памяти, имитация ответов диалогов, задержек, запуска внешних приложений и транспорта Android/MTP. Ручной проход по интерфейсу, физические устройства и отключение кабеля не проверялись.
+
+**Проверки Release**
+
+```powershell
+dotnet restore CryptoBook/CryptoBook.sln --locked-mode
+dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.AsyncRelayCommandTests -class CryptoBook.Tests.WorkspaceFileOpenServiceTests `
+    -class CryptoBook.Tests.FileExplorerArchitectureTests -class CryptoBook.Tests.FileExplorerDeviceAvailabilityTests `
+    -class CryptoBook.Tests.FileExplorerSelectionCommandTests -class CryptoBook.Tests.FileExplorerTreeViewInteractionTests `
+    -class CryptoBook.Tests.FileExplorerProgressTests -class CryptoBook.Tests.FileExplorerFlatViewTests `
+    -class CryptoBook.Tests.ExplorerFileSecurityTests -class CryptoBook.Tests.ExplorerFileOperationTests `
+    -class CryptoBook.Tests.FileExplorerCollectionPerformanceTests -class CryptoBook.Tests.FilePreviewViewModelTests `
+    -reporter verbose -result-trx artifacts/TestResults/solid-stage7-focused.trx
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.FileExplorerOpenWithWindowTests -reporter verbose `
+    -result-trx artifacts/TestResults/solid-stage7-windows.trx
+./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage7-full
+dotnet run --project CryptoBook.Tests/CryptoBook.Tests.csproj -c Release --no-build --no-restore -- `
+    -class CryptoBook.Tests.WorkspaceContentSearchServiceTests -reporter verbose `
+    -result-trx artifacts/TestResults/solid-stage7-search.trx
+./tools/Run-ReleaseTests.ps1 -ResultsDirectory artifacts/TestResults/solid-stage7-full-recheck
+git diff --check
+```
+
+Восстановление зависимостей и сборки выполнены с доступом MSBuild к Windows SDK вне песочницы. Исходная и итоговая сборки прошли без ошибок и предупреждений. До изменений прошли 154 профильных и 4 оконных теста. После изменений прошли 163 из 163 и 6 из 6 соответственно. Журналы находятся в `artifacts/solid-stage7-*.log`, отчёты выборочных запусков — в `artifacts/TestResults/solid-stage7-*.trx`.
+
+Для 1 001 выделенной строки десять опросов команд и копирование дали ноль дополнительных вызовов `GetComparisonKey` и `GetParent`. Для 10 000 элементов добавление и синхронизация дали по одному `Reset`, 10 000 и 35 000 вычислений ключа соответственно.
+
+**Первый полный прогон** дал 1 725 из 1 726. Все проверки проводника прошли. В [SearchAsync_TruncatesOnlyAfterAnExtraActualMatch](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs#L132) второй поиск сразу после создания файла вернул `IsTruncated == false`. Этот сбой уже наблюдался на этапе 1. В отдельном запуске прошли все 20 тестов поиска. На этом этапе поиск и его тесты не изменялись. Результаты отдельного расследования приведены ниже. Журналы — `artifacts/solid-stage7-full.log` и `artifacts/solid-stage7-search.log`, отчёты — `artifacts/TestResults/solid-stage7-full/` и `artifacts/TestResults/solid-stage7-search.trx`.
+
+**Контрольный полный прогон** прошёл при штатном параллелизме xUnit в 16 потоков. По 14 отчётам TRX прошли все 1 726 тестов без пропусков. Списки тестов обоих запусков совпали. По сравнению с этапом 6 сохранены все 1 715 имён тестов и добавлено 11 новых проверок. Журнал — `artifacts/solid-stage7-full-recheck.log`, отчёты — `artifacts/TestResults/solid-stage7-full-recheck/`. Проверка `git diff --check` прошла.
+
+### Исправление поиска после этапа 7 от 27.12.2026
+
+При параллельной записи в 16 тестовых папок удалось воспроизвести задержку уведомлений Windows. Поиск успевал прочитать старый индекс до доставки сигнала. При создании второго подходящего файла это объясняет `IsTruncated == false`. При перезаписи файла поиск мог пропустить сверку, во время которой тест запрашивал отмену. В одном прогоне из 19 200 изменений получено 140 устаревших ответов. В 44 случаях сигнал уже был виден сразу после возврата ответа. Журнал — `artifacts/search-notification-signal-before.log`.
+
+[WorkspaceSearchIndex](CryptoBook/Services/WorkspaceSearchIndex.cs#L85) теперь учитывает время изменения корневой папки и повторно проверяет [сигнал Windows](CryptoBook/Services/WorkspaceChangeNotification.cs) после чтения кеша. Если сигнал пришёл во время чтения, поиск сверяет индекс и заново получает результат. На один запрос приходится не более одной сверки. Для неизменившейся папки сохранён минутный интервал без повторного обхода дерева.
+
+В [тестах поиска](CryptoBook.Tests/WorkspaceContentSearchServiceTests.cs) проверка лимита выдачи переводит тестовые часы на минуту. Проверка отмены получает один управляемый сигнал и требует повторной сверки при неизменных часах и метке папки. Отдельные тесты воспроизводят изменение метки до уведомления и приход сигнала во время чтения кеша. До соответствующих правок оба теста пропускали новый файл `z.txt`. Проверка реальных уведомлений о вложенных файлах сохранена.
+
+**Ограничение** сохраняется, если время изменения папки осталось прежним, а Windows прислала сигнал уже после ответа. В контрольном прогоне из 19 200 операций поиск сразу обнаружил все 4 800 новых файлов. После 12 удалений и 39 перезаписей первый ответ был устаревшим. При последующих запросах все изменения появились без дополнительной записи. Это результат одного нагрузочного прогона, журнал — `artifacts/search-notification-stamp-after.log`. При отсутствии сигнала остаётся [сверка через минуту](docs/help/content/ru-RU/search.workspace.md#L28).
+
+**Проверки после исправления**. Сборка Release прошла без ошибок и предупреждений, прошли все 30 профильных тестов. Две серии по 10 запусков `WorkspaceContentSearchServiceTests` дали 440 из 440. Во второй серии метка папки в тестах уведомления и отмены зафиксирована явно. Штатный замер на 1 000 документах дал 4,61 мс на повторный запрос. Короткий запрос вернул 200 из 1 000 совпадений с `IsTruncated == true`. Журнал — `artifacts/search-fix-performance.log`.
+
+Оба полных запуска `./tools/Run-ReleaseTests.ps1` прошли без пропусков, по 1 728 из 1 728. Списки тестов совпали. Сохранены все проверки этапа 7 и добавлены две проверки поиска. Отчёты — `artifacts/TestResults/search-fix-full/` и `artifacts/TestResults/search-fix-full-recheck/`. Проверка `git diff --check` прошла.
+
+**Следующий шаг** — [этап 8](#этап-8-упростить-модель-и-проверить-результат). Проверить оставшиеся зависимости модели, загрузку и сохранение настроек, снятие подписок, закрытие во время операции и повторное открытие проводника. Этап 8 не начат.

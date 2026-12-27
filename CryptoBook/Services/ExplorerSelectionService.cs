@@ -50,11 +50,8 @@ public sealed class ExplorerSelectionService: IDisposable
     internal ISystemItem? GetSingleItem(object? parameter) =>
         Resolve(parameter).Items is [var item] ? item : null;
 
-    internal ISystemItem? GetSingleOperationItem(object? parameter) =>
-        Resolve(parameter).TopLevel is [var item] ? item : null;
-
     internal bool CanOpen(object? parameter) =>
-        GetSingleItem(parameter) is { } item &&
+        GetSingleItem(parameter) is { IsEditing: false } item &&
         (item is IContainerSystemItem
             ? FileExplorerSelectionPolicy.Supports(item, StorageProviderCapabilities.Browse)
             : IsSupportedArchive(item) || item is IFileItem file && CanOpenFile(file));
