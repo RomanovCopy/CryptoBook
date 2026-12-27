@@ -212,8 +212,10 @@ public sealed class FileExplorerOpenWithWindowTests
         var vm = Assert.IsType<FileExplorerViewModel>(first.DataContext);
         await WaitForAsync(() => vm.CurrentPath == directory.Path);
         Rect initial = WindowLayoutDefaults.CreateExplorer(SystemParameters.WorkArea);
-        Assert.Equal(initial.Width, first.Width, 4);
-        Assert.Equal(initial.Height, first.Height, 4);
+        // Windows rounds the initial WPF size to whole physical pixels.
+        var dpi = VisualTreeHelper.GetDpi(first);
+        Assert.InRange(Math.Abs(initial.Width - first.Width) * dpi.DpiScaleX, 0d, 0.500001d);
+        Assert.InRange(Math.Abs(initial.Height - first.Height) * dpi.DpiScaleY, 0d, 0.500001d);
         vm.AddressText = folder;
         await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
         Assert.True(vm.BackCommand.CanExecute(null));
