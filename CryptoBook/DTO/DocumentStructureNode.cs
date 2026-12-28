@@ -6,7 +6,8 @@ using System.Runtime.CompilerServices;
 namespace CryptoBook.DTO
 {
     /// <summary>
-    /// Неизменяемый снимок одного узла логического дерева FlowDocument.
+    /// Узел логического дерева FlowDocument. При вводе могут обновляться
+    /// подписи абзаца и его единственного Run без замены узлов дерева.
     /// Source остаётся ссылкой на живой WPF-элемент и перед выполнением любой
     /// команды обязательно повторно проверяется на принадлежность документу.
     /// </summary>
@@ -46,12 +47,22 @@ namespace CryptoBook.DTO
         public TextElement? Element => Source as TextElement;
         public string Path { get; }
         public string TypeName { get; }
-        public string Summary { get; }
+        public string Summary { get; private set; }
         public string Glyph { get; }
         public bool CanDelete { get; }
         public IReadOnlyList<DocumentStructureNode> Children { get; }
         public IReadOnlyList<FrameworkContentElement> RepresentedSources { get; }
         public bool IsVisualGroup => RepresentedSources.Count > 1;
+
+        internal void UpdateSummary(string summary)
+        {
+            if(Summary == summary)
+                return;
+
+            Summary = summary;
+            OnPropertyChanged(nameof(Summary));
+            OnPropertyChanged(nameof(DisplayName));
+        }
 
         public bool IsExpanded
         {

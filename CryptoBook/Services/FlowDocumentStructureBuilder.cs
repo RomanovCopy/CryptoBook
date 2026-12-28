@@ -30,6 +30,7 @@ namespace CryptoBook.Services
             bool includeTextElements)
         {
             ArgumentNullException.ThrowIfNull(document);
+            document.VerifyAccess();
 
             IReadOnlyList<DocumentStructureNode> children = BuildChildren(
                 document,
@@ -45,113 +46,104 @@ namespace CryptoBook.Services
                 children);
         }
 
+        public bool TryRefreshParagraph(
+            DocumentStructureNode node,
+            bool includeTextElements)
+        {
+            ArgumentNullException.ThrowIfNull(node);
+            node.Source.VerifyAccess();
+            if(node.Source is not Paragraph paragraph ||
+               paragraph.Inlines.FirstInline is not Run { NextInline: null } run ||
+               IsCaretAnchor(run))
+                return false;
+
+            if(includeTextElements)
+            {
+                if(node.Children.Count != 1 || node.Children[0].IsVisualGroup ||
+                   !ReferenceEquals(node.Children[0].Source, run))
+                    return false;
+            }
+            else if(node.Children.Count != 0)
+                return false;
+
+            string summary = CreateRunSummary(run);
+            node.UpdateSummary(summary);
+            if(includeTextElements)
+                node.Children[0].UpdateSummary(summary);
+            return true;
+        }
+
         private static IReadOnlyList<DocumentStructureNode> BuildChildren(
             FrameworkContentElement parent,
             string parentPath,
             bool includeTextElements)
         {
-            var result = new List<DocumentStructureNode>();
-            var children = new List<(FrameworkContentElement Source, string Path)>();
-            var typeIndexes = new Dictionary<string, int>(
-                StringComparer.Ordinal);
+            if(parent is Run or LineBreak or InlineUIContainer or BlockUIContainer)
+                return [];
+            if(!includeTextElements && parent is Paragraph paragraph &&
+               paragraph.Inlines.FirstInline is null or Run { NextInline: null })
+                return [];
 
-            foreach(FrameworkContentElement child in EnumerateChildren(parent))
+            List<DocumentStructureNode>? result = null;
+            Dictionary<string, int>? typeIndexes = null;
+            using var children = EnumerateChildren(parent).GetEnumerator();
+            bool hasChild = children.MoveNext();
+            while(hasChild)
             {
+                FrameworkContentElement child = children.Current;
+                hasChild = children.MoveNext();
+                // В компактном режиме Run и LineBreak не могут дать видимых
+                // потомков и не влияют на нумерацию других типов.
+                if(!includeTextElements && child is Run or LineBreak)
+                    continue;
+
                 string typeName = GetTypeName(child);
+                typeIndexes ??= new(StringComparer.Ordinal);
                 typeIndexes.TryGetValue(typeName, out int index);
-                index++;
-                typeIndexes[typeName] = index;
+                typeIndexes[typeName] = ++index;
+                if(IsCaretAnchor(child))
+                    continue;
+
                 string path = $"{parentPath}/{typeName}[{index}]";
-
-                children.Add((child, path));
-            }
-
-            for(int childIndex = 0; childIndex < children.Count; childIndex++)
-            {
-                (FrameworkContentElement child, string path) = children[childIndex];
-
-                if(includeTextElements &&
-                   child is Run firstRun &&
-                   !IsCaretAnchor(firstRun))
+                if(child is Run run)
                 {
-                    var runs = new List<Run> { firstRun };
-                    int nextIndex = childIndex + 1;
-                    while(nextIndex < children.Count &&
-                          children[nextIndex].Source is Run nextRun &&
-                          !IsCaretAnchor(nextRun) &&
-                          InlineService.HaveEquivalentRunProperties(
-                              runs[^1],
-                              nextRun))
+                    List<Run>? group = null;
+                    Run last = run;
+                    while(hasChild && children.Current is Run next &&
+                          !IsCaretAnchor(next) &&
+                          InlineService.HaveEquivalentRunProperties(last, next))
                     {
-                        runs.Add(nextRun);
-                        nextIndex++;
+                        group ??= [run];
+                        group.Add(next);
+                        last = next;
+                        hasChild = children.MoveNext();
                     }
 
-                    if(runs.Count > 1)
-                    {
-                        result.Add(CreateRunGroupNode(runs, path));
-                        childIndex = nextIndex - 1;
-                        continue;
-                    }
+                    if(group is not null)
+                        typeIndexes[typeName] += group.Count - 1;
+
+                    (result ??= []).Add(new DocumentStructureNode(
+                        run, path, typeName, CreateRunSummary(run, group),
+                        GetGlyph(run), canDelete: true, [], group));
+                    continue;
                 }
 
-                foreach(DocumentStructureNode node in BuildNode(
-                    child,
-                    path,
-                    includeTextElements))
+                IReadOnlyList<DocumentStructureNode> nested = BuildChildren(
+                    child, path, includeTextElements);
+                if(!includeTextElements && !IsStructuralElement(child))
                 {
-                    result.Add(node);
+                    if(nested.Count > 0)
+                        (result ??= []).AddRange(nested);
+                    continue;
                 }
+
+                bool bookmark = IsBookmark(child);
+                (result ??= []).Add(new DocumentStructureNode(
+                    child, path, typeName, CreateSummary(child, bookmark),
+                    GetGlyph(child), child is TextElement && !bookmark, nested));
             }
 
-            return result;
-        }
-
-        private static DocumentStructureNode CreateRunGroupNode(
-            IReadOnlyList<Run> runs,
-            string path)
-        {
-            Run firstRun = runs[0];
-            string text = string.Concat(runs.Select(run => run.Text));
-            return new DocumentStructureNode(
-                firstRun,
-                path,
-                nameof(Run),
-                Quote(CreatePreview(text)),
-                GetGlyph(firstRun),
-                canDelete: true,
-                [],
-                runs.Cast<FrameworkContentElement>().ToArray());
-        }
-
-        private static IEnumerable<DocumentStructureNode> BuildNode(
-            FrameworkContentElement source,
-            string path,
-            bool includeTextElements)
-        {
-            IReadOnlyList<DocumentStructureNode> children = BuildChildren(
-                source,
-                path,
-                includeTextElements);
-
-            if(IsCaretAnchor(source))
-                return children;
-
-            if(!includeTextElements && !IsStructuralElement(source))
-                return children;
-
-            bool isProtectedBookmark = IsBookmark(source);
-            return
-            [
-                new DocumentStructureNode(
-                    source,
-                    path,
-                    GetTypeName(source),
-                    CreateSummary(source, isProtectedBookmark),
-                    GetGlyph(source),
-                    source is TextElement && !isProtectedBookmark,
-                    children)
-            ];
+            return result is null ? [] : result;
         }
 
         private static IEnumerable<FrameworkContentElement> EnumerateChildren(
@@ -239,8 +231,8 @@ namespace CryptoBook.Services
 
         private static bool IsCaretAnchor(FrameworkContentElement source) =>
             source is Run run &&
-            (string.Equals(run.Text, CaretAnchorText, StringComparison.Ordinal) ||
-             string.Equals(run.Text, MoveAnchorText, StringComparison.Ordinal));
+            run.ContentStart.GetTextRunLength(LogicalDirection.Forward) == 1 &&
+            run.Text is CaretAnchorText or MoveAnchorText;
 
         private static string CreateSummary(
             FrameworkContentElement source,
@@ -251,11 +243,7 @@ namespace CryptoBook.Services
 
             return source switch
             {
-                Run run => Quote(CreatePreview(run.Text)),
-                Paragraph paragraph => Quote(CreatePreview(
-                    new TextRange(
-                        paragraph.ContentStart,
-                        paragraph.ContentEnd).Text)),
+                Paragraph paragraph => CreateParagraphSummary(paragraph),
                 Hyperlink hyperlink when hyperlink.NavigateUri is not null =>
                     hyperlink.NavigateUri.ToString(),
                 System.Windows.Documents.List list =>
@@ -269,7 +257,7 @@ namespace CryptoBook.Services
                 BlockUIContainer blockContainer =>
                     CreateUiSummary(blockContainer.Child),
                 AnchoredBlock anchoredBlock =>
-                    FindImage(anchoredBlock) is WpfImage image
+                    FlowDocumentContentInspector.FindBlockImage(anchoredBlock.Blocks) is WpfImage image
                         ? CreateUiSummary(image)
                         : string.Empty,
                 _ => string.Empty
@@ -302,41 +290,6 @@ namespace CryptoBook.Services
             }
 
             return "Image";
-        }
-
-        private static WpfImage? FindImage(AnchoredBlock anchoredBlock)
-        {
-            foreach(Block block in anchoredBlock.Blocks)
-            {
-                if(block is BlockUIContainer { Child: WpfImage image })
-                    return image;
-
-                if(block is Section section)
-                {
-                    WpfImage? nested = FindImage(section.Blocks);
-                    if(nested is not null)
-                        return nested;
-                }
-            }
-
-            return null;
-        }
-
-        private static WpfImage? FindImage(BlockCollection blocks)
-        {
-            foreach(Block block in blocks)
-            {
-                if(block is BlockUIContainer { Child: WpfImage image })
-                    return image;
-                if(block is Section section)
-                {
-                    WpfImage? nested = FindImage(section.Blocks);
-                    if(nested is not null)
-                        return nested;
-                }
-            }
-
-            return null;
         }
 
         private static string GetGlyph(FrameworkContentElement source) =>
@@ -374,43 +327,95 @@ namespace CryptoBook.Services
                 _ => source.GetType().Name
             };
 
-        private static string CreatePreview(string? value)
+        private static string CreateParagraphSummary(Paragraph paragraph)
         {
-            if(string.IsNullOrEmpty(value))
-                return string.Empty;
+            if(paragraph.Inlines.FirstInline is Run { NextInline: null } run)
+                return CreateRunSummary(run);
 
-            var result = new StringBuilder();
-            bool previousWasSpace = false;
-            foreach(char character in value)
+            // Для сложных абзацев оставляем WPF правила преобразования
+            // вложенных блоков и объектов в текст. Читаем диапазон частями.
+            var preview = new Preview();
+            TextPointer end = paragraph.ContentEnd;
+            TextPointer start = paragraph.ContentStart;
+            while(start.CompareTo(end) < 0)
             {
-                UnicodeCategory category = char.GetUnicodeCategory(character);
-                if(category is UnicodeCategory.Control or
-                   UnicodeCategory.Format)
-                {
-                    continue;
-                }
-
-                if(char.IsWhiteSpace(character))
-                {
-                    if(result.Length > 0 && !previousWasSpace)
-                        result.Append(' ');
-                    previousWasSpace = true;
-                    continue;
-                }
-
-                result.Append(character);
-                previousWasSpace = false;
-                if(result.Length >= PreviewLength)
+                TextPointer next = start.GetPositionAtOffset(PreviewLength * 2) ?? end;
+                if(next.CompareTo(end) > 0)
+                    next = end;
+                if(preview.Append(new TextRange(start, next).Text))
                     break;
+                start = next;
             }
 
-            string preview = result.ToString().Trim();
-            return preview.Length == PreviewLength
-                ? preview + "…"
-                : preview;
+            return preview.ToString();
         }
 
-        private static string Quote(string value) =>
-            string.IsNullOrWhiteSpace(value) ? string.Empty : $"“{value}”";
+        private static string CreateRunSummary(Run first, IReadOnlyList<Run>? group = null)
+        {
+            var preview = new Preview();
+            var buffer = new char[PreviewLength * 2];
+            for(int i = 0; i < (group?.Count ?? 1); i++)
+            {
+                TextPointer start = (group?[i] ?? first).ContentStart;
+                int count;
+                while((count = start.GetTextInRun(LogicalDirection.Forward, buffer, 0, buffer.Length)) > 0)
+                {
+                    if(preview.Append(buffer.AsSpan(0, count)))
+                        return preview.ToString();
+                    if(count < buffer.Length)
+                        break;
+                    start = start.GetPositionAtOffset(count);
+                }
+            }
+
+            return preview.ToString();
+        }
+
+        private sealed class Preview
+        {
+            private readonly StringBuilder text = new(PreviewLength);
+            private bool space;
+            private bool truncated;
+
+            public bool Append(ReadOnlySpan<char> value)
+            {
+                foreach(char character in value)
+                {
+                    if(char.GetUnicodeCategory(character) is UnicodeCategory.Control or UnicodeCategory.Format)
+                        continue;
+
+                    if(char.IsWhiteSpace(character))
+                    {
+                        space = text.Length > 0;
+                        continue;
+                    }
+
+                    // Сжатый пробел и следующая буква должны поместиться
+                    // вместе. Не разрезаем суррогатную пару на границе.
+                    int needed = (space ? 1 : 0) + (char.IsHighSurrogate(character) ? 2 : 1);
+                    if(text.Length + needed > PreviewLength)
+                    {
+                        truncated = true;
+                        return true;
+                    }
+
+                    if(space)
+                        text.Append(' ');
+                    space = false;
+                    text.Append(character);
+                    if(text.Length == PreviewLength)
+                    {
+                        truncated = true;
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            public override string ToString() => text.Length == 0
+                ? string.Empty
+                : truncated ? $"“{text}…”" : $"“{text}”";
+        }
     }
 }

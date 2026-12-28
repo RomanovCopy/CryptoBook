@@ -187,6 +187,7 @@ namespace CryptoBook.Injections
             builder.RegisterType<FlowDocumentMoveService>()
                 .As<IFlowDocumentMoveService>()
                 .SingleInstance();
+            builder.RegisterType<FlowDocumentDeletionService>().InstancePerLifetimeScope();
             builder.RegisterType<SecureFileValidator>().As<ISecureFileValidator>().SingleInstance();
             builder.RegisterType<SecureFileProcessor>().As<ISecureFileProcessor>().SingleInstance();
             builder.RegisterType<Argon2idKeyDeriver>().As<IPasswordKeyDeriver>().SingleInstance();

@@ -4,7 +4,7 @@ The structure panel helps find and rearrange parts of an ordinary document. Make
 
 ## Steps
 
-1. Click **Structure** above the document. Expand tree nodes and enable text elements for more detail. Refresh after changes if needed.
+1. Click **Structure** above the document. Expand tree nodes and enable text elements for more detail. The paragraph preview updates automatically after a short pause in typing. You can also refresh the tree manually.
 2. Select a node to navigate. Its context menu can add a paragraph before, inside or after a permitted element; the add button and Ctrl+Enter use the current selection.
 3. Up/down commands, Alt+Up/Down and drag-and-drop reorder elements where the destination permits them. Deleting a node removes its contents from the document.
 

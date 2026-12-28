@@ -105,7 +105,7 @@ namespace CryptoBook.Services
                 return false;
             }
 
-            return !IsNoOp(source, sourceLocation.Owner, destination);
+            return !IsNoOp(sourceLocation, destination);
         }
 
         private static bool TryCaptureSource(
@@ -122,19 +122,9 @@ namespace CryptoBook.Services
                         block.NextBlock);
                     return true;
 
-                case ListItem item
-                    when item.Parent is System.Windows.Documents.List list:
-                {
-                    ListItem[] items = list.ListItems.Cast<ListItem>().ToArray();
-                    int index = Array.IndexOf(items, item);
-                    if(index < 0)
-                        return false;
-                    location = new SourceLocation(
-                        list,
-                        index > 0 ? items[index - 1] : null,
-                        index + 1 < items.Length ? items[index + 1] : null);
+                case ListItem item when item.Parent is System.Windows.Documents.List list:
+                    location = new SourceLocation(list, item.PreviousListItem, item.NextListItem);
                     return true;
-                }
 
                 case TableRow row when row.Parent is TableRowGroup group:
                 {
@@ -269,48 +259,19 @@ namespace CryptoBook.Services
         }
 
         private static bool IsNoOp(
-            TextElement source,
-            object sourceOwner,
+            SourceLocation source,
             MoveDestination destination)
         {
-            if(!ReferenceEquals(sourceOwner, destination.Owner))
+            if(!ReferenceEquals(source.Owner, destination.Owner))
                 return false;
 
-            TextElement[] elements = GetOwnerElements(sourceOwner).ToArray();
-            int sourceIndex = Array.IndexOf(elements, source);
-            if(sourceIndex < 0)
-                return true;
-
-            int insertionIndex;
+            // Вставка внутрь дописывает элемент в конец той же коллекции.
             if(destination.Anchor is null)
-            {
-                insertionIndex = elements.Length;
-            }
-            else
-            {
-                int anchorIndex = Array.IndexOf(elements, destination.Anchor);
-                if(anchorIndex < 0)
-                    return true;
-                insertionIndex = anchorIndex + (destination.Before ? 0 : 1);
-            }
+                return source.Next is null;
 
-            if(sourceIndex < insertionIndex)
-                insertionIndex--;
-            return sourceIndex == insertionIndex;
+            return ReferenceEquals(destination.Anchor,
+                destination.Before ? source.Next : source.Previous);
         }
-
-        private static IEnumerable<TextElement> GetOwnerElements(object owner) =>
-            owner switch
-            {
-                FlowDocument document => document.Blocks.Cast<Block>(),
-                Section section => section.Blocks.Cast<Block>(),
-                ListItem item => item.Blocks.Cast<Block>(),
-                TableCell cell => cell.Blocks.Cast<Block>(),
-                System.Windows.Documents.List list =>
-                    list.ListItems.Cast<ListItem>(),
-                TableRowGroup group => group.Rows.Cast<TableRow>(),
-                _ => []
-            };
 
         private static void RemoveFromOwner(
             TextElement source,

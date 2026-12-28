@@ -3,6 +3,8 @@ using CryptoBook.Interfaces;
 using System.Globalization;
 using System.Windows.Documents;
 
+using WpfImage = System.Windows.Controls.Image;
+
 namespace CryptoBook.Services
 {
     public sealed class FlowDocumentContentInspector:
@@ -39,6 +41,19 @@ namespace CryptoBook.Services
             }
 
             return false;
+        }
+
+        internal static WpfImage? FindBlockImage(BlockCollection blocks)
+        {
+            foreach(Block block in blocks)
+            {
+                if(block is BlockUIContainer { Child: WpfImage image })
+                    return image;
+                if(block is Section section && FindBlockImage(section.Blocks) is { } nested)
+                    return nested;
+            }
+
+            return null;
         }
 
         private static bool ContainsVisibleText(string text) =>
