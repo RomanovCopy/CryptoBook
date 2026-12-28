@@ -1,6 +1,7 @@
 using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 
+using System.Diagnostics;
 using System.IO;
 using System.Security;
 
@@ -24,10 +25,14 @@ public sealed class FileExplorerFlatViewService:
         this.storage = storage ?? throw new ArgumentNullException(nameof(storage));
     }
 
-    public async Task<FileExplorerFlatScanResult> ScanAsync(
+    public Task<FileExplorerFlatScanResult> ScanAsync(
         string rootPath,
         bool includeHidden,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Task.Run(() => ScanCoreAsync(rootPath, includeHidden, cancellationToken), cancellationToken);
+
+    private async Task<FileExplorerFlatScanResult> ScanCoreAsync(
+        string rootPath, bool includeHidden, CancellationToken cancellationToken)
     {
         if(string.IsNullOrWhiteSpace(rootPath))
             throw new ArgumentException("Root path is required.", nameof(rootPath));
@@ -45,6 +50,13 @@ public sealed class FileExplorerFlatViewService:
             StorageLocation directory = pendingDirectories.Pop();
             if(!visitedDirectories.Add(storage.GetComparisonKey(directory)))
                 continue;
+
+            // A pending directory may have disappeared or become a junction since its parent was read.
+            if(directory.IsLocal && directory != root && ShouldSkipDirectory(directory.OpaqueId))
+            {
+                skippedDirectoryCount++;
+                continue;
+            }
 
             List<ISystemItem> children;
             try
@@ -68,22 +80,18 @@ public sealed class FileExplorerFlatViewService:
                 continue;
             }
 
-            files.AddRange(children.OfType<IFileItem>());
-            foreach(IContainerSystemItem childDirectory in
-                children.OfType<IContainerSystemItem>())
+            foreach(ISystemItem child in children)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                StorageLocation child = childDirectory.Location;
-                if(child.IsLocal && ShouldSkipDirectory(child.OpaqueId))
-                {
-                    skippedDirectoryCount++;
-                    continue;
-                }
-
-                pendingDirectories.Push(child);
+                if(child is IFileItem file)
+                    files.Add(file);
+                else if(child is IContainerSystemItem)
+                    pendingDirectories.Push(child.Location);
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+        long start = Stopwatch.GetTimestamp();
         IFileItem[] sortedFiles = files
             .OrderBy(
                 file => string.Concat(file.Name, file.Extension),
@@ -92,6 +100,8 @@ public sealed class FileExplorerFlatViewService:
                 file => file.FullPath,
                 StringComparer.OrdinalIgnoreCase)
             .ToArray();
+        ExplorerBrowseMetrics.Sort.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        cancellationToken.ThrowIfCancellationRequested();
         return new FileExplorerFlatScanResult(
             sortedFiles,
             skippedDirectoryCount);
@@ -213,6 +223,7 @@ public sealed class FileExplorerFlatViewService:
 
     private static bool ShouldSkipDirectory(string path)
     {
+        long start = Stopwatch.GetTimestamp();
         try
         {
             return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
@@ -228,6 +239,10 @@ public sealed class FileExplorerFlatViewService:
         catch(SecurityException)
         {
             return true;
+        }
+        finally
+        {
+            ExplorerBrowseMetrics.Attributes.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
     }
 }

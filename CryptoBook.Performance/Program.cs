@@ -16,7 +16,7 @@ using System.Windows.Threading;
 
 namespace CryptoBook.Performance;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
@@ -36,6 +36,7 @@ internal static class Program
             {
                 RunCatalogScenario(runRoot, 1_000);
                 RunCatalogScenario(runRoot, 10_000);
+                RunBrowseScenarios(runRoot);
             }
             if(scenario is "all" or "search")
                 RunSearchScenario(runRoot);

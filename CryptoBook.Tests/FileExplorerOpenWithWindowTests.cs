@@ -19,6 +19,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 
 using FileDropRequest = CryptoBook.DTO.FileDropRequest;
+using FileExplorerFlatScanResult = CryptoBook.DTO.FileExplorerFlatScanResult;
 using FileTransferKind = CryptoBook.DTO.FileTransferKind;
 using LaunchResult = CryptoBook.DTO.LaunchResult;
 using WorkspaceFileOpenResult = CryptoBook.DTO.WorkspaceFileOpenResult;
@@ -459,6 +460,51 @@ public sealed class FileExplorerOpenWithWindowTests
     });
 
     [WpfFact]
+    public Task TwoExplorers_SecondFolderLoadsWhileFirstEnumerationIsPaused() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var root = new ArchiveTestDirectory();
+        string slow = Directory.CreateDirectory(Path.Combine(root.Path, "slow")).FullName;
+        string fast = Directory.CreateDirectory(Path.Combine(root.Path, "fast")).FullName;
+        string heldFile = Path.Combine(slow, "first.txt");
+        File.WriteAllText(heldFile, "1");
+        File.WriteAllText(Path.Combine(fast, "second.txt"), "2");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var container = new Startup().ConfigureServices(app, builder =>
+            LocalBrowseTests.ObserveCreation(builder, (path, _) =>
+            {
+                if(path != heldFile) return;
+                entered.TrySetResult();
+                if(!release.Wait(TimeSpan.FromSeconds(15)))
+                    throw new TimeoutException("Timed out waiting to resume the first folder.");
+            }));
+        var windows = container.Resolve<IWindowManager>();
+        var left = OpenWindow(windows, slow);
+        FileExplorer? right = null;
+        var first = Assert.IsType<FileExplorerViewModel>(left.DataContext);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            right = OpenWindow(windows, fast);
+            var second = Assert.IsType<FileExplorerViewModel>(right.DataContext);
+            await WaitForAsync(() => second.CurrentPath == fast);
+            Assert.Equal("second", Assert.Single(second.ChildrenView.OfType<IFileItem>()).Name);
+            Assert.NotEqual(slow, first.CurrentPath);
+            release.Set();
+            await WaitForAsync(() => first.CurrentPath == slow);
+            Assert.Equal("first", Assert.Single(first.ChildrenView.OfType<IFileItem>()).Name);
+            Assert.Equal(fast, second.CurrentPath);
+        }
+        finally
+        {
+            release.Set();
+            right?.Close();
+            left.Close();
+        }
+    });
+
+    [WpfFact]
     public Task TwoExplorers_KeepSeparateSelectionsWhenOneWindowCloses() => WpfTestApplication.RunAsync(async app =>
     {
         var dictionaries = InstallWindowResources(app);
@@ -590,6 +636,50 @@ public sealed class FileExplorerOpenWithWindowTests
             render.Release.TrySetResult();
             if(left.IsVisible) left.Close();
             right.Close();
+        }
+    });
+
+    [WpfFact]
+    public Task FlatView_LateResultCannotReplaceTheNextFolder() => WpfTestApplication.RunAsync(async app =>
+    {
+        InstallWindowResources(app);
+        using var root = new ArchiveTestDirectory();
+        string next = Directory.CreateDirectory(Path.Combine(root.Path, "next")).FullName;
+        var old = new TaskCompletionSource<FileExplorerFlatScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var current = new DTO.FileItem { Name = "current", FullPath = Path.Combine(next, "current.txt") };
+        var flat = DispatchProxy.Create<IFileExplorerFlatViewService, FileExplorerProgressTests.PassiveProxy>();
+        CancellationToken previous = default;
+        ((FileExplorerProgressTests.PassiveProxy)flat).Handler = (method, args) =>
+        {
+            if(method.Name != nameof(IFileExplorerFlatViewService.ScanAsync))
+                return null;
+            if((string)args![0]! == next)
+                return Task.FromResult(new FileExplorerFlatScanResult([current], 0));
+            previous = (CancellationToken)args[2]!;
+            return old.Task;
+        };
+        using var container = new Startup().ConfigureServices(app, builder => builder.RegisterInstance(flat));
+        var window = OpenWindow(container.Resolve<IWindowManager>(), root.Path);
+        var vm = Assert.IsType<FileExplorerViewModel>(window.DataContext);
+        try
+        {
+            await WaitForAsync(() => vm.CurrentPath == root.Path);
+            vm.IsFlatViewEnabled = true;
+            Assert.True(vm.IsFlatViewLoading);
+            vm.AddressText = next;
+            await Assert.IsAssignableFrom<IAsyncCommand>(vm.ApplyAddressCommand).ExecuteAsync();
+            Assert.True(previous.IsCancellationRequested);
+            Assert.Same(current, Assert.Single(vm.ChildrenView.OfType<IFileItem>()));
+            old.SetResult(new FileExplorerFlatScanResult([], 0));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Equal(next, vm.CurrentPath);
+            Assert.False(vm.IsFlatViewLoading);
+            Assert.Same(current, Assert.Single(vm.ChildrenView.OfType<IFileItem>()));
+        }
+        finally
+        {
+            old.TrySetCanceled();
+            window.Close();
         }
     });
 

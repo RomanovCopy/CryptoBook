@@ -13,7 +13,9 @@ public sealed class LocalStorageProvider: IStorageProvider
 {
     public string Id => StorageLocation.LocalProviderId;
 
-    public StorageProviderCapabilities Capabilities =>
+    public StorageProviderCapabilities Capabilities => LocalCapabilities;
+
+    private const StorageProviderCapabilities LocalCapabilities =
         StorageProviderCapabilities.Browse |
         StorageProviderCapabilities.Read |
         StorageProviderCapabilities.Write |
@@ -75,29 +77,29 @@ public sealed class LocalStorageProvider: IStorageProvider
         StorageLocation container,
         bool includeHidden = false,
         CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<StorageItemMetadata>>(
-        () =>
-        {
-            string path = Normalize(container);
-            var directory = new DirectoryInfo(path);
-            if(!directory.Exists)
-                throw new DirectoryNotFoundException(path);
-
-            var result = new List<StorageItemMetadata>();
-            foreach(FileSystemInfo entry in directory.EnumerateFileSystemInfos())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                bool hidden = (entry.Attributes & FileAttributes.Hidden) != 0;
-                if(!includeHidden && hidden)
-                    continue;
-                result.Add(CreateMetadata(
-                    entry,
-                    entry is DirectoryInfo
-                        ? StorageItemKind.Container
-                        : StorageItemKind.File));
-            }
-            return result;
-        },
+        () => EnumerateChildren(new DirectoryInfo(Normalize(container)), includeHidden, cancellationToken).ToList(),
         cancellationToken);
+
+    // Enumerated entries already carry attributes, size and timestamps. Only the
+    // explorer filters inaccessible children, raw storage must still report them.
+    internal static IEnumerable<StorageItemMetadata> EnumerateChildren(
+        DirectoryInfo directory, bool includeHidden, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if(!directory.Exists)
+            throw new DirectoryNotFoundException(directory.FullName);
+
+        foreach(FileSystemInfo entry in directory.EnumerateFileSystemInfos())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if(!includeHidden && (entry.Attributes & FileAttributes.Hidden) != 0)
+                continue;
+            yield return CreateMetadata(entry, entry is DirectoryInfo
+                ? StorageItemKind.Container
+                : StorageItemKind.File);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+    }
 
     public StorageLocation? GetParent(StorageLocation location)
     {
@@ -329,21 +331,21 @@ public sealed class LocalStorageProvider: IStorageProvider
             cancellationToken: cancellationToken);
     }
 
-    private StorageItemMetadata CreateMetadata(
+    internal static StorageItemMetadata CreateMetadata(
         FileSystemInfo info,
         StorageItemKind kind)
     {
         FileAttributes attributes = info.Attributes;
         long size = info is FileInfo file ? file.Length : 0;
         return new StorageItemMetadata(
-            ToLocation(info.FullName),
+            new StorageLocation(StorageLocation.LocalProviderId, info.FullName),
             kind == StorageItemKind.Root ? info.FullName : info.Name,
             kind,
             size,
             info.LastWriteTimeUtc,
             (attributes & FileAttributes.Hidden) != 0,
             (attributes & FileAttributes.ReadOnly) != 0,
-            Capabilities,
+            LocalCapabilities,
             info.FullName);
     }
 
