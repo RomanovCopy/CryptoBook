@@ -20,7 +20,7 @@ public sealed class ExplorerDocumentLinkService(
         // The quick-access stores accept native local paths only. A case-only rename
         // needs their batch API, since UpdatePathAsync treats equivalent paths as unchanged.
         if(source.IsLocal && storage.AreEquivalent(source, target))
-            return RestoredAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [from] = to });
+            return UpdatePathsAsync(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [from] = to });
 
         return UpdateAsync(
             () => storage.PathsEqual(session.FilePath, from) ? to : null,
@@ -28,7 +28,7 @@ public sealed class ExplorerDocumentLinkService(
             () => source.IsLocal ? recent.UpdatePathAsync(from, to) : Task.CompletedTask);
     }
 
-    internal Task RestoredAsync(IReadOnlyDictionary<string, string> paths) =>
+    internal Task UpdatePathsAsync(IReadOnlyDictionary<string, string> paths) =>
         paths.Count == 0 ? Task.CompletedTask : UpdateAsync(
             () => session.FilePath is { } current && paths.TryGetValue(current, out var target) ? target : null,
             () => pinned.UpdatePathsAsync(paths),

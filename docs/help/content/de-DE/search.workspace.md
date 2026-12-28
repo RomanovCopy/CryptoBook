@@ -27,6 +27,8 @@ Die Ergebnisse sind nach Dateinamen und bei gleichen Namen nach relativem Pfad s
 
 Bei einer erneuten Suche gleicht CryptoBook den Index mit dem Arbeitsordner ab, wenn Windows Änderungen gemeldet hat oder seit dem letzten Abgleich eine Minute vergangen ist. Falls eine Änderung fehlt, wiederholen Sie die Suche nach einer Minute.
 
+War eine Datei vorübergehend nicht verfügbar, versucht CryptoBook beim nächsten Abgleich erneut, sie zu lesen. Schließen Sie das Programm, das die Datei sperrt, und suchen Sie nach einer Minute erneut. Sie müssen die Datei dafür nicht ändern.
+
 Markdown wird als gespeicherter Quelltext einschließlich Auszeichnung durchsucht.
 
 ## Abbrechen und zurückkehren

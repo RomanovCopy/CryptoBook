@@ -1411,7 +1411,8 @@ Peak RAM: {5} MB; GPU memory: {6} MB.
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Restore operations</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Restore interrupted local transfers and renames recorded in this folder? Existing names will not be overwritten. Restore newly deleted files from the Windows Recycle Bin.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Recovery finished. Existing files were not overwritten.</value></data>
-  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Some files could not be restored. Close programs using them or free the original names, then use Restore files in the folder containing this recovery log:</value></data>
+  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Some files could not be restored. Close programs using them or free the original names, then use Restore operations in the folder containing this recovery log:</value></data>
+  <data name="Explorer.CleanupPending" xml:space="preserve"><value>The operation finished. Close any programs using the temporary files, then select “Restore operations” in “{0}”. Only cleanup will be retried for this operation.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>The copied item could not be verified; the original has been preserved.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Could not move the item to the Windows Recycle Bin. It was not permanently deleted.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Some items were already moved to the Windows Recycle Bin before cancellation. Restore them from the Recycle Bin.</value></data>

@@ -19,7 +19,7 @@ internal sealed class LocalOperationJournal : IDisposable
     internal const string Prefix = ".cryptobook-operation-";
     private readonly FileStream lease;
     private readonly string folder;
-    private readonly State state;
+    private State state;
     private string Manifest => Path.Combine(folder, "journal.json");
     internal bool IsCommitted => state.Committed;
 
@@ -71,10 +71,18 @@ internal sealed class LocalOperationJournal : IDisposable
 
     internal void Complete(bool retainForRestore = false)
     {
-        state.Committed = !retainForRestore;
-        state.Deleted = retainForRestore;
-        Save();
-        if(!retainForRestore) Cleanup();
+        // The atomic manifest replacement is the commit point, also for recovery.
+        State completed = state with { Committed = !retainForRestore, Deleted = retainForRestore };
+        Save(completed);
+        state = completed;
+        if(retainForRestore) return;
+
+        try { Cleanup(); }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(LocalizationManager.Format("Explorer.CleanupPending", Path.GetDirectoryName(folder)) +
+                Environment.NewLine + e.Message, e);
+        }
     }
 
     internal string? Rollback(Dictionary<string, string>? restoredPaths = null)
@@ -103,10 +111,18 @@ internal sealed class LocalOperationJournal : IDisposable
                         restoredPaths[key] = move.From;
                     restoredPaths[move.To] = move.From;
                 }
-                state.Moves.RemoveAt(i);
-                Save();
             }
-            catch(Exception e) { errors.Add(e.Message); }
+            catch(Exception e) { errors.Add(e.Message); continue; }
+
+            state.Moves.RemoveAt(i);
+            try { Save(); }
+            catch(Exception e)
+            {
+                // Recovery can replay one unrecorded reversal by checking move.From.
+                // A second reversal could move the same file away from that path.
+                errors.Add(e.Message);
+                break;
+            }
         }
         if(errors.Count == 0)
         {
@@ -197,12 +213,12 @@ internal sealed class LocalOperationJournal : IDisposable
         IsOwnedChild(owned, path) || string.Equals(Path.GetDirectoryName(path),
             Path.GetDirectoryName(owned), StringComparison.OrdinalIgnoreCase);
 
-    private void Save()
+    private void Save(State? snapshot = null)
     {
         string temporary = Manifest + ".new";
         using(var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(stream, state);
+            JsonSerializer.Serialize(stream, snapshot ?? state);
             stream.Flush(flushToDisk: true);
         }
         File.Move(temporary, Manifest, overwrite: true);
@@ -265,7 +281,7 @@ internal sealed class LocalOperationJournal : IDisposable
     }
 
     public void Dispose() => lease.Dispose();
-    public sealed class State
+    public sealed record State
     {
         public string Id { get; set; } = string.Empty;
         public List<string> Folders { get; set; } = [];

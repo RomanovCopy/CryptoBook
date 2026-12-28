@@ -27,6 +27,8 @@ Results are sorted by file name, then by relative path for identical names. Only
 
 When you search again, CryptoBook checks the index against the workspace if Windows has reported changes or a minute has passed since the last check. If a change is missing, try searching again in a minute.
 
+If a file was temporarily unavailable, CryptoBook tries to read it again at the next check. Close the program locking the file and search again in a minute. You do not need to edit the file.
+
 Markdown is searched as saved source, including its markup.
 
 ## Cancel and return

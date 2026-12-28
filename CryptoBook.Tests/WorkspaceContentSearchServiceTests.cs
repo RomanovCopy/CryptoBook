@@ -365,6 +365,89 @@ namespace CryptoBook.Tests
             Assert.Equal(3, extractor.ExtractCount);
         }
 
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public async Task SearchAsync_RetriesLockedFileOnNextScan(bool useClock, bool previouslyIndexed)
+        {
+            string path = Path.Combine(testDirectory, "locked.txt");
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "stable.txt"), "unrelated");
+            var clock = new SearchClock();
+            var changes = new ManualChanges();
+            var extractor = new CountingTextExtractor();
+            var validator = new CountingValidator();
+            using var index = new WorkspaceSearchIndex(validator, [extractor], CreateOptions(), clock, changes.Watch);
+            var search = new WorkspaceContentSearchService(new WorkspaceStub(testDirectory), index,
+                new ProcessorStub(), new KeyRequestStub(allowed: false));
+            if(previouslyIndexed)
+            {
+                await File.WriteAllTextAsync(path, "old");
+                Assert.Single((await search.SearchAsync("old")).Results);
+                changes.Signal();
+            }
+            await File.WriteAllTextAsync(path, "current text");
+            DateTime stamp = File.GetLastWriteTimeUtc(path);
+            int extracted = previouslyIndexed ? 2 : 1;
+            using(File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var blocked = await search.SearchAsync("old");
+                Assert.Empty(blocked.Results);
+                Assert.Equal(1, blocked.SkippedFileCount);
+                Assert.Equal(extracted, extractor.ExtractCount);
+                Assert.Equal(extracted + 1, validator.Checks);
+            }
+
+            clock.AdvanceSeconds(59);
+            var cached = await search.SearchAsync("current");
+            Assert.Empty(cached.Results);
+            Assert.Equal(1, cached.SkippedFileCount);
+            Assert.Equal(extracted + 1, validator.Checks);
+            if(useClock) clock.AdvanceSeconds(1);
+            else changes.Signal();
+            var refreshed = await search.SearchAsync("current");
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
+            Assert.Equal(0, refreshed.SkippedFileCount);
+            Assert.Equal("locked.txt", Assert.Single(refreshed.Results).Name);
+            changes.Signal();
+            Assert.Single((await search.SearchAsync("current")).Results);
+            Assert.Equal(extracted + 1, extractor.ExtractCount);
+            Assert.Equal(extracted + 2, validator.Checks);
+        }
+
+        [Fact]
+        public async Task SearchAsync_RemovesRetryOnDeletionAndSkipsUnchangedOversizedAndInvalidFiles()
+        {
+            var changes = new ManualChanges();
+            var validator = new CountingValidator();
+            var extractor = new CountingTextExtractor();
+            using var index = new WorkspaceSearchIndex(validator, [extractor, new InvalidExtractor()],
+                new WorkspaceContentSearchOptions { MaxFileSizeBytes = 16, IndexDirectory = indexDirectory },
+                new SearchClock(), changes.Watch);
+            string path = Path.Combine(testDirectory, "locked.txt");
+            await File.WriteAllTextAsync(path, "current");
+            await File.WriteAllBytesAsync(Path.Combine(testDirectory, "large.txt"), new byte[17]);
+            await File.WriteAllBytesAsync(Path.Combine(testDirectory, "damaged.bad"), [1]);
+            using(File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                for(int scan = 0; scan < 2; scan++)
+                {
+                    changes.Signal();
+                    var (update, _) = await index.SearchAsync(testDirectory, "current");
+                    Assert.Equal(3, update.SkippedFileCount);
+                    Assert.Equal(3 + scan, validator.Checks);
+                }
+            }
+            File.Delete(path);
+            changes.Signal();
+            var (afterDelete, matches) = await index.SearchAsync(testDirectory, "current");
+            Assert.Equal(2, afterDelete.SkippedFileCount);
+            Assert.Empty(matches.Results);
+            Assert.Equal(4, validator.Checks);
+            Assert.Equal(0, extractor.ExtractCount);
+        }
+
         [Fact]
         public async Task SearchAsync_SkipsUnchangedTreeUntilOneMinuteAfterLastScan()
         {
@@ -668,6 +751,24 @@ namespace CryptoBook.Tests
                 int maxResults = 200,
                 CancellationToken cancellationToken = default) =>
                 throw new NotSupportedException();
+        }
+
+        private sealed class CountingValidator: ISecureFileValidator
+        {
+            private readonly SecureFileValidator inner = new();
+            public int Checks { get; private set; }
+            public Task<bool> HasCryptoBookHeaderAsync(string filePath, CancellationToken cancellationToken = default)
+            {
+                Checks++;
+                return inner.HasCryptoBookHeaderAsync(filePath, cancellationToken);
+            }
+        }
+
+        private sealed class InvalidExtractor: IDocumentTextExtractor
+        {
+            public bool CanExtract(string extension) => extension == ".bad";
+            public Task<string> ExtractAsync(Stream content, string extension, CancellationToken cancellationToken = default) =>
+                throw new InvalidDataException();
         }
 
         private sealed class NeverEncryptedValidator: ISecureFileValidator

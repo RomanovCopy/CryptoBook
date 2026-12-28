@@ -1,4 +1,5 @@
 using CryptoBook.DTO;
+using CryptoBook.Infrastructure;
 using CryptoBook.Services;
 
 using System.IO;
@@ -145,6 +146,67 @@ public sealed class BatchRenameTests
         Assert.Equal("A", System.IO.File.ReadAllText(a));
         Assert.Equal("B", System.IO.File.ReadAllText(b));
         Assert.Equal(2, Directory.GetFiles(directory.Path).Length);
+    }
+
+    [Fact]
+    public async Task BlockedManifestReportsActualPathUntilRecovery()
+    {
+        using var directory = new TestDirectory();
+        string source = directory.File("a.txt", "original");
+        string target = Path.Combine(directory.Path, "b.txt");
+        FileStream? locked = null;
+        BatchRenameResult result;
+        try
+        {
+            result = await new BatchRenameService().RenameAsync([new(source, "b.txt")],
+                new CallbackProgress(value =>
+                {
+                    if(value == 100)
+                        locked = File.Open(Path.Combine(Assert.Single(Directory.GetDirectories(directory.Path)), "journal.json"),
+                            FileMode.Open, FileAccess.Read, FileShare.Read);
+                }));
+        }
+        finally { locked?.Dispose(); }
+
+        Assert.False(result.Success);
+        Assert.Contains(LocalizationManager.GetString("Explorer.RecoveryRequired"), result.Error);
+        string current = result.ChangedPaths[source];
+        Assert.Equal("original", File.ReadAllText(current));
+        Assert.False(File.Exists(target));
+        var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Assert.Empty(LocalOperationJournal.Recover(directory.Path, paths));
+        Assert.Equal(source, paths[current]);
+        Assert.Equal("original", File.ReadAllText(source));
+        Assert.Empty(Directory.GetDirectories(directory.Path));
+    }
+
+    [Fact]
+    public async Task CleanupFailurePreservesFinalNamesAndUndoMapping()
+    {
+        using var directory = new TestDirectory();
+        string source = directory.File("a.txt", "original");
+        string target = Path.Combine(directory.Path, "b.txt");
+        FileStream? locked = null;
+        BatchRenameResult result;
+        try
+        {
+            result = await new BatchRenameService().RenameAsync([new(source, "b.txt")],
+                new CallbackProgress(value =>
+                {
+                    if(value == 100)
+                        locked = File.Create(Path.Combine(Assert.Single(Directory.GetDirectories(directory.Path)), "busy.tmp"));
+                }));
+        }
+        finally { locked?.Dispose(); }
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal(target, result.ChangedPaths[source]);
+        Assert.Contains(LocalizationManager.Format("Explorer.CleanupPending", directory.Path), result.CleanupWarning);
+        Assert.True(LocalOperationJournal.HasRecovery(directory.Path));
+        Assert.Empty(LocalOperationJournal.Recover(directory.Path));
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.False(File.Exists(source));
+        Assert.Empty(Directory.GetDirectories(directory.Path));
     }
 
     [Fact]

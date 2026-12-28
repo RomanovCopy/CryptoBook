@@ -33,6 +33,8 @@ Für Android und andere entfernte Quellen erscheint eine separate Warnung vor en
 
 Die Schaltfläche **Vorgänge wiederherstellen** ist nur verfügbar, wenn der geöffnete Ordner ein ausstehendes Wiederherstellungsprotokoll enthält. Während der Wiederherstellung und nach erfolgreichem Abschluss ist sie deaktiviert. Protokolle werden beim Ordnerwechsel, beim Aktualisieren und nach Dateioperationen geprüft. Öffnen Sie für eine unterbrochene Übertragung den Zielordner, für Mehrfach-Umbenennen den Ordner der ersten Quelldatei. Diese Schaltfläche stellt keine Objekte aus dem Windows-Papierkorb wieder her.
 
+Wenn nach Abschluss eines Vorgangs temporäre Dateien gesperrt bleiben, geben Sie diese frei und wählen Sie **Vorgänge wiederherstellen**. Für diesen Vorgang wiederholt CryptoBook nur die Bereinigung. Verschobene und umbenannte Dateien behalten ihre neuen Pfade.
+
 Objekte, die eine frühere Version in einem benachbarten Wiederherstellungsordner aufbewahrt hat, lassen sich weiterhin über diese Schaltfläche im Ordner mit dem alten Protokoll zurückholen.
 
 ## Mit Archiven arbeiten

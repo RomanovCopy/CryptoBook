@@ -17,8 +17,10 @@ namespace CryptoBook.Services;
 public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
 {
     private const int IndexedState = 0;
-    private const int SkippedState = 1;
+    private const int OversizedState = 1;
     private const int EncryptedState = 2;
+    private const int RetryState = 3;
+    private const int InvalidContentState = 4;
     private const long EncryptedContainerOverheadAllowance = 2 * 1024 * 1024;
     private static readonly TimeSpan FullScanInterval = TimeSpan.FromMinutes(1);
 
@@ -188,12 +190,14 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
                     relativePath));
                 seen.Add(path);
 
+                long modifiedTicks = 0, length = 0;
                 try
                 {
                     var info = new FileInfo(path);
-                    long modifiedTicks = info.LastWriteTimeUtc.Ticks;
-                    long length = info.Length;
+                    modifiedTicks = info.LastWriteTimeUtc.Ticks;
+                    length = info.Length;
                     if(existing.TryGetValue(path, out CatalogEntry? current) &&
+                       current.State != RetryState &&
                        current.ModifiedTicks == modifiedTicks &&
                        current.Length == length)
                     {
@@ -207,7 +211,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
                         int state = length >
                             Options.MaxFileSizeBytes +
                             EncryptedContainerOverheadAllowance
-                            ? SkippedState
+                            ? OversizedState
                             : EncryptedState;
                         await UpsertAsync(
                             connection,
@@ -239,7 +243,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
                             extension,
                             modifiedTicks,
                             length,
-                            SkippedState,
+                            OversizedState,
                             string.Empty,
                             cancellationToken);
                         continue;
@@ -283,16 +287,23 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
                         System.Xml.XmlException or
                         System.Windows.Markup.XamlParseException)
                 {
-                    FileInfo info = new(path);
+                    // Снятие блокировки не меняет размер и время записи. Повторяем
+                    // чтение при следующей сверке, сразу убирая прежний текст из FTS.
+                    int state = exception switch
+                    {
+                        InvalidDataException or EndOfStreamException => InvalidContentState,
+                        IOException or UnauthorizedAccessException => RetryState,
+                        _ => InvalidContentState
+                    };
                     await UpsertAsync(
                         connection,
                         transaction,
                         path,
                         relativePath,
                         extension,
-                        info.Exists ? info.LastWriteTimeUtc.Ticks : 0,
-                        info.Exists ? info.Length : 0,
-                        SkippedState,
+                        modifiedTicks,
+                        length,
+                        state,
                         string.Empty,
                         cancellationToken);
                 }
@@ -339,9 +350,8 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
             connection,
             EncryptedState,
             cancellationToken);
-        int skippedFileCount = await CountByStateAsync(
+        int skippedFileCount = await CountSkippedAsync(
             connection,
-            SkippedState,
             cancellationToken);
         return new WorkspaceSearchIndexUpdateOutcome(
             encryptedFiles,
@@ -493,7 +503,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
     {
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            "SELECT path, modified_ticks, length FROM documents;";
+            "SELECT path, modified_ticks, length, state FROM documents;";
         var result = new Dictionary<string, CatalogEntry>(
             StringComparer.OrdinalIgnoreCase);
         await using SqliteDataReader reader =
@@ -502,7 +512,8 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         {
             result[reader.GetString(0)] = new CatalogEntry(
                 reader.GetInt64(1),
-                reader.GetInt64(2));
+                reader.GetInt64(2),
+                reader.GetInt32(3));
         }
         return result;
     }
@@ -579,15 +590,16 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         return result;
     }
 
-    private static async Task<int> CountByStateAsync(
+    private static async Task<int> CountSkippedAsync(
         SqliteConnection connection,
-        int state,
         CancellationToken cancellationToken)
     {
         await using SqliteCommand command = connection.CreateCommand();
         command.CommandText =
-            "SELECT COUNT(*) FROM documents WHERE state = $state;";
-        command.Parameters.AddWithValue("$state", state);
+            "SELECT COUNT(*) FROM documents WHERE state IN ($oversized, $invalid, $retry);";
+        command.Parameters.AddWithValue("$oversized", OversizedState);
+        command.Parameters.AddWithValue("$invalid", InvalidContentState);
+        command.Parameters.AddWithValue("$retry", RetryState);
         object? value = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToInt32(value, System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -651,5 +663,5 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         activeConnection = null;
     }
 
-    private sealed record CatalogEntry(long ModifiedTicks, long Length);
+    private sealed record CatalogEntry(long ModifiedTicks, long Length, int State);
 }

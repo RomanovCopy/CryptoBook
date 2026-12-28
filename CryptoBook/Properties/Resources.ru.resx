@@ -1409,7 +1409,8 @@
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Восстановить операции</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Восстановить прерванные локальные передачи и переименования по журналам в этой папке? Занятые имена не перезаписываются. Недавно удалённые файлы возвращаются через корзину Windows.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Восстановление завершено. Существующие файлы не перезаписывались.</value></data>
-  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Некоторые файлы не удалось вернуть. Закройте использующие их программы или освободите исходные имена, затем нажмите «Восстановить файлы» в папке с этим журналом:</value></data>
+  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Некоторые файлы не удалось вернуть. Закройте использующие их программы или освободите исходные имена, затем нажмите «Восстановить операции» в папке с этим журналом:</value></data>
+  <data name="Explorer.CleanupPending" xml:space="preserve"><value>Операция завершена. Закройте программы, которые используют временные файлы, и нажмите «Восстановить операции» в папке «{0}». Для этой операции повторится только очистка.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>Не удалось проверить копию; исходный объект сохранён.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Не удалось переместить объект в корзину Windows. Безвозвратное удаление не выполнялось.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Часть объектов уже перемещена в корзину Windows до отмены. Для их возврата используйте корзину.</value></data>

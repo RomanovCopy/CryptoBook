@@ -2276,7 +2276,8 @@
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Відновити операції</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Відновити перервані локальні передавання та перейменування за журналами в цій папці? Зайняті імена не перезаписуються. Нещодавно видалені файли повертаються через кошик Windows.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Відновлення завершено. Наявні файли не перезаписувалися.</value></data>
-  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Деякі файли не вдалося повернути. Закрийте програми, що їх використовують, або звільніть початкові імена, а потім натисніть «Відновити файли» в папці з цим журналом:</value></data>
+  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Деякі файли не вдалося повернути. Закрийте програми, що їх використовують, або звільніть початкові імена, а потім натисніть «Відновити операції» в папці з цим журналом:</value></data>
+  <data name="Explorer.CleanupPending" xml:space="preserve"><value>Операцію завершено. Закрийте програми, які використовують тимчасові файли, і натисніть «Відновити операції» в папці «{0}». Для цієї операції повториться лише очищення.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>Не вдалося перевірити копію; початковий об’єкт збережено.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Не вдалося перемістити об’єкт до кошика Windows. Незворотне видалення не виконувалося.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Частину об’єктів уже переміщено до кошика Windows до скасування. Для їх повернення використовуйте кошик.</value></data>

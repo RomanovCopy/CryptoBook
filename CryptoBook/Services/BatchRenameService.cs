@@ -123,10 +123,14 @@ public sealed class BatchRenameService: IBatchRenameService
             journal.Complete();
             return new(true, false, null, Changes(states));
         }
+        catch(Exception exception) when(journal?.IsCommitted == true)
+        {
+            return new(true, false, null, Changes(states)) { CleanupWarning = exception.Message };
+        }
         catch(Exception exception)
         {
             var errors = new List<string>();
-            if(journal is not null && !journal.IsCommitted && journal.Rollback() is { } recoveryError)
+            if(journal?.Rollback() is { } recoveryError)
                 errors.Add(recoveryError);
             foreach(var state in states)
                 state.CurrentPath = new[] { state.Entry.SourcePath, state.TemporaryPath, state.Entry.TargetPath }
