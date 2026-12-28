@@ -63,17 +63,12 @@ public sealed class WorkspaceContentSearchService: IWorkspaceContentSearchServic
                 LocalizationManager.GetString("Workspace.NotSelected"));
         }
         root = Path.GetFullPath(root);
-        if(!Directory.Exists(root))
-        {
-            throw new DirectoryNotFoundException(
-                LocalizationManager.Format(
-                    "Workspace.DirectoryNotFound",
-                    root));
-        }
 
+        // Индекс проверяет папку в фоне. После await запрос ключа остаётся на потоке окна.
         var (update, matches) = await searchIndex
             .SearchAsync(root, normalizedQuery, progress, cancellationToken);
 
+        cancellationToken.ThrowIfCancellationRequested();
         WorkspaceContentSearchOptions options = searchIndex.Options;
         int skippedEncryptedFileCount = 0;
         if(update.EncryptedFiles.Count > 0)

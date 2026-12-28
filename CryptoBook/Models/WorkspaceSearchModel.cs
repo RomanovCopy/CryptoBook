@@ -2,6 +2,8 @@ using CryptoBook.DTO;
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
 
+using System.Windows.Threading;
+
 namespace CryptoBook.Models
 {
     public sealed class WorkspaceSearchModel: ViewModelBase
@@ -17,6 +19,7 @@ namespace CryptoBook.Models
         private string searchStatus = string.Empty;
         private string currentFile = string.Empty;
         private bool isSearching;
+        private DispatcherTimer? progressTimer;
 
         public WorkspaceSearchModel(
             IWorkspaceContentSearchService searchService,
@@ -80,13 +83,24 @@ namespace CryptoBook.Models
                 "Workspace.ContentSearch.InProgress");
             CurrentFile = string.Empty;
 
-            var progress = new CallbackProgress<WorkspaceContentSearchProgress>(item =>
+            // Рабочий поток заменяет один снимок. В очередь WPF не попадает
+            // отдельный вызов для каждого файла, даже если диспетчер занят.
+            var progress = new SearchProgress();
+            var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100),
+                DispatcherPriority.Background, PublishProgress, Dispatcher.CurrentDispatcher);
+            progressTimer = timer;
+
+            void PublishProgress(object? sender, EventArgs args)
             {
+                if(sender != progressTimer || cancellationToken.IsCancellationRequested ||
+                   progress.TakeLatest() is not { } item)
+                    return;
+
                 CurrentFile = item.CurrentRelativePath;
                 SearchStatus = LocalizationManager.Format(
                     "Workspace.ContentSearch.FilesProcessed",
                     item.ProcessedFileCount);
-            });
+            }
 
             try
             {
@@ -95,22 +109,27 @@ namespace CryptoBook.Models
                         SearchQuery,
                         progress,
                         cancellationToken);
+                if(progressTimer != timer)
+                    return;
+                cancellationToken.ThrowIfCancellationRequested();
                 SearchResults = outcome.Results;
                 SearchStatus = CreateStatus(outcome);
             }
             catch(OperationCanceledException)
             {
-                SearchStatus = LocalizationManager.GetString(
-                    "Workspace.ContentSearch.Cancelled");
+                if(progressTimer == timer)
+                    SearchStatus = LocalizationManager.GetString(
+                        "Workspace.ContentSearch.Cancelled");
             }
             catch(Exception exception)
             {
-                SearchStatus = exception.Message;
+                if(progressTimer == timer)
+                    SearchStatus = exception.Message;
             }
             finally
             {
-                CurrentFile = string.Empty;
-                IsSearching = false;
+                if(progressTimer == timer)
+                    EndSearch();
             }
         }
 
@@ -197,10 +216,18 @@ namespace CryptoBook.Models
 
         public void Clear()
         {
+            EndSearch();
             SearchResults = Array.Empty<WorkspaceContentSearchResult>();
             SearchQuery = string.Empty;
             SearchStatus = string.Empty;
+        }
+
+        private void EndSearch()
+        {
+            progressTimer?.Stop();
+            progressTimer = null;
             CurrentFile = string.Empty;
+            IsSearching = false;
         }
 
         public void Close()
@@ -242,13 +269,15 @@ namespace CryptoBook.Models
             return status;
         }
 
-        private sealed class CallbackProgress<T>(Action<T> callback):
-            IProgress<T>
+        private sealed class SearchProgress: IProgress<WorkspaceContentSearchProgress>
         {
-            private readonly Action<T> callbackAction = callback ??
-                throw new ArgumentNullException(nameof(callback));
+            private WorkspaceContentSearchProgress? latest;
 
-            public void Report(T value) => callbackAction(value);
+            public void Report(WorkspaceContentSearchProgress value) =>
+                Volatile.Write(ref latest, value);
+
+            public WorkspaceContentSearchProgress? TakeLatest() =>
+                Interlocked.Exchange(ref latest, null);
         }
     }
 }

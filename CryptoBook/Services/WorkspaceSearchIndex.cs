@@ -1,4 +1,5 @@
 using CryptoBook.DTO;
+using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
 using CryptoBook.Security;
 
@@ -72,11 +73,20 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
     public IDocumentTextExtractor? FindExtractor(string extension) =>
         extractors.FirstOrDefault(extractor => extractor.CanExtract(extension));
 
-    public async Task<(WorkspaceSearchIndexUpdateOutcome Update, WorkspaceSearchMatches Matches)> SearchAsync(
+    public Task<(WorkspaceSearchIndexUpdateOutcome Update, WorkspaceSearchMatches Matches)> SearchAsync(
         string workspaceRoot,
         string query,
         IProgress<WorkspaceContentSearchProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        // Метаданные дерева и SQLite (включая его Async-методы) читаются синхронно.
+        // Переключаемся один раз, до первого обращения к файловой системе.
+        Task.Run(() => SearchCoreAsync(workspaceRoot, query, progress, cancellationToken), cancellationToken);
+
+    private async Task<(WorkspaceSearchIndexUpdateOutcome Update, WorkspaceSearchMatches Matches)> SearchCoreAsync(
+        string workspaceRoot,
+        string query,
+        IProgress<WorkspaceContentSearchProgress>? progress,
+        CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workspaceRoot);
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRoot));
@@ -87,7 +97,8 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             var directory = new DirectoryInfo(root);
             if(!directory.Exists)
-                throw new DirectoryNotFoundException(root);
+                throw new DirectoryNotFoundException(
+                    LocalizationManager.Format("Workspace.DirectoryNotFound", workspaceRoot));
             // Создание и удаление в корне могут изменить его метку раньше сигнала Windows.
             // DirectoryInfo уже получил метаданные при проверке Exists.
             DateTime rootWriteTimeUtc = directory.LastWriteTimeUtc;
@@ -95,16 +106,12 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
                 RemoveLegacyIndexes();
             SqliteConnection connection = await GetConnectionAsync(root, cancellationToken);
 
-            // SQLite читает синхронно. Оба чтения выполняем вне потока WPF под тем же gate.
-            Task<WorkspaceSearchMatches> ReadAsync() => Task.Run(
-                () => ReadMatches(connection, query, cancellationToken), cancellationToken);
-
             if(lastUpdate is not null && activeRootId is not null &&
                lastRootWriteTimeUtc == rootWriteTimeUtc &&
                timeProvider.GetElapsedTime(lastScanTimestamp) < FullScanInterval &&
                notification?.IsUnchanged == true)
             {
-                var cached = await ReadAsync();
+                var cached = ReadMatches(connection, query, cancellationToken);
                 // Сигнал Windows мог прийти, пока SQLite искал в предыдущем снимке.
                 if(notification.IsUnchanged)
                     return (lastUpdate, cached);
@@ -117,7 +124,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
             lastUpdate = await UpdateIndexAsync(connection, root, progress, cancellationToken);
             lastRootWriteTimeUtc = rootWriteTimeUtc;
             lastScanTimestamp = timeProvider.GetTimestamp();
-            return (lastUpdate, await ReadAsync().ConfigureAwait(false));
+            return (lastUpdate, ReadMatches(connection, query, cancellationToken));
         }
         finally
         {
@@ -364,6 +371,7 @@ public sealed class WorkspaceSearchIndex: IWorkspaceSearchIndex, IDisposable
         string query,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using SqliteCommand command = connection.CreateCommand();
         if(query.Length >= 3 && query.EnumerateRunes().Skip(2).Any())
         {

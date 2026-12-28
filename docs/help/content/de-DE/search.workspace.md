@@ -21,6 +21,8 @@ Unterstützt werden TXT, LOG, MD, CS, XAML, JSON, XML, RTF und XamlPackage. PDF 
 
 ## Ergebnis prüfen
 
+Bei längeren Suchen aktualisiert CryptoBook den Zähler und den aktuellen Dateinamen in regelmäßigen Abständen. Zwischen zwei Aktualisierungen kann CryptoBook mehrere Dateien prüfen.
+
 Jede passende Datei erscheint einmal. Geschützte Dateien sind gekennzeichnet. Bei vorhandenen geschützten Dateien wird ein Schlüssel angefordert; Abbrechen überspringt sie. Geschützte Inhalte werden im Arbeitsspeicher durchsucht und nicht im Suchindex gespeichert.
 
 Die Ergebnisse sind nach Dateinamen und bei gleichen Namen nach relativem Pfad sortiert. Angezeigt werden die ersten 200 Dateien in dieser Reihenfolge.

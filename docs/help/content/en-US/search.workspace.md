@@ -21,6 +21,8 @@ Supported formats are TXT, LOG, MD, CS, XAML, JSON, XML, RTF and XamlPackage. PD
 
 ## Check the result
 
+During a long search, the file count and current file name update periodically. CryptoBook may check several files between updates.
+
 Each matching file has one result card. Protected files have a separate label. When protected files exist, a key is requested; cancelling skips them. Protected content is searched in memory and is not saved in the search index.
 
 Results are sorted by file name, then by relative path for identical names. Only the first 200 files in this order are shown.

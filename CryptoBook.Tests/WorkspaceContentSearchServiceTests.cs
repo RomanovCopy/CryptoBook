@@ -1,8 +1,10 @@
 using CryptoBook.DTO;
 using CryptoBook.FileTemplates;
+using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
 using CryptoBook.Security;
 using CryptoBook.Services;
+using CryptoBook.ViewModels;
 
 using System.IO;
 using System.IO.Compression;
@@ -13,7 +15,7 @@ using Xunit;
 
 namespace CryptoBook.Tests
 {
-    public sealed class WorkspaceContentSearchServiceTests: IDisposable
+    public sealed partial class WorkspaceContentSearchServiceTests: IDisposable
     {
         private readonly string testDirectory = Path.Combine(
             Path.GetTempPath(),
@@ -177,42 +179,55 @@ namespace CryptoBook.Tests
                 matches.Results.Select(item => item.FullPath));
         }
 
-        [StaFact]
-        public async Task SearchAsync_ExtractsVisibleTextFromRtfDocument()
+        [WpfTheory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task SearchAsync_ExtractsVisibleTextFromRtfDocument(bool encrypted)
         {
-            await File.WriteAllTextAsync(
-                Path.Combine(testDirectory, "formatted.rtf"),
-                @"{\rtf1\ansi Visible \b needle\b0  text}",
-                Encoding.ASCII);
-            var dispatcher = new ImmediateDispatcherService();
+            using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
+            var processor = CreateProcessor(key);
+            byte[] rtf = Encoding.ASCII.GetBytes(@"{\rtf1\ansi Visible \b needle\b0  text}");
+            if(encrypted)
+            {
+                using var input = new MemoryStream(rtf);
+                await processor.EncryptStreamAsync(input, ".rtf", Path.Combine(testDirectory, "formatted.cbook"));
+            }
+            else
+                await File.WriteAllBytesAsync(Path.Combine(testDirectory, "formatted.rtf"), rtf);
+
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
             var templateRegistry = new FileTemplateRegistry(
                 [new RichTextFileTemplate()]);
             var handlerRegistry = new DocumentFormatHandlerRegistry(
                 [new RtfDocumentFormatHandler(dispatcher)]);
-            var validator = new NeverEncryptedValidator();
-            var options = CreateOptions();
             using var index = new WorkspaceSearchIndex(
-                validator,
+                new SecureFileValidator(),
                 [new FlowDocumentTextExtractor(
                     handlerRegistry,
                     templateRegistry,
                     dispatcher)],
-                options);
+                CreateOptions());
             var service = new WorkspaceContentSearchService(
                 new WorkspaceStub(testDirectory),
                 index,
-                new ProcessorStub(),
-                new KeyRequestStub(allowed: false));
+                processor,
+                new KeyRequestStub(allowed: true));
 
             WorkspaceContentSearchOutcome outcome =
                 await service.SearchAsync("needle");
 
             WorkspaceContentSearchResult result =
                 Assert.Single(outcome.Results);
+            Assert.Equal(encrypted, result.IsEncrypted);
             Assert.Contains("Visible needle text", result.Snippet);
+            if(encrypted)
+            {
+                var (_, indexed) = await index.SearchAsync(testDirectory, "needle");
+                Assert.Empty(indexed.Results);
+            }
         }
 
-        [Fact]
+        [WpfFact]
         public async Task SearchAsync_RequestsKeyOnceAndSearchesEncryptedStreams()
         {
             string first = Path.Combine(testDirectory, "first.cbook");
@@ -236,6 +251,7 @@ namespace CryptoBook.Tests
             Assert.Equal(2, outcome.Results.Count);
             Assert.All(outcome.Results, result => Assert.True(result.IsEncrypted));
             Assert.Equal(1, keyRequest.RequestCount);
+            Assert.Equal(Environment.CurrentManagedThreadId, keyRequest.RequestThread);
             Assert.Equal(2, processor.DecryptCount);
             Assert.Equal(0, outcome.SkippedEncryptedFileCount);
         }
@@ -253,13 +269,7 @@ namespace CryptoBook.Tests
                 [new PlainTextDocumentTextExtractor(), new FlowDocumentTextExtractor(formatHandlers, templates, dispatcher)],
                 CreateOptions());
             using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
-            key.SetKey("Synthetic-Package-Test9+");
-            var processor = new SecureFileProcessor(
-                new SecureFileV2Codec(key, new SecureFileV2Options
-                {
-                    KeyDerivation = new KeyDerivationParameters(1, 8 * 1024, 1, 32)
-                }),
-                new LegacySecureFileCodec(key));
+            var processor = CreateProcessor(key);
             var search = new WorkspaceContentSearchService(
                 new WorkspaceStub(testDirectory), index, processor, new KeyRequestStub(allowed: true));
 
@@ -309,6 +319,52 @@ namespace CryptoBook.Tests
             Assert.Equal(2, outcome.SkippedEncryptedFileCount);
             Assert.Equal(1, keyRequest.RequestCount);
             Assert.Equal(0, processor.DecryptCount);
+        }
+
+        [Fact]
+        public async Task SearchAsync_MissingWorkspaceKeepsLocalizedError()
+        {
+            Directory.Delete(testDirectory);
+            var service = CreateService(new NeverEncryptedValidator(), new ProcessorStub(),
+                new KeyRequestStub(allowed: false));
+            var exception = await Assert.ThrowsAsync<DirectoryNotFoundException>(() =>
+                service.SearchAsync("needle"));
+            Assert.Equal(LocalizationManager.Format("Workspace.DirectoryNotFound", testDirectory),
+                exception.Message);
+        }
+
+        [WpfFact]
+        public async Task SearchAsync_DispatcherCancelsDuringBlockedScanAndNextSearchSucceeds()
+        {
+            await File.WriteAllTextAsync(Path.Combine(testDirectory, "a.txt"), "needle");
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            var extractor = new CountingTextExtractor();
+            using var index = new WorkspaceSearchIndex(new NeverEncryptedValidator(), [extractor], CreateOptions());
+            var service = new WorkspaceContentSearchService(new WorkspaceStub(testDirectory), index,
+                new ProcessorStub(), new KeyRequestStub(allowed: false));
+            var model = WorkspaceSearchModelTests.CreateModel(service);
+            var viewModel = new WorkspaceSearchViewModel(model);
+            var command = Assert.IsAssignableFrom<IAsyncCommand>(viewModel.Search);
+            using var cancelled = new ManualResetEventSlim();
+            bool cancelledDuringScan = false;
+            extractor.OnVisit = () =>
+            {
+                _ = dispatcher.InvokeAsync(() =>
+                {
+                    viewModel.CancelSearch.Execute(null);
+                    cancelled.Set();
+                }, DispatcherPriority.Input);
+                // Ограничиваем ожидание, чтобы при регрессии не заблокировать сам тест.
+                cancelledDuringScan = cancelled.Wait(TimeSpan.FromSeconds(3));
+            };
+
+            await command.ExecuteAsync();
+            Assert.True(cancelledDuringScan);
+            Assert.Empty(model.CurrentFile);
+            Assert.Equal(LocalizationManager.GetString("Workspace.ContentSearch.Cancelled"), model.SearchStatus);
+            extractor.OnVisit = null;
+            await command.ExecuteAsync();
+            Assert.Single(model.SearchResults);
         }
 
         [Fact]
@@ -647,6 +703,17 @@ namespace CryptoBook.Tests
             Assert.Equal(unrelatedPath, Assert.Single(Directory.EnumerateFiles(indexDirectory)));
         }
 
+        private static SecureFileProcessor CreateProcessor(IKeyProvider key)
+        {
+            key.SetKey("Synthetic-Package-Test9+");
+            return new SecureFileProcessor(
+                new SecureFileV2Codec(key, new SecureFileV2Options
+                {
+                    KeyDerivation = new KeyDerivationParameters(1, 8 * 1024, 1, 32)
+                }),
+                new LegacySecureFileCodec(key));
+        }
+
         private WorkspaceContentSearchService CreateService(
             ISecureFileValidator validator,
             ISecureFileProcessor processor,
@@ -726,8 +793,12 @@ namespace CryptoBook.Tests
         {
             private readonly PlainTextDocumentTextExtractor inner = new();
             public int ExtractCount { get; private set; }
-            public bool CanExtract(string extension) =>
-                inner.CanExtract(extension);
+            public Action? OnVisit { get; set; }
+            public bool CanExtract(string extension)
+            {
+                OnVisit?.Invoke();
+                return inner.CanExtract(extension);
+            }
             public async Task<string> ExtractAsync(
                 Stream source,
                 string extension,
@@ -799,10 +870,12 @@ namespace CryptoBook.Tests
             IEncryptionKeyRequestService
         {
             public int RequestCount { get; private set; }
+            public int RequestThread { get; private set; }
 
             public bool EnsureKeyAvailable()
             {
                 RequestCount++;
+                RequestThread = Environment.CurrentManagedThreadId;
                 return allowed;
             }
         }
@@ -861,24 +934,6 @@ namespace CryptoBook.Tests
                     inputFile,
                     progress,
                     cancellationToken)).Content;
-        }
-
-        private sealed class ImmediateDispatcherService: IDispatcherService
-        {
-            public bool CheckAccess() => true;
-            public void Invoke(Action action) => action();
-            public void BeginInvoke(Action action) => action();
-            public Task InvokeAsync(
-                Action action,
-                DispatcherPriority priority = DispatcherPriority.Background)
-            {
-                action();
-                return Task.CompletedTask;
-            }
-            public Task<T> InvokeAsync<T>(
-                Func<T> func,
-                DispatcherPriority priority = DispatcherPriority.Background) =>
-                Task.FromResult(func());
         }
     }
 }
