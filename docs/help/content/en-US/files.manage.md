@@ -33,6 +33,10 @@ Android and other remote sources show a separate permanent-deletion warning. In 
 
 The **Restore operations** toolbar button is available only when the open folder contains a pending recovery journal. It is disabled while restoring and after successful completion. Journals are checked when navigating, refreshing the list and completing a file operation. For an interrupted transfer, open the destination folder; for multi-rename, open the first source file's folder. This button does not return objects from the Windows Recycle Bin.
 
+If an operation finished while temporary files were locked, release those files and select **Restore operations**. For this operation, CryptoBook retries only the cleanup. Moved and renamed files stay in their new locations.
+
+If CryptoBook cannot read a log or match it to the saved files, it leaves the folder intact and explains the problem when you select **Restore operations**. Keep the hidden `.cryptobook-operation-*` folders. Complete recovery before returning to an older version. Earlier versions cannot restore interrupted operations recorded in the new format.
+
 Objects retained in a sibling recovery folder by a previous build can still be returned with this button from the folder containing their old journal.
 
 ## Working with archives

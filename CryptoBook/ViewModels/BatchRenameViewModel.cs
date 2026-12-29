@@ -183,7 +183,7 @@ public sealed class BatchRenameViewModel: ViewModelBase, IViewModel, IWindowWith
                 completed = !undo;
                 undoPlan = undo ? null : result.ChangedPaths.Select(p =>
                     new BatchRenameEntry(p.Value, Path.GetFileName(p.Key))).ToArray();
-                Status = BatchRenamePattern.Text(undo ? "Undone" : "Done");
+                Status = result.CleanupWarning ?? BatchRenamePattern.Text(undo ? "Undone" : "Done");
             }
             else
             {

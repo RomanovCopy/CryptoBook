@@ -1,12 +1,10 @@
 using CryptoBook.Interfaces;
-using CryptoBook.Security;
 using CryptoBook.Services;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using TextBox = System.Windows.Controls.TextBox;
-using DataFormats = System.Windows.DataFormats;
 
 namespace CryptoBook.AI;
 
@@ -21,15 +19,17 @@ public sealed class AiEditorContext : IDisposable
     private readonly IRichTextBoxService richText;
     private readonly IMarkdownDocumentState markdown;
     private readonly IDocumentSession session;
+    private readonly MarkdownDocumentConverter converter;
     private IPageNavigationService navigation;
     private TextBox? sourceEditor;
     private bool disposed;
     public event EventHandler? Changed;
 
     public AiEditorContext(IRichTextBoxService richText, IMarkdownDocumentState markdown,
-        IDocumentSession session, IPageNavigationService navigation)
+        IDocumentSession session, IPageNavigationService navigation, MarkdownDocumentConverter? converter = null)
     {
         this.richText = richText; this.markdown = markdown; this.session = session; this.navigation = navigation;
+        this.converter = converter ?? new MarkdownDocumentConverter(new MarkdownFlowDocumentRenderer());
         richText.Service.SelectionChanged += OnSelectionChanged;
         richText.Service.IsVisibleChanged += OnVisibilityChanged;
         session.PropertyChanged += OnStateChanged;
@@ -99,22 +99,9 @@ public sealed class AiEditorContext : IDisposable
                    range.Text != text || (replace && string.IsNullOrEmpty(text))) return false;
                 // Render an independent fragment once. Later edits belong to
                 // the rich-text document and are never rebuilt from AI source.
-                var fragment = new MarkdownFlowDocumentRenderer().Render(answer, null);
-                AiDocumentFragmentFormatter.Apply(fragment, document);
-                using var stream = new SensitiveMemoryStream();
-                var lastBlock = fragment.Blocks.LastBlock!;
-                var end = lastBlock is Paragraph ? lastBlock.ContentEnd : lastBlock.ElementEnd;
-                new TextRange(fragment.ContentStart, end).Save(stream, DataFormats.XamlPackage, true);
-                stream.Position = 0;
-                richText.BeginChange();
-                try
-                {
-                    var target = replace ? range : new TextRange(range.End, range.End);
-                    target.Load(stream, DataFormats.XamlPackage);
-                    richText.Selection.Select(target.End, target.End);
-                }
-                finally { richText.EndChange(); }
-                richText.Focus();
+                var fragment = converter.CreateFragment(answer, document);
+                var target = replace ? range : new TextRange(range.End, range.End);
+                MarkdownDocumentConverter.Insert(richText, target, fragment);
                 return true;
             });
     }

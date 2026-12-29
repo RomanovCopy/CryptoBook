@@ -2,6 +2,7 @@ using CryptoBook.DTO;
 using CryptoBook.Interfaces;
 
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace CryptoBook.Services;
 
@@ -9,38 +10,63 @@ namespace CryptoBook.Services;
 public sealed class ExplorerRefreshService(IFileManagerService files, IStorageFacade storage,
     IFileOperationCoordinator operations)
 {
+    // Two window scopes can share a tree node. Serialize the read and its publication
+    // for that collection only, without retaining nodes after their windows close.
+    private static readonly ConditionalWeakTable<IContainerSystemItem, SemaphoreSlim> Updates = new();
+
     internal string ItemComparisonKey(ISystemItem item) => storage.GetComparisonKey(item.Location);
 
     internal async Task<bool> HasPendingRecoveryAsync(string directory, CancellationToken token) =>
         !string.IsNullOrWhiteSpace(directory) && storage.Resolve(directory).IsLocal &&
         await operations.HasRecoveryAsync(directory, token);
 
-    internal async Task EnsureLoadedAsync(
-        IContainerSystemItem container, bool includeHidden, CancellationToken token)
-    {
-        if(container.IsLoaded)
-            return;
+    internal Task EnsureLoadedAsync(
+        IContainerSystemItem container, bool includeHidden, CancellationToken token) =>
+        container.IsLoaded ? Task.CompletedTask : LoadAsync(container, includeHidden, refresh: false, token);
 
-        var children = await BrowseAsync(container, includeHidden, token);
-        FileOperationResult result = await container.AddChildAsync(children, ItemComparisonKey, token);
-        if(!result.Success)
+    internal Task RefreshAsync(
+        IContainerSystemItem container, bool includeHidden, CancellationToken token) =>
+        LoadAsync(container, includeHidden, refresh: true, token);
+
+    private async Task LoadAsync(
+        IContainerSystemItem container, bool includeHidden, bool refresh, CancellationToken token)
+    {
+        var gate = Updates.GetValue(container, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(token);
+        try
         {
-            // Monitoring can add some of the same entries while the provider is enumerating.
-            var existing = container.Children.Select(ItemComparisonKey).ToHashSet(StringComparer.Ordinal);
-            if(!children.All(item => existing.Contains(ItemComparisonKey(item))))
-                throw new IOException(result.ErrorMessage);
+            if(refresh)
+            {
+                await container.FlushMonitoringAsync(token);
+                var children = await BrowseAsync(container, includeHidden, token);
+                await container.SyncCollectionsAsync(children, ItemComparisonKey, UpdateSystemItem, token);
+                container.IsLoaded = true;
+                await container.FlushMonitoringAsync(token);
+            }
+            else if(!container.IsLoaded)
+            {
+                var children = await BrowseAsync(container, includeHidden, token);
+                await AddChildrenAsync(container, children, token);
+                container.IsLoaded = true;
+            }
         }
-        container.IsLoaded = true;
+        finally
+        {
+            gate.Release();
+        }
     }
 
-    internal async Task RefreshAsync(
-        IContainerSystemItem container, bool includeHidden, CancellationToken token)
+    private async Task AddChildrenAsync(
+        IContainerSystemItem container, List<ISystemItem> children, CancellationToken token)
     {
-        await container.FlushMonitoringAsync(token);
-        var children = await BrowseAsync(container, includeHidden, token);
-        await container.SyncCollectionsAsync(children, ItemComparisonKey, UpdateSystemItem, token);
-        container.IsLoaded = true;
-        await container.FlushMonitoringAsync(token);
+        FileOperationResult result = await container.AddChildAsync(children, ItemComparisonKey, token);
+        if(result.Success)
+            return;
+
+        // Monitoring can add some of the same entries while the provider is enumerating.
+        var existing = container.Children.Select(ItemComparisonKey).ToHashSet(StringComparer.Ordinal);
+        if(!children.All(item => existing.Contains(ItemComparisonKey(item))))
+            throw new IOException(result.ErrorMessage);
     }
 
     private async Task<List<ISystemItem>> BrowseAsync(

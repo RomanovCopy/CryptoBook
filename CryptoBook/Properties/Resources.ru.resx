@@ -200,7 +200,7 @@
   <data name="Activation.OpenErrorTitle" xml:space="preserve"><value>Не удалось открыть файл</value></data>
   <data name="Activation.InvalidPath" xml:space="preserve"><value>Путь «{0}» задан неверно.</value></data>
   <data name="Activation.FileUnavailable" xml:space="preserve"><value>Файл «{0}» не существует или недоступен.</value></data>
-  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>Формат файла «{0}» не поддерживается. Из Windows CryptoBook открывает файлы .cbook и .cbox.</value></data>
+  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>Формат файла «{0}» не поддерживается. Из Windows CryptoBook открывает файлы .cbook, .cbox и .md.</value></data>
   <data name="Activation.OpenFailed" xml:space="preserve"><value>Не удалось открыть «{0}».{1}</value></data>
   <data name="Common.Browse" xml:space="preserve"><value>Выбрать...</value></data>
   <data name="Common.Close" xml:space="preserve"><value>Закрыть</value></data>
@@ -1409,7 +1409,11 @@
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Восстановить операции</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Восстановить прерванные локальные передачи и переименования по журналам в этой папке? Занятые имена не перезаписываются. Недавно удалённые файлы возвращаются через корзину Windows.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Восстановление завершено. Существующие файлы не перезаписывались.</value></data>
-  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Некоторые файлы не удалось вернуть. Закройте использующие их программы или освободите исходные имена, затем нажмите «Восстановить файлы» в папке с этим журналом:</value></data>
+  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Некоторые файлы не удалось вернуть. Закройте использующие их программы или освободите исходные имена, затем нажмите «Восстановить операции» в папке с этим журналом:</value></data>
+  <data name="Explorer.CleanupPending" xml:space="preserve"><value>Операция завершена. Закройте программы, которые используют временные файлы, и нажмите «Восстановить операции» в папке «{0}». Для этой операции повторится только очистка.</value></data>
+  <data name="Explorer.InvalidJournal" xml:space="preserve"><value>Журнал восстановления повреждён или имеет неизвестный формат. Файлы и журнал оставлены на месте. Сохраните скрытую папку и проверьте, в какой версии создан журнал.</value></data>
+  <data name="Explorer.IncompleteJournal" xml:space="preserve"><value>Последняя запись не завершена. Часть файлов не удалось сопоставить с журналом. Сохраните скрытую папку со всем содержимым.</value></data>
+  <data name="Explorer.JournalWriteFailed" xml:space="preserve"><value>Не удалось завершить запись журнала. Перед повторным восстановлением проверьте свободное место на диске.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>Не удалось проверить копию; исходный объект сохранён.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Не удалось переместить объект в корзину Windows. Безвозвратное удаление не выполнялось.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Часть объектов уже перемещена в корзину Windows до отмены. Для их возврата используйте корзину.</value></data>
@@ -1624,4 +1628,11 @@
   <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Удалить с этого вопроса</value></data>
   <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Сообщения после этого вопроса будут удалены. Вопросы — {0}, ответы — {1}. Отправить исправленный вопрос?</value></data>
   <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Удалить этот вопрос и всю переписку после него? Вопросы — {0}, ответы — {1}.</value></data>
+  <data name="Markdown.OpenInMainEditor" xml:space="preserve"><value>Открыть в основном редакторе</value></data>
+  <data name="Markdown.Insert" xml:space="preserve"><value>Вставить из Markdown</value></data>
+  <data name="Markdown.InsertHint" xml:space="preserve"><value>Вставить оформленное содержимое файла Markdown в позицию курсора</value></data>
+  <data name="Markdown.Import" xml:space="preserve"><value>Импорт Markdown</value></data>
+  <data name="Markdown.ImportError" xml:space="preserve"><value>Не удалось импортировать Markdown</value></data>
+  <data name="Markdown.InvalidSource" xml:space="preserve"><value>Выберите незашифрованный файл Markdown (.md).</value></data>
+  <data name="Markdown.CopyFormats" xml:space="preserve"><value>Сохраните оформленную копию в формате .XamlPackage или .cbook.</value></data>
 </root>

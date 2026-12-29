@@ -608,6 +608,16 @@ namespace CryptoBook.ViewModels
                 _windowManager.CloseWindow(WindowId);
         }
 
+        public ICommand OpenMarkdownCopyCommand => _openMarkdownCopyCommand ??= FileCommand(
+            async (parameter, token) =>
+            {
+                if(_selection.GetMarkdownFile(parameter) is { } file &&
+                   await _open.OpenMarkdownCopyAsync(file, token) && !_isClosed && !token.IsCancellationRequested)
+                    _windowManager.CloseWindow(WindowId);
+            },
+            parameter => !IsPickerMode && _selection.GetMarkdownFile(parameter) is not null, "Explorer.FileOpenError");
+        private AsyncRelayCommand? _openMarkdownCopyCommand;
+
         public ICommand OpenWithCommand => _openWithCommand ??= FileCommand(
             (parameter, token) => _selection.GetOpenWithFile(parameter) is { } file
                 ? _open.OpenWithAsync(file, token) : Task.CompletedTask,

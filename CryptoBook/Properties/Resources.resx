@@ -200,7 +200,7 @@
   <data name="Activation.OpenErrorTitle" xml:space="preserve"><value>Could not open file</value></data>
   <data name="Activation.InvalidPath" xml:space="preserve"><value>The path “{0}” is invalid.</value></data>
   <data name="Activation.FileUnavailable" xml:space="preserve"><value>The file “{0}” does not exist or is unavailable.</value></data>
-  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>The file “{0}” has an unsupported format. CryptoBook can open .cbook and .cbox files from Windows.</value></data>
+  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>The file “{0}” has an unsupported format. CryptoBook can open .cbook, .cbox and .md files from Windows.</value></data>
   <data name="Activation.OpenFailed" xml:space="preserve"><value>Could not open “{0}”.{1}</value></data>
   <data name="Common.Browse" xml:space="preserve"><value>Browse...</value></data>
   <data name="Common.Close" xml:space="preserve"><value>Close</value></data>
@@ -1411,7 +1411,11 @@ Peak RAM: {5} MB; GPU memory: {6} MB.
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Restore operations</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Restore interrupted local transfers and renames recorded in this folder? Existing names will not be overwritten. Restore newly deleted files from the Windows Recycle Bin.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Recovery finished. Existing files were not overwritten.</value></data>
-  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Some files could not be restored. Close programs using them or free the original names, then use Restore files in the folder containing this recovery log:</value></data>
+  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Some files could not be restored. Close programs using them or free the original names, then use Restore operations in the folder containing this recovery log:</value></data>
+  <data name="Explorer.CleanupPending" xml:space="preserve"><value>The operation finished. Close any programs using the temporary files, then select “Restore operations” in “{0}”. Only cleanup will be retried for this operation.</value></data>
+  <data name="Explorer.InvalidJournal" xml:space="preserve"><value>The recovery log is damaged or uses an unknown format. CryptoBook left the files and log in place. Keep the hidden folder and check which version created the log.</value></data>
+  <data name="Explorer.IncompleteJournal" xml:space="preserve"><value>The final record is incomplete. Some files could not be matched to the log. Keep the hidden folder and its contents.</value></data>
+  <data name="Explorer.JournalWriteFailed" xml:space="preserve"><value>CryptoBook could not finish writing the recovery log. Check free disk space before retrying recovery.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>The copied item could not be verified; the original has been preserved.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Could not move the item to the Windows Recycle Bin. It was not permanently deleted.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Some items were already moved to the Windows Recycle Bin before cancellation. Restore them from the Recycle Bin.</value></data>
@@ -1624,4 +1628,11 @@ Files: {1}</value>
   <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Delete from this question</value></data>
   <data name="AI.EditQuestionWarning" xml:space="preserve"><value>The messages after this question will be deleted (questions: {0}, answers: {1}). Send the edited question?</value></data>
   <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Delete this question and all messages after it (questions: {0}, answers: {1})?</value></data>
+  <data name="Markdown.OpenInMainEditor" xml:space="preserve"><value>Open in main editor</value></data>
+  <data name="Markdown.Insert" xml:space="preserve"><value>Insert from Markdown</value></data>
+  <data name="Markdown.InsertHint" xml:space="preserve"><value>Insert a formatted Markdown file at the cursor</value></data>
+  <data name="Markdown.Import" xml:space="preserve"><value>Importing Markdown</value></data>
+  <data name="Markdown.ImportError" xml:space="preserve"><value>Could not import Markdown</value></data>
+  <data name="Markdown.InvalidSource" xml:space="preserve"><value>Choose a plain Markdown file (.md).</value></data>
+  <data name="Markdown.CopyFormats" xml:space="preserve"><value>Save the formatted copy as .XamlPackage or .cbook.</value></data>
 </root>

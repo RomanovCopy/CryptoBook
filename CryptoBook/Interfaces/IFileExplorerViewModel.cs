@@ -57,6 +57,7 @@ namespace CryptoBook.Interfaces
         ICommand RetryNavigationCommand { get; }
         ICommand CurrentDocumentCommand { get; }
         ICommand OpenCommand { get; }
+        ICommand OpenMarkdownCopyCommand { get; }
         ICommand OpenWithCommand { get; }
         ICommand RevealInExplorerCommand { get; }
         ICommand PropertiesCommand { get; }

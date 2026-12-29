@@ -63,9 +63,7 @@ namespace CryptoBook.Services
         internal FlowDocument RenderHelp(string markdown, MarkdownContentPolicy policy)
             => RenderCore(markdown, null, null, null, policy);
 
-        private static FlowDocument RenderCore(string markdown, string? markdownFilePath,
-            WpfFontFamily? codeFontFamily, WpfBrush? codeForeground, MarkdownContentPolicy? policy,
-            Func<string, string?, WpfBlock>? codeBlockRenderer = null)
+        private static FlowDocument CreateDocument()
         {
             var document = new FlowDocument();
             DocumentPageLayout.Apply(document);
@@ -78,7 +76,14 @@ namespace CryptoBook.Services
             document.FontFamily = new WpfFontFamily("Segoe UI");
             document.FontSize = 15;
             document.LineHeight = double.NaN;
+            return document;
+        }
 
+        private static FlowDocument RenderCore(string markdown, string? markdownFilePath,
+            WpfFontFamily? codeFontFamily, WpfBrush? codeForeground, MarkdownContentPolicy? policy,
+            Func<string, string?, WpfBlock>? codeBlockRenderer = null)
+        {
+            var document = CreateDocument();
             MarkdownDocument parsed = Markdown.Parse(
                 markdown ?? string.Empty,
                 Pipeline);
@@ -90,6 +95,30 @@ namespace CryptoBook.Services
                     document.Blocks.Add(rendered);
             }
 
+            if(document.Blocks.Count == 0)
+                document.Blocks.Add(new Paragraph());
+            return document;
+        }
+
+        public async Task<FlowDocument> RenderForImportAsync(string markdown, string? markdownFilePath,
+            IProgressReporter progress, CancellationToken token)
+        {
+            // Markdig can parse off-thread. WPF objects must belong to the editor dispatcher.
+            var parsed = await Task.Run(() => Markdown.Parse(markdown, Pipeline), token);
+            token.ThrowIfCancellationRequested();
+            var document = CreateDocument();
+            var context = new RenderContext(GetSourceDirectory(markdownFilePath), markdown, null, null, null, null);
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            for(int index = 0; index < parsed.Count; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                foreach(var block in RenderBlock(parsed[index], context))
+                    document.Blocks.Add(block);
+                if(elapsed.ElapsedMilliseconds < 15) continue;
+                progress.Report((index + 1d) / parsed.Count);
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                elapsed.Restart();
+            }
             if(document.Blocks.Count == 0)
                 document.Blocks.Add(new Paragraph());
             return document;

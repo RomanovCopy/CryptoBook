@@ -120,7 +120,7 @@ public sealed class MarkdownMathTests
         const string source = "До $\\frac{1}{2}$ после\n\n$$\n\\sqrt{x^2 + 1}\n$$";
         var fragment = new MarkdownFlowDocumentRenderer().Render(source, null);
         var target = new FlowDocument { Foreground = (Brush)new BrushConverter().ConvertFromInvariantString(ink)! };
-        AiDocumentFragmentFormatter.Apply(fragment, target);
+        MarkdownDocumentConverter.ApplyFormatting(fragment, target);
         var images = Images(fragment);
         Assert.Equal(2, images.Length);
         foreach(var image in images)

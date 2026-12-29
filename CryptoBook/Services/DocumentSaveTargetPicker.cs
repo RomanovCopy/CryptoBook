@@ -36,12 +36,13 @@ namespace CryptoBook.Services
 
         public DocumentSaveTarget? Pick(
             string? currentFilePath,
-            IFileTemplate? currentTemplate)
+            IFileTemplate? currentTemplate,
+            bool formattedCopy = false)
         {
             if(currentFilePath?.StartsWith("archive://", StringComparison.OrdinalIgnoreCase) == true)
                 currentFilePath = Path.GetFileName(Uri.UnescapeDataString(currentFilePath[(currentFilePath.LastIndexOf('/') + 1)..]));
             IReadOnlyList<IFileTemplate> availableTemplates =
-                GetAvailableTemplates();
+                GetAvailableTemplates(formattedCopy);
             if(availableTemplates.Count == 0)
                 throw new InvalidOperationException(
                 LocalizationManager.GetString("Document.NoSaveFormats"));
@@ -58,12 +59,14 @@ namespace CryptoBook.Services
                 CheckPathExists = true,
                 Filter = string.Join(
                     "|",
-                    availableTemplates.Select(CreateFilter)),
+                    availableTemplates.Select(template => formattedCopy
+                        ? $"{template.DisplayName} (*{template.DefaultExtension})|*{template.DefaultExtension}"
+                        : CreateFilter(template))),
                 FilterIndex = selectedIndex + 1,
                 DefaultExt = availableTemplates[selectedIndex].DefaultExtension,
                 FileName = string.IsNullOrWhiteSpace(currentFilePath)
                     ? availableTemplates[selectedIndex].SuggestedBaseName
-                    : Path.GetFileName(currentFilePath),
+                    : formattedCopy ? Path.GetFileNameWithoutExtension(currentFilePath) : Path.GetFileName(currentFilePath),
                 InitialDirectory = string.IsNullOrWhiteSpace(
                     currentFilePath)
                     ? null
@@ -77,6 +80,9 @@ namespace CryptoBook.Services
             IFileTemplate? extensionTemplate = FindByExtension(
                 availableTemplates,
                 selectedExtension);
+            if(formattedCopy && !string.Equals(extensionTemplate?.DefaultExtension, selectedExtension,
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(LocalizationManager.GetString("Markdown.CopyFormats"));
             bool isMarkdownExtension = templates
                 .OfType<MarkdownFileTemplate>()
                 .Cast<IFileTemplate>()
@@ -146,7 +152,7 @@ namespace CryptoBook.Services
             availableTemplates.FirstOrDefault(template =>
                 template.CanHandleExtension(extension));
 
-        private IReadOnlyList<IFileTemplate> GetAvailableTemplates()
+        internal IReadOnlyList<IFileTemplate> GetAvailableTemplates(bool formattedCopy)
         {
             if(markdownDocument?.IsActive == true)
             {
@@ -154,6 +160,9 @@ namespace CryptoBook.Services
                     template is MarkdownFileTemplate or PlainTextTemplate)
                     .ToArray();
             }
+
+            if(formattedCopy)
+                return templates.Where(template => template is XamlPackageFileTemplate or SecureFileTemplate).ToArray();
 
             // Entering Markdown must start with source text. A formatted
             // FlowDocument is intentionally never reverse-converted to it.

@@ -9,5 +9,9 @@ namespace CryptoBook.Interfaces
         DocumentStructureNode Build(
             FlowDocument document,
             bool includeTextElements);
+
+        bool TryRefreshParagraph(
+            DocumentStructureNode node,
+            bool includeTextElements);
     }
 }

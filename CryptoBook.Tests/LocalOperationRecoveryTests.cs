@@ -2,6 +2,7 @@ using CryptoBook.DTO;
 using CryptoBook.Services;
 
 using System.IO;
+using System.Text.Json;
 
 using Xunit;
 
@@ -9,6 +10,63 @@ namespace CryptoBook.Tests;
 
 public sealed class LocalOperationRecoveryTests
 {
+    [Fact]
+    public void BlockedManifestDoesNotCommitAndRecoveryReversesBothMoves()
+    {
+        using var temp = new BatchRenameTests.TestDirectory();
+        string source = temp.File("source.txt", "original");
+        string target = Path.Combine(temp.Path, "target.txt");
+        bool committed;
+        using(var journal = LocalOperationJournal.Create(temp.Path))
+        {
+            string staged = journal.Allocate(source);
+            journal.Move(source, staged);
+            journal.Move(staged, target);
+            string manifest = Path.Combine(Path.GetDirectoryName(staged)!, "journal.json");
+            using(File.Open(manifest, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Assert.True(Record.Exception(() => journal.Complete()) is IOException or UnauthorizedAccessException);
+            committed = journal.IsCommitted;
+            LocalJournalStore.Open(manifest, out var saved);
+            Assert.False(saved.Committed);
+            Assert.False(saved.Deleted);
+            Assert.Equal(2, saved.Moves.Count);
+            Assert.True(File.Exists(target));
+        }
+
+        Assert.Empty(LocalOperationJournal.Recover(temp.Path));
+        Assert.Empty(LocalOperationJournal.Recover(temp.Path));
+        Assert.Equal("original", File.ReadAllText(source));
+        Assert.False(File.Exists(target));
+        Assert.Empty(Directory.GetDirectories(temp.Path));
+        Assert.False(committed);
+    }
+
+    [Fact]
+    public void BlockedBackupAfterCommitOnlyRetriesCleanup()
+    {
+        using var temp = new BatchRenameTests.TestDirectory();
+        string source = temp.File("source.txt", "new"), target = temp.File("target.txt", "old");
+        using(var journal = LocalOperationJournal.Create(temp.Path))
+        {
+            string staged = journal.Allocate(source), backup = journal.Allocate(target);
+            journal.Move(source, staged);
+            journal.Move(target, backup);
+            journal.Move(staged, target);
+            using var locked = File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Assert.ThrowsAny<IOException>(() => journal.Complete());
+            Assert.True(journal.IsCommitted);
+            string manifest = Path.Combine(Path.GetDirectoryName(backup)!, "journal.json");
+            Assert.True(JsonSerializer.Deserialize<LocalOperationJournal.State>(File.ReadAllBytes(manifest))!.Committed);
+        }
+
+        Assert.True(LocalOperationJournal.HasRecovery(temp.Path));
+        Assert.Empty(LocalOperationJournal.Recover(temp.Path));
+        Assert.Empty(LocalOperationJournal.Recover(temp.Path));
+        Assert.Equal("new", File.ReadAllText(target));
+        Assert.False(File.Exists(source));
+        Assert.Empty(Directory.GetDirectories(temp.Path));
+    }
+
     [Fact]
     public void InterruptedReplacementRestoresBothObjectsFromDurableJournal()
     {

@@ -349,9 +349,28 @@ namespace CryptoBook.Services
             IFileTemplate template,
             FlowDocument document)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+            OpenCore(filePath, null, template, document);
+        }
+
+        public void OpenUnsaved(string displayName, IFileTemplate template, FlowDocument document)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+            OpenCore(null, Path.GetFileName(displayName), template, document);
+        }
+
+        internal string? GetOpenMarkdown(string path, IStorageFacade storage)
+        {
+            if(markdownDocument?.IsActive == true && storage.PathsEqual(FilePath, path))
+                return markdownDocument.Text;
+            return inactiveDocument is { Markdown: { } source } parked && storage.PathsEqual(parked.FilePath, path)
+                ? source.Text : null;
+        }
+
+        private void OpenCore(string? filePath, string? draftName, IFileTemplate template, FlowDocument document)
+        {
             if(activeDocumentHolds > 0)
                 throw new InvalidOperationException("A document operation is still in progress.");
-            ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
             ArgumentNullException.ThrowIfNull(template);
             ArgumentNullException.ThrowIfNull(document);
 
@@ -382,11 +401,21 @@ namespace CryptoBook.Services
                     }
                     else
                     {
-                        markdownDocument.Deactivate();
                         richTextBox.IsReadOnly = false;
+                        markdownDocument.Deactivate();
                     }
                 }
-                MarkSaved(filePath, template);
+                if(filePath is null)
+                {
+                    // A draft never inherits the source path, even when it replaces another Home document.
+                    this.filePath = null;
+                    displayName = draftName!;
+                    this.template = template;
+                    savedRevision = revision;
+                    revision = checked(revision + 1);
+                }
+                else
+                    MarkSaved(filePath, template);
             }
             catch
             {

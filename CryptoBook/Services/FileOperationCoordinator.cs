@@ -63,6 +63,8 @@ namespace CryptoBook.Services
             var results = new List<FileOperationResult>(plans.Items.Count);
             int completed = 0;
             string? refreshError = null;
+            List<string>? cleanupWarnings = null;
+            Dictionary<string, string>? mixedLocalMoves = null;
             FileOperationBatchResult outcome;
 
             try
@@ -114,6 +116,8 @@ namespace CryptoBook.Services
                                             : new DeviceFileReplacement(_storage, _fileManager).RunAsync(
                                                 plan, operation, itemProgress, token), token);
                                     results.AddRange(item.Results);
+                                    if(item.CleanupWarning is { } warning)
+                                        (cleanupWarnings ??= []).Add(warning);
                                     if(!item.Success)
                                         return new(results, completed, plans.SkippedCount, item.Canceled,
                                             completed > 0 || item.HasPartialChanges);
@@ -134,6 +138,11 @@ namespace CryptoBook.Services
                                         break;
                                 }
 
+                                if(operation == FileTransferKind.Move && source.IsLocal && destination.IsLocal)
+                                {
+                                    mixedLocalMoves ??= new(StringComparer.OrdinalIgnoreCase);
+                                    mixedLocalMoves[_storage.Format(source)] = _storage.Format(destination);
+                                }
                                 completed++;
                                 completedBytes += itemSize;
                                 progress.Report(
@@ -164,6 +173,9 @@ namespace CryptoBook.Services
                     completed > 0);
             }
             outcome.ViewRefreshError = refreshError;
+            if(cleanupWarnings is not null)
+                outcome.CleanupWarning = string.Join(Environment.NewLine, cleanupWarnings);
+            outcome.LocalMoves ??= mixedLocalMoves;
             return outcome;
         }
 

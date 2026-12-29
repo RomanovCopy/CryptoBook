@@ -62,6 +62,12 @@ public sealed class ExplorerSelectionService: IDisposable
 
     internal bool CanOpenArchive(object? parameter) => IsSupportedArchive(GetSingleItem(parameter));
 
+    internal IFileItem? GetMarkdownFile(object? parameter) =>
+        GetSingleItem(parameter) is IFileItem { IsEditing: false } file &&
+        string.Equals(file.Extension, ".md", StringComparison.OrdinalIgnoreCase) &&
+        FileExplorerSelectionPolicy.Supports(file, StorageProviderCapabilities.Read | StorageProviderCapabilities.RawStreams)
+            ? file : null;
+
     private static bool IsSupportedArchive(ISystemItem? item) =>
         item is IFileItem file && ArchivePathPolicy.IsSupportedArchive(file.Name + file.Extension);
 

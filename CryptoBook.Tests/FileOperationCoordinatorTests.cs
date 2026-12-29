@@ -1,6 +1,7 @@
 using Autofac;
 
 using CryptoBook.DTO;
+using CryptoBook.Infrastructure;
 using CryptoBook.Injections;
 using CryptoBook.Interfaces;
 using CryptoBook.Services;
@@ -110,6 +111,73 @@ public sealed class FileOperationCoordinatorTests
         Assert.Equal("refresh failed", result.ViewRefreshError);
         Assert.Equal(1, result.CompletedCount);
         Assert.False(await coordinator.HasRecoveryAsync(target));
+    }
+
+    [Fact]
+    public async Task TransferAsync_BlockedManifestLeavesARecoverableMoveAndNoCompletedItems()
+    {
+        using var temp = new TempDirectory();
+        string target = Directory.CreateDirectory(Path.Combine(temp.Path, "out")).FullName;
+        string source = Path.Combine(temp.Path, "a.txt"), destination = Path.Combine(target, "a.txt");
+        File.WriteAllText(source, "original");
+        var progress = new ProgressDialogStub();
+        FileStream? locked = null;
+        progress.OnReport = value =>
+        {
+            if(value == 1)
+                locked = File.Open(Path.Combine(Assert.Single(Directory.GetDirectories(target)), "journal.json"),
+                    FileMode.Open, FileAccess.Read, FileShare.Read);
+        };
+        var service = new FileOperationCoordinator(new FileManagerStub(), progress,
+            new ConflictResolverStub(FileConflictAction.Replace));
+        FileOperationBatchResult result;
+        try { result = await service.TransferAsync([source], target, FileTransferKind.Move); }
+        finally { locked?.Dispose(); }
+        Assert.False(result.Success);
+        Assert.True(result.HasPartialChanges);
+        Assert.Equal(0, result.CompletedCount);
+        Assert.Contains(LocalizationManager.GetString("Explorer.RecoveryRequired"), result.Failure!.ErrorMessage);
+        Assert.False(File.Exists(destination));
+        Assert.True(await service.HasRecoveryAsync(target));
+        Assert.True((await service.RestoreAsync(target)).Success);
+        Assert.Equal("original", File.ReadAllText(source));
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+        Assert.False(await service.HasRecoveryAsync(target));
+    }
+
+    [Fact]
+    public async Task TransferAsync_CleanupFailurePreservesCommittedReplacement()
+    {
+        using var temp = new TempDirectory();
+        string target = Directory.CreateDirectory(Path.Combine(temp.Path, "out")).FullName;
+        string source = Path.Combine(temp.Path, "a.txt"), destination = Path.Combine(target, "a.txt");
+        File.WriteAllText(source, "new");
+        File.WriteAllText(destination, "old");
+        var progress = new ProgressDialogStub();
+        FileStream? locked = null;
+        progress.OnReport = value =>
+        {
+            if(value == 1)
+            {
+                string folder = Assert.Single(Directory.GetDirectories(target));
+                string backup = Assert.Single(Directory.GetFiles(folder), path => Path.GetExtension(path) == "");
+                locked = File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+        };
+        var service = new FileOperationCoordinator(new FileManagerStub(), progress,
+            new ConflictResolverStub(FileConflictAction.Replace));
+        FileOperationBatchResult result;
+        try { result = await service.TransferAsync([source], target, FileTransferKind.Move); }
+        finally { locked?.Dispose(); }
+        Assert.True(result.Success, result.Failure?.ErrorMessage);
+        Assert.Equal(1, result.CompletedCount);
+        Assert.Equal(destination, Assert.Single(result.Results).AffectedPath);
+        Assert.Contains(LocalizationManager.Format("Explorer.CleanupPending", target), result.CleanupWarning);
+        Assert.True(await service.HasRecoveryAsync(target));
+        Assert.True((await service.RestoreAsync(target)).Success);
+        Assert.False(await service.HasRecoveryAsync(target));
+        Assert.Equal("new", File.ReadAllText(destination));
+        Assert.False(File.Exists(source));
     }
 
     [Fact]
@@ -401,6 +469,44 @@ public sealed class FileOperationCoordinatorTests
         Assert.False(File.Exists(Path.Combine(target, "b.txt")));
         Assert.Empty(Directory.GetDirectories(source)); Assert.Empty(Directory.GetDirectories(target));
     }
+
+    [WpfFact]
+    public Task TransferAsync_MovesTreeBetweenBuildAndTempVolumesWithRollbackAndRetry() => WpfTestApplication.RunAsync(async app =>
+    {
+        using var sourceRoot = new BatchRenameTests.TestDirectory();
+        using var targetRoot = new TempDirectory();
+        string source = Directory.CreateDirectory(Path.Combine(sourceRoot.Path, "tree")).FullName;
+        string target = Path.Combine(targetRoot.Path, "tree");
+        Directory.CreateDirectory(Path.Combine(source, "empty"));
+        File.WriteAllText(Path.Combine(source, "data"), "original");
+        string identity = LocalOperationJournal.Identity(source);
+        bool sameVolume = identity[..8] == LocalOperationJournal.Identity(targetRoot.Path)[..8];
+        TestContext.Current.TestOutputHelper?.WriteLine($"Same volume = {sameVolume}");
+        using var container = new Startup().ConfigureServices(app);
+        var manager = container.Resolve<IFileManagerService>();
+        var progress = new ProgressDialogStub();
+        var resolver = new ConflictResolverStub(FileConflictAction.Skip);
+        var service = new FileOperationCoordinator(manager, progress, resolver);
+        progress.OnReport = value =>
+        {
+            if(value == 1 && Directory.Exists(target)) progress.Cancel();
+        };
+        var canceled = await service.TransferAsync([source], targetRoot.Path, FileTransferKind.Move);
+        Assert.True(canceled.Canceled);
+        Assert.False(canceled.HasPartialChanges);
+        Assert.Equal(identity, LocalOperationJournal.Identity(source));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(source, "data")));
+        Assert.Empty(Directory.GetFileSystemEntries(targetRoot.Path));
+
+        service = new FileOperationCoordinator(manager, new ProgressDialogStub(), resolver);
+        var result = await service.TransferAsync([source], targetRoot.Path, FileTransferKind.Move);
+        Assert.True(result.Success, result.Failure?.ErrorMessage);
+        Assert.Equal(sameVolume, LocalOperationJournal.Identity(target) == identity);
+        Assert.True(Directory.Exists(Path.Combine(target, "empty")));
+        Assert.Equal("original", File.ReadAllText(Path.Combine(target, "data")));
+        Assert.Empty(Directory.GetFileSystemEntries(sourceRoot.Path));
+        Assert.Equal(target, Assert.Single(Directory.GetFileSystemEntries(targetRoot.Path)));
+    });
 
     [Fact]
     public async Task TransferAsync_FailureOnSecondItemRestoresPreviouslyReplacedTarget()

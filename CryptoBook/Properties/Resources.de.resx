@@ -200,7 +200,7 @@
   <data name="Activation.OpenErrorTitle" xml:space="preserve"><value>Datei kann nicht geöffnet werden</value></data>
   <data name="Activation.InvalidPath" xml:space="preserve"><value>Der Pfad „{0}“ ist ungültig.</value></data>
   <data name="Activation.FileUnavailable" xml:space="preserve"><value>Die Datei „{0}“ ist nicht vorhanden oder nicht verfügbar.</value></data>
-  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>Die Datei „{0}“ weist ein nicht unterstütztes Format auf. CryptoBook kann .cbook- und .cbox-Dateien über Windows öffnen.</value></data>
+  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>Die Datei „{0}“ weist ein nicht unterstütztes Format auf. CryptoBook kann .cbook-, .cbox- und .md-Dateien über Windows öffnen.</value></data>
   <data name="Activation.OpenFailed" xml:space="preserve"><value>„{0}“ konnte nicht geöffnet werden.{1}</value></data>
   <data name="Common.Browse" xml:space="preserve"><value>Durchsuchen...</value></data>
   <data name="Common.Close" xml:space="preserve"><value>Schließen</value></data>
@@ -1409,7 +1409,11 @@ RAM-Spitze: {5} MB; GPU-Speicher: {6} MB.
   <data name="Explorer.RestoreFiles" xml:space="preserve"><value>Vorgänge wiederherstellen</value></data>
   <data name="Explorer.RestoreFilesConfirmation" xml:space="preserve"><value>Unterbrochene lokale Übertragungen und Umbenennungen anhand der Protokolle in diesem Ordner wiederherstellen? Belegte Namen werden nicht überschrieben. Kürzlich gelöschte Dateien stellen Sie im Windows-Papierkorb wieder her.</value></data>
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Wiederherstellung abgeschlossen. Vorhandene Dateien wurden nicht überschrieben.</value></data>
-  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Einige Dateien konnten nicht wiederhergestellt werden. Schließen Sie Programme, die sie verwenden, oder geben Sie die ursprünglichen Namen frei. Wählen Sie dann „Dateien wiederherstellen“ im Ordner mit diesem Protokoll:</value></data>
+  <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Einige Dateien konnten nicht wiederhergestellt werden. Schließen Sie Programme, die sie verwenden, oder geben Sie die ursprünglichen Namen frei. Wählen Sie dann „Vorgänge wiederherstellen“ im Ordner mit diesem Protokoll:</value></data>
+  <data name="Explorer.CleanupPending" xml:space="preserve"><value>Der Vorgang ist abgeschlossen. Schließen Sie Programme, die temporäre Dateien verwenden, und wählen Sie im Ordner „{0}“ die Option „Vorgänge wiederherstellen“. Für diesen Vorgang wird nur die Bereinigung wiederholt.</value></data>
+  <data name="Explorer.InvalidJournal" xml:space="preserve"><value>Das Wiederherstellungsprotokoll ist beschädigt oder hat ein unbekanntes Format. Dateien und Protokoll bleiben erhalten. Bewahren Sie den versteckten Ordner auf und prüfen Sie, mit welcher Version das Protokoll erstellt wurde.</value></data>
+  <data name="Explorer.IncompleteJournal" xml:space="preserve"><value>Der letzte Eintrag ist unvollständig. Einige Dateien konnten dem Protokoll nicht zugeordnet werden. Bewahren Sie den versteckten Ordner mit seinem gesamten Inhalt auf.</value></data>
+  <data name="Explorer.JournalWriteFailed" xml:space="preserve"><value>Das Protokoll konnte nicht vollständig geschrieben werden. Prüfen Sie vor der erneuten Wiederherstellung den freien Speicherplatz.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>Die Kopie konnte nicht überprüft werden; das Original bleibt erhalten.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Das Objekt konnte nicht in den Windows-Papierkorb verschoben werden. Es wurde nicht endgültig gelöscht.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Einige Objekte wurden vor dem Abbruch bereits in den Windows-Papierkorb verschoben. Stellen Sie sie dort wieder her.</value></data>
@@ -1624,4 +1628,11 @@ Dateien: {1}</value>
   <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Ab dieser Frage löschen</value></data>
   <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Die Nachrichten nach dieser Frage werden gelöscht ({0} Fragen, {1} Antworten). Bearbeitete Frage senden?</value></data>
   <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Diese Frage und alle folgenden Nachrichten löschen ({0} Fragen, {1} Antworten)?</value></data>
+  <data name="Markdown.OpenInMainEditor" xml:space="preserve"><value>Im Haupteditor öffnen</value></data>
+  <data name="Markdown.Insert" xml:space="preserve"><value>Aus Markdown einfügen</value></data>
+  <data name="Markdown.InsertHint" xml:space="preserve"><value>Formatierten Inhalt einer Markdown-Datei an der Cursorposition einfügen</value></data>
+  <data name="Markdown.Import" xml:space="preserve"><value>Markdown wird importiert</value></data>
+  <data name="Markdown.ImportError" xml:space="preserve"><value>Markdown konnte nicht importiert werden</value></data>
+  <data name="Markdown.InvalidSource" xml:space="preserve"><value>Wählen Sie eine unverschlüsselte Markdown-Datei (.md) aus.</value></data>
+  <data name="Markdown.CopyFormats" xml:space="preserve"><value>Speichern Sie die formatierte Kopie als .XamlPackage oder .cbook.</value></data>
 </root>

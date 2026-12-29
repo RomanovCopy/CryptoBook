@@ -56,7 +56,7 @@ public sealed class AiDocumentFragmentFormatterTests
         var target = new FlowDocument { Foreground = Brushes.Black, Background = paper };
         Assert.Equal(Color("#FF2B2D31"), Assert.IsType<SolidColorBrush>(FindInlineCode(fragment).Background).Color);
 
-        AiDocumentFragmentFormatter.Apply(fragment, target);
+        MarkdownDocumentConverter.ApplyFormatting(fragment, target);
 
         Assert.Null(FindInlineCode(fragment).Background);
         Assert.Equal(Colors.Black, Assert.IsType<SolidColorBrush>(FindInlineCode(fragment).Foreground).Color);

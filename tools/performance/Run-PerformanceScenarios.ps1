@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('all', 'launch', 'catalog', 'search', 'images', 'encryption')]
+    [ValidateSet('all', 'launch', 'catalog', 'search', 'images', 'encryption', 'journal')]
     [string]$Scenario = 'all',
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release'

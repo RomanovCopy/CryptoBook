@@ -387,6 +387,8 @@
                   Command="{Binding EditTable}" CommandParameter="{x:Static interfaces:TableEditOperation.DeleteColumn}"/>
     </MenuItem>
 
+    <MenuItem Header="{Binding [Markdown.Insert], Source={StaticResource Res}}"
+              Command="{Binding InsertMarkdown, Source={markup:ResolveViewModel ViewModelType={x:Type interfaces:IMenuContentViewModel}}}"/>
     <MenuItem Header="{Binding [Editor.Image], Source={StaticResource Res}}">
         <MenuItem.Icon>
             <Viewbox Width="16" Height="16">

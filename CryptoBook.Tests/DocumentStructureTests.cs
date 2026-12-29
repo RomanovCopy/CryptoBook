@@ -17,7 +17,7 @@ using Xunit;
 namespace CryptoBook.Tests;
 
 [Collection("Settings UI")]
-public sealed class DocumentStructureTests
+public sealed partial class DocumentStructureTests
 {
     [WpfFact]
     public Task Startup_ResolvesDocumentStructureForHomeScope() => WpfTestApplication.RunAsync(app =>
@@ -528,6 +528,37 @@ public sealed class DocumentStructureTests
                 parentNode,
                 siblingNode,
                 DocumentStructureDropPosition.Before)));
+        Assert.False(context.ViewModel.MoveCommand.CanExecute(
+            new DocumentStructureMoveRequest(
+                siblingNode,
+                parentNode,
+                DocumentStructureDropPosition.After)));
+        Assert.False(context.ViewModel.MoveCommand.CanExecute(
+            new DocumentStructureMoveRequest(
+                siblingNode,
+                root,
+                DocumentStructureDropPosition.Inside)));
+    }
+
+    [WpfFact]
+    public void MoveAdjacent_UsesCurrentListNeighborsAfterReordering()
+    {
+        TestContext context = CreateContext();
+        var first = new ListItem(new Paragraph(new Run("first")));
+        var last = new ListItem(new Paragraph(new Run("last")));
+        var list = new System.Windows.Documents.List(first);
+        list.ListItems.Add(last);
+        context.RichTextBox.ReplaceDocument(new FlowDocument(list));
+        var panel = context.ViewModel;
+        panel.ToggleCommand.Execute(null);
+        panel.MoveUpCommand.Execute(FindNode(panel.Nodes[0], last));
+        Assert.Same(last, list.ListItems.FirstListItem);
+        var moved = FindNode(panel.Nodes[0], last);
+        Assert.True(moved.IsSelected);
+        Assert.False(panel.MoveUpCommand.CanExecute(moved));
+        Assert.True(panel.MoveDownCommand.CanExecute(moved));
+        panel.MoveDownCommand.Execute(moved);
+        Assert.Same(first, list.ListItems.FirstListItem);
     }
 
     [WpfFact]
@@ -733,7 +764,7 @@ public sealed class DocumentStructureTests
         context.ViewModel.AddParagraphInsideCommand.Execute(node);
     }
 
-    private static TestContext CreateContext()
+    private static TestContext CreateContext(IFlowDocumentStructureBuilder? builder = null)
     {
         var paragraphFactory = new TestParagraphFactory();
         IRichTextBoxService richTextBox = new RichTextBoxService(
@@ -745,14 +776,15 @@ public sealed class DocumentStructureTests
         var bookmarks = new BookmarksService(richTextBox);
         var documentView = new DocumentViewStub();
         var walker = new FlowDocumentWalker();
+        var content = new FlowDocumentContentService(walker, paragraphFactory);
         var viewModel = new DocumentStructureViewModel(
-            new FlowDocumentStructureBuilder(),
-            walker,
-            new FlowDocumentContentService(walker, paragraphFactory),
+            builder ?? new FlowDocumentStructureBuilder(),
+            new FlowDocumentDeletionService(richTextBox, walker, content,
+                new EmbeddedImageLayoutService(documentSession), bookmarks, documentSession),
+            content,
             new FlowDocumentMoveService(paragraphFactory),
             richTextBox,
             documentView,
-            new EmbeddedImageLayoutService(documentSession),
             bookmarks,
             documentSession,
             new ConfirmationMessageService());

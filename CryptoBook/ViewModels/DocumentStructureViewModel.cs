@@ -1,6 +1,7 @@
 using CryptoBook.DTO;
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
+using CryptoBook.Services;
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -11,8 +12,6 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
 
-using WpfImage = System.Windows.Controls.Image;
-
 namespace CryptoBook.ViewModels
 {
     /// <summary>
@@ -22,22 +21,24 @@ namespace CryptoBook.ViewModels
     /// </summary>
     public sealed class DocumentStructureViewModel:
         ViewModelBase,
-        IDocumentStructureViewModel
+        IDocumentStructureViewModel,
+        IDisposable
     {
         private static readonly TimeSpan RefreshDelay =
             TimeSpan.FromMilliseconds(250);
 
         private readonly IFlowDocumentStructureBuilder structureBuilder;
-        private readonly IFlowDocumentWalker documentWalker;
+        private readonly FlowDocumentDeletionService deletionService;
         private readonly IFlowDocumentContentService contentService;
         private readonly IFlowDocumentMoveService moveService;
         private readonly IRichTextBoxService richTextBox;
         private readonly IRichtextboxViewModel documentView;
-        private readonly IEmbeddedImageLayoutService imageLayoutService;
         private readonly IBookmarkService bookmarkService;
         private readonly IDocumentSession documentSession;
         private readonly IMessageService messageService;
         private readonly DispatcherTimer refreshTimer;
+        private readonly Dictionary<FrameworkContentElement, DocumentStructureNode> nodesBySource =
+            new(ReferenceEqualityComparer.Instance);
         private readonly IDocumentReplacementNotifier? documentNotifier;
         private readonly RelayCommand toggleCommand;
         private readonly RelayCommand refreshCommand;
@@ -51,26 +52,26 @@ namespace CryptoBook.ViewModels
         private readonly RelayCommand moveDownCommand;
         private readonly AsyncRelayCommand deleteCommand;
         private readonly RelayCommand noOperationCommand = new(_ => { });
+        private Paragraph? pendingParagraph;
         private bool isOpen;
         private bool includeTextElements;
         private bool hasNodes;
 
         public DocumentStructureViewModel(
             IFlowDocumentStructureBuilder structureBuilder,
-            IFlowDocumentWalker documentWalker,
+            FlowDocumentDeletionService deletionService,
             IFlowDocumentContentService contentService,
             IFlowDocumentMoveService moveService,
             IRichTextBoxService richTextBox,
             IRichtextboxViewModel documentView,
-            IEmbeddedImageLayoutService imageLayoutService,
             IBookmarkService bookmarkService,
             IDocumentSession documentSession,
             IMessageService messageService)
         {
             this.structureBuilder = structureBuilder ??
                 throw new ArgumentNullException(nameof(structureBuilder));
-            this.documentWalker = documentWalker ??
-                throw new ArgumentNullException(nameof(documentWalker));
+            this.deletionService = deletionService ??
+                throw new ArgumentNullException(nameof(deletionService));
             this.contentService = contentService ??
                 throw new ArgumentNullException(nameof(contentService));
             this.moveService = moveService ??
@@ -79,8 +80,6 @@ namespace CryptoBook.ViewModels
                 throw new ArgumentNullException(nameof(richTextBox));
             this.documentView = documentView ??
                 throw new ArgumentNullException(nameof(documentView));
-            this.imageLayoutService = imageLayoutService ??
-                throw new ArgumentNullException(nameof(imageLayoutService));
             this.bookmarkService = bookmarkService ??
                 throw new ArgumentNullException(nameof(bookmarkService));
             this.documentSession = documentSession ??
@@ -135,12 +134,14 @@ namespace CryptoBook.ViewModels
                 CanDelete);
 
             refreshTimer = new DispatcherTimer(
-                RefreshDelay,
-                DispatcherPriority.Background,
-                OnRefreshTimerTick,
-                richTextBox.Service.Dispatcher);
+                DispatcherPriority.Background, richTextBox.Service.Dispatcher)
+            {
+                Interval = RefreshDelay
+            };
+            refreshTimer.Tick += OnRefreshTimerTick;
 
             richTextBox.Service.TextChanged += OnDocumentTextChanged;
+            System.Windows.DataObject.AddPastingHandler(richTextBox.Service, OnPasting);
             documentSession.PropertyChanged += OnDocumentSessionChanged;
             documentView.PropertyChanged += OnDocumentViewChanged;
 
@@ -162,11 +163,7 @@ namespace CryptoBook.ViewModels
                 if(value)
                     RefreshNow();
                 else
-                {
-                    refreshTimer.Stop();
-                    Nodes.Clear();
-                    HasNodes = false;
-                }
+                    ClearSnapshot();
 
                 RaiseCommandStates();
             }
@@ -209,90 +206,172 @@ namespace CryptoBook.ViewModels
         public ICommand Closing => noOperationCommand;
         public ICommand Closed => noOperationCommand;
 
+        public void Dispose()
+        {
+            richTextBox.Service.TextChanged -= OnDocumentTextChanged;
+            System.Windows.DataObject.RemovePastingHandler(richTextBox.Service, OnPasting);
+            documentSession.PropertyChanged -= OnDocumentSessionChanged;
+            documentView.PropertyChanged -= OnDocumentViewChanged;
+            if(documentNotifier is not null)
+                documentNotifier.DocumentReplaced -= OnDocumentReplaced;
+            refreshTimer.Tick -= OnRefreshTimerTick;
+            IsOpen = false;
+        }
+
+        private void ClearSnapshot()
+        {
+            refreshTimer.Stop();
+            pendingParagraph = null;
+            nodesBySource.Clear();
+            Nodes.Clear();
+            HasNodes = false;
+        }
+
         private void RefreshNow(
             FrameworkContentElement? preferredSelection = null)
         {
-            refreshTimer.Stop();
-            bool hadSnapshot = Nodes.Count > 0;
-            DocumentStructureNode[] previousNodes = Nodes
-                .SelectMany(Flatten)
-                .ToArray();
-            Dictionary<FrameworkContentElement, string> expandedLocations =
-                new(ReferenceEqualityComparer.Instance);
-            foreach(DocumentStructureNode node in previousNodes
-                .Where(node => node.IsExpanded))
-            {
-                expandedLocations[node.Source] = node.Path;
-            }
-            FrameworkContentElement? selectedSource = preferredSelection ??
-                previousNodes.FirstOrDefault(node => node.IsSelected)?.Source;
-            Nodes.Clear();
-
             if(!IsOpen || !documentSession.HasDocument)
             {
-                HasNodes = false;
+                ClearSnapshot();
                 return;
             }
 
-            DocumentStructureNode root = structureBuilder.Build(
-                richTextBox.Document,
-                IncludeTextElements);
-            DocumentStructureNode[] currentNodes = Flatten(root).ToArray();
-            HashSet<FrameworkContentElement> currentSources = new(
-                currentNodes.Select(node => node.Source),
+            refreshTimer.Stop();
+            pendingParagraph = null;
+            bool hadSnapshot = Nodes.Count > 0 && ReferenceEquals(Nodes[0].Source, richTextBox.Document);
+            if(!hadSnapshot)
+                nodesBySource.Clear();
+            var expanded = new Dictionary<FrameworkContentElement, string>(
                 ReferenceEqualityComparer.Instance);
-            HashSet<string> fallbackExpandedPaths = expandedLocations
-                .Where(pair => !currentSources.Contains(pair.Key))
-                .Select(pair => pair.Value)
-                .ToHashSet(StringComparer.Ordinal);
-            foreach(DocumentStructureNode node in currentNodes)
+            foreach(DocumentStructureNode node in nodesBySource.Values)
             {
-                node.IsExpanded = expandedLocations.ContainsKey(node.Source) ||
-                    fallbackExpandedPaths.Contains(node.Path) ||
-                    !hadSnapshot && ReferenceEquals(node, root);
+                if(node.IsExpanded)
+                    expanded[node.Source] = node.Path;
+                if(node.IsSelected)
+                    preferredSelection ??= node.Source;
             }
-            DocumentStructureNode? selectedNode = currentNodes.FirstOrDefault(
-                node => ReferenceEquals(node.Source, selectedSource));
-            if(selectedNode is not null)
+
+            DocumentStructureNode root = structureBuilder.Build(
+                richTextBox.Document, IncludeTextElements);
+            nodesBySource.Clear();
+            IndexNodes(root);
+            root.IsExpanded = !hadSnapshot;
+            HashSet<string>? missingPaths = null;
+            foreach(var (source, path) in expanded)
             {
-                selectedNode.IsSelected = true;
-                ExpandAncestors(root, selectedNode);
+                if(nodesBySource.TryGetValue(source, out var node))
+                    node.IsExpanded = true;
+                else
+                    (missingPaths ??= new(StringComparer.Ordinal)).Add(path);
             }
+
+            // При отмене WPF может создать другие экземпляры элементов.
+            if(missingPaths is not null)
+            {
+                foreach(DocumentStructureNode node in nodesBySource.Values)
+                {
+                    if(missingPaths.Contains(node.Path))
+                        node.IsExpanded = true;
+                }
+            }
+
+            if(preferredSelection is not null &&
+               nodesBySource.TryGetValue(preferredSelection, out var selected))
+            {
+                selected.IsSelected = true;
+                for(var parent = selected.Source.Parent as FrameworkContentElement;
+                    parent is not null; parent = parent.Parent as FrameworkContentElement)
+                {
+                    if(nodesBySource.TryGetValue(parent, out var ancestor))
+                        ancestor.IsExpanded = true;
+                }
+            }
+
+            Nodes.Clear();
             Nodes.Add(root);
             HasNodes = root.Children.Count > 0;
             RaiseCommandStates();
         }
 
-        private void ScheduleRefresh()
+        private void IndexNodes(DocumentStructureNode node)
+        {
+            nodesBySource.Add(node.Source, node);
+            foreach(DocumentStructureNode child in node.Children)
+                IndexNodes(child);
+        }
+
+        private void ScheduleRefresh(Paragraph? paragraph = null)
         {
             Dispatcher dispatcher = richTextBox.Service.Dispatcher;
             if(!dispatcher.CheckAccess())
             {
                 _ = dispatcher.BeginInvoke(
                     DispatcherPriority.Background,
-                    new Action(ScheduleRefresh));
+                    new Action(() => ScheduleRefresh()));
                 return;
             }
 
             if(!IsOpen)
                 return;
 
+            // Не сужаем уже запланированную полную сверку. Несколько
+            // правок за одну паузу должны относиться к тому же абзацу.
+            pendingParagraph = !refreshTimer.IsEnabled || ReferenceEquals(pendingParagraph, paragraph)
+                ? paragraph : null;
             refreshTimer.Stop();
             refreshTimer.Start();
         }
 
-        private void OnRefreshTimerTick(object? sender, EventArgs args) =>
+        private void OnRefreshTimerTick(object? sender, EventArgs args)
+        {
+            refreshTimer.Stop();
+            Paragraph? paragraph = pendingParagraph;
+            pendingParagraph = null;
+            if(paragraph is not null && IsOpen && documentSession.HasDocument &&
+               ReferenceEquals(paragraph.Parent, richTextBox.Document) &&
+               nodesBySource.TryGetValue(paragraph, out var node) &&
+               structureBuilder.TryRefreshParagraph(node, IncludeTextElements))
+                return;
+
             RefreshNow();
+        }
+
+        private void OnPasting(object sender, DataObjectPastingEventArgs args) =>
+            ScheduleRefresh();
 
         private void OnDocumentTextChanged(
             object sender,
-            TextChangedEventArgs args) =>
-            ScheduleRefresh();
+            TextChangedEventArgs args)
+        {
+            if(!IsOpen)
+                return;
+
+            ScheduleRefresh(GetEditedParagraph(args));
+        }
+
+        private Paragraph? GetEditedParagraph(TextChangedEventArgs args)
+        {
+            if(args.UndoAction is not (UndoAction.Create or UndoAction.Merge) ||
+               args.Changes.Count != 1)
+                return null;
+
+            TextChange change = args.Changes.First();
+            if(change.AddedLength + change.RemovedLength != 1)
+                return null;
+
+            // Вложенный абзац может влиять и на превью внешнего абзаца.
+            // Смещение WPF указывает на место правки, даже если курсор уже перенесён.
+            var position = richTextBox.Document.ContentStart.GetPositionAtOffset(change.Offset);
+            return position?.Parent is Run { Parent: Paragraph { Parent: FlowDocument } paragraph }
+                ? paragraph : null;
+        }
 
         private void OnDocumentReplaced(object? sender, EventArgs args)
         {
-            if(IsOpen)
-                RefreshNow();
+            if(!IsOpen)
+                return;
+
+            RefreshNow();
         }
 
         private void OnDocumentSessionChanged(
@@ -305,8 +384,6 @@ namespace CryptoBook.ViewModels
             if(!documentSession.HasDocument)
             {
                 IsOpen = false;
-                Nodes.Clear();
-                HasNodes = false;
             }
             else
             {
@@ -578,10 +655,7 @@ namespace CryptoBook.ViewModels
             if(adjacent is null)
                 return false;
 
-            DocumentStructureNode? targetNode = Nodes
-                .SelectMany(Flatten)
-                .FirstOrDefault(node => ReferenceEquals(node.Source, adjacent));
-            if(targetNode is null)
+            if(!nodesBySource.TryGetValue(adjacent, out var targetNode))
                 return false;
 
             request = new DocumentStructureMoveRequest(
@@ -604,15 +678,10 @@ namespace CryptoBook.ViewModels
                         ? block.PreviousBlock
                         : block.NextBlock;
 
-                case ListItem item
-                    when item.Parent is System.Windows.Documents.List list:
-                {
-                    ListItem[] items = list.ListItems.Cast<ListItem>().ToArray();
-                    int index = Array.IndexOf(items, item) + direction;
-                    return index >= 0 && index < items.Length
-                        ? items[index]
-                        : null;
-                }
+                case ListItem item:
+                    return direction < 0
+                        ? item.PreviousListItem
+                        : item.NextListItem;
 
                 case TableRow row when row.Parent is TableRowGroup group:
                 {
@@ -628,6 +697,7 @@ namespace CryptoBook.ViewModels
         }
 
         private bool CanDelete(object? parameter) =>
+            IsOpen &&
             parameter is DocumentStructureNode
             {
                 CanDelete: true,
@@ -655,205 +725,11 @@ namespace CryptoBook.ViewModels
                     node.DisplayName),
                 isCanceled: true);
             cancellationToken.ThrowIfCancellationRequested();
-            if(!messageService.ShowConfirmation(dialogId))
-            {
-                return;
-            }
-
-            TextElement[] elements = node.RepresentedSources
-                .OfType<TextElement>()
-                .ToArray();
-            if(elements.Length != node.RepresentedSources.Count ||
-               elements.Any(element => !IsAttached(element)))
-            {
-                return;
-            }
-
-            if(elements.Length == 1)
-                RemoveElement(elements[0]);
-            else
-                RemoveElements(elements);
-        }
-
-        private void RemoveElements(IReadOnlyList<TextElement> elements)
-        {
-            FlowDocument document = richTextBox.Document;
-            DependencyObject? owner = elements[0].Parent;
-            int caretOffset = GetElementOffset(document, elements[0]);
-            long revisionBefore = documentSession.Revision;
-            bool removed = false;
-
-            richTextBox.BeginChange();
-            try
-            {
-                foreach(TextElement element in elements)
-                    removed |= documentWalker.Remove(element);
-
-                if(removed)
-                    EnsureEditableOwner(owner, document);
-            }
-            finally
-            {
-                richTextBox.EndChange();
-            }
-
-            if(!removed)
+            if(!messageService.ShowConfirmation(dialogId) || !CanDelete(node))
                 return;
 
-            bookmarkService.RebuildIndexFromDocument(richTextBox);
-            if(documentSession.Revision == revisionBefore)
-                documentSession.MarkDirty();
-
-            RestoreCaret(document, caretOffset);
-            RefreshNow();
-        }
-
-        private void RemoveElement(TextElement element)
-        {
-            FlowDocument document = richTextBox.Document;
-            DependencyObject? owner = element.Parent;
-            int caretOffset = GetElementOffset(document, element);
-            long revisionBefore = documentSession.Revision;
-            bool removed;
-
-            if(element is Block block &&
-               ReferenceEquals(block.Parent, document) &&
-               document.Blocks.Count == 1)
-            {
-                richTextBox.ClearDocument();
-                removed = true;
-            }
-            else
-            {
-                richTextBox.BeginChange();
-                try
-                {
-                    WpfImage? image = FindOwnedImage(element);
-                    removed = image is not null &&
-                        imageLayoutService.Remove(image);
-                    if(!removed)
-                        removed = documentWalker.Remove(element);
-
-                    if(removed)
-                        EnsureEditableOwner(owner, document);
-                }
-                finally
-                {
-                    richTextBox.EndChange();
-                }
-            }
-
-            if(!removed)
-                return;
-
-            bookmarkService.RebuildIndexFromDocument(richTextBox);
-            if(documentSession.Revision == revisionBefore)
-                documentSession.MarkDirty();
-
-            RestoreCaret(document, caretOffset);
-            RefreshNow();
-        }
-
-        private void EnsureEditableOwner(
-            DependencyObject? owner,
-            FlowDocument document)
-        {
-            switch(owner)
-            {
-                case ListItem item when item.Blocks.Count == 0:
-                    item.Blocks.Add(contentService.CreateParagraph());
-                    break;
-
-                case TableCell cell when cell.Blocks.Count == 0:
-                    cell.Blocks.Add(contentService.CreateParagraph());
-                    break;
-
-                case Section section when section.Blocks.Count == 0:
-                    section.Blocks.Add(contentService.CreateParagraph());
-                    break;
-
-                case AnchoredBlock anchoredBlock
-                    when anchoredBlock.Blocks.Count == 0:
-                {
-                    DependencyObject? parent = anchoredBlock.Parent;
-                    if(documentWalker.Remove(anchoredBlock))
-                        EnsureEditableOwner(parent, document);
-                    break;
-                }
-
-                case System.Windows.Documents.List list
-                    when list.ListItems.Count == 0:
-                {
-                    DependencyObject? parent = list.Parent;
-                    if(documentWalker.Remove(list))
-                        EnsureEditableOwner(parent, document);
-                    break;
-                }
-
-                case TableRow row when row.Cells.Count == 0:
-                {
-                    DependencyObject? parent = row.Parent;
-                    if(documentWalker.Remove(row))
-                        EnsureEditableOwner(parent, document);
-                    break;
-                }
-
-                case TableRowGroup group when group.Rows.Count == 0:
-                {
-                    DependencyObject? parent = group.Parent;
-                    if(documentWalker.Remove(group))
-                        EnsureEditableOwner(parent, document);
-                    break;
-                }
-
-                case Table table when table.RowGroups.Count == 0:
-                {
-                    DependencyObject? parent = table.Parent;
-                    if(documentWalker.Remove(table))
-                        EnsureEditableOwner(parent, document);
-                    break;
-                }
-
-                case FlowDocument when document.Blocks.Count == 0:
-                    document.Blocks.Add(contentService.CreateParagraph());
-                    break;
-            }
-        }
-
-        private void RestoreCaret(FlowDocument document, int offset)
-        {
-            int documentLength = document.ContentStart.GetOffsetToPosition(
-                document.ContentEnd);
-            int targetOffset = Math.Clamp(offset, 0, documentLength);
-            TextPointer? position = document.ContentStart.GetPositionAtOffset(
-                targetOffset,
-                LogicalDirection.Forward);
-            TextPointer insertion =
-                position?.GetInsertionPosition(LogicalDirection.Forward) ??
-                position?.GetInsertionPosition(LogicalDirection.Backward) ??
-                document.ContentStart.GetInsertionPosition(
-                    LogicalDirection.Forward) ??
-                document.ContentStart;
-
-            richTextBox.CaretPosition = insertion;
-            richTextBox.Selection.Select(insertion, insertion);
-            richTextBox.Focus();
-            richTextBox.ScrollToCaret();
-        }
-
-        private static int GetElementOffset(
-            FlowDocument document,
-            TextElement element)
-        {
-            try
-            {
-                return document.ContentStart.GetOffsetToPosition(
-                    element.ElementStart);
-            }
-            catch(InvalidOperationException)
-            {
-                return 0;
-            }
+            if(deletionService.Remove(node.RepresentedSources.Cast<TextElement>().ToArray()))
+                RefreshNow();
         }
 
         private bool IsAttached(FrameworkContentElement source)
@@ -864,63 +740,6 @@ namespace CryptoBook.ViewModels
                 if(ReferenceEquals(element, richTextBox.Document))
                     return true;
                 current = element.Parent;
-            }
-
-            return false;
-        }
-
-        private static WpfImage? FindOwnedImage(TextElement element) =>
-            element switch
-            {
-                InlineUIContainer { Child: WpfImage image } => image,
-                BlockUIContainer { Child: WpfImage image } => image,
-                Figure figure => FindImage(figure.Blocks),
-                _ => null
-            };
-
-        private static WpfImage? FindImage(BlockCollection blocks)
-        {
-            foreach(Block block in blocks)
-            {
-                if(block is BlockUIContainer { Child: WpfImage image })
-                    return image;
-
-                if(block is Section section)
-                {
-                    WpfImage? nested = FindImage(section.Blocks);
-                    if(nested is not null)
-                        return nested;
-                }
-            }
-
-            return null;
-        }
-
-        private static IEnumerable<DocumentStructureNode> Flatten(
-            DocumentStructureNode root)
-        {
-            yield return root;
-            foreach(DocumentStructureNode child in root.Children)
-            {
-                foreach(DocumentStructureNode descendant in Flatten(child))
-                    yield return descendant;
-            }
-        }
-
-        private static bool ExpandAncestors(
-            DocumentStructureNode current,
-            DocumentStructureNode selected)
-        {
-            if(ReferenceEquals(current, selected))
-                return true;
-
-            foreach(DocumentStructureNode child in current.Children)
-            {
-                if(!ExpandAncestors(child, selected))
-                    continue;
-
-                current.IsExpanded = true;
-                return true;
             }
 
             return false;

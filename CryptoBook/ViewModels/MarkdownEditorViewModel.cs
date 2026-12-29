@@ -1,5 +1,6 @@
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
+using CryptoBook.Services;
 
 using System.ComponentModel;
 using System.Windows.Documents;
@@ -26,7 +27,8 @@ namespace CryptoBook.ViewModels
             IUriNavigationService uriNavigationService,
             IMenuFileViewModel menuFile,
             IDocumentSession documentSession,
-            IHelpWindowService help)
+            IHelpWindowService help,
+            MarkdownImportService? imports = null)
         {
             this.markdownDocument = markdownDocument ??
                 throw new ArgumentNullException(nameof(markdownDocument));
@@ -39,6 +41,8 @@ namespace CryptoBook.ViewModels
             this.documentSession = documentSession ??
                 throw new ArgumentNullException(nameof(documentSession));
             this.help = help ?? throw new ArgumentNullException(nameof(help));
+            openInMainEditor = new AsyncRelayCommand((_, token) => imports!.OpenCurrentAsync(token),
+                _ => imports is not null && markdownDocument.IsActive);
 
             markdownDocument.PropertyChanged += OnMarkdownDocumentChanged;
             LocalizationManager.CultureChanged += OnCultureChanged;
@@ -98,6 +102,8 @@ namespace CryptoBook.ViewModels
 
         public ICommand SaveDocument => menuFile.SaveFile;
         public ICommand SaveDocumentAs => menuFile.SaveAsFile;
+        public ICommand OpenInMainEditor => openInMainEditor;
+        private readonly AsyncRelayCommand openInMainEditor;
 
         public ICommand PageLoaded => noOperation ??=
             new RelayCommand(_ => { });
@@ -141,6 +147,8 @@ namespace CryptoBook.ViewModels
             object? sender,
             PropertyChangedEventArgs args)
         {
+            if(args.PropertyName == nameof(IMarkdownDocumentState.IsActive))
+                openInMainEditor.RaiseCanExecuteChanged();
             if(args.PropertyName == nameof(IMarkdownDocumentState.Text))
                 OnPropertyChanged(nameof(MarkdownText));
             if(args.PropertyName == nameof(

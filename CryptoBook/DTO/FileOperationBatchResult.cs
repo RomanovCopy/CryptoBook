@@ -23,6 +23,8 @@ namespace CryptoBook.DTO
         public bool HasPartialChanges { get; }
         // A failed refresh cannot undo a committed file operation or change its outcome.
         public string? ViewRefreshError { get; internal set; }
+        public string? CleanupWarning { get; internal set; }
+        internal IReadOnlyDictionary<string, string>? LocalMoves { get; set; }
         public int PermanentlyDeletedCount { get; init; }
         internal IReadOnlyList<string> RecycleFallbackPaths { get; init; } = [];
         public IReadOnlyDictionary<string, string> RestoredPaths { get; init; } = new Dictionary<string, string>();

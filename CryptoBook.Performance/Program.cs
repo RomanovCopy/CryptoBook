@@ -16,12 +16,14 @@ using System.Windows.Threading;
 
 namespace CryptoBook.Performance;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
     private static int Main(string[] args)
     {
         string scenario = args.FirstOrDefault()?.ToLowerInvariant() ?? "all";
+        if(scenario == "journal-interrupt")
+            return InterruptJournal(args);
         string runRoot = Path.Combine(
             Path.GetTempPath(),
             "CryptoBook.Performance",
@@ -36,9 +38,12 @@ internal static class Program
             {
                 RunCatalogScenario(runRoot, 1_000);
                 RunCatalogScenario(runRoot, 10_000);
+                RunBrowseScenarios(runRoot);
             }
             if(scenario is "all" or "search")
                 RunSearchScenario(runRoot);
+            if(scenario == "journal")
+                RunJournalScenarios(runRoot);
             if(scenario is "all" or "images")
                 RunLargeImagesScenario();
             if(scenario is "all" or "encryption")

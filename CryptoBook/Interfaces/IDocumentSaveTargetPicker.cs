@@ -6,6 +6,7 @@ namespace CryptoBook.Interfaces
     {
         DocumentSaveTarget? Pick(
             string? currentFilePath,
-            IFileTemplate? currentTemplate);
+            IFileTemplate? currentTemplate,
+            bool formattedCopy = false);
     }
 }

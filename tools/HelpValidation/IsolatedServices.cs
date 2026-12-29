@@ -213,7 +213,7 @@ public sealed class ValidationImagePicker : IImageFilePicker
 public sealed class ValidationSavePicker : IDocumentSaveTargetPicker
 {
     public Queue<DocumentSaveTarget?> Targets { get; } = new();
-    public DocumentSaveTarget? Pick(string? currentFilePath, IFileTemplate? currentTemplate)
+    public DocumentSaveTarget? Pick(string? currentFilePath, IFileTemplate? currentTemplate, bool formattedCopy = false)
         => Targets.Count > 0 ? Targets.Dequeue() : throw new InvalidOperationException("Unexpected Save As dialog.");
 }
 

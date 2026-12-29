@@ -4,7 +4,7 @@ Die Strukturansicht hilft, Teile eines normalen Dokuments zu finden und neu anzu
 
 ## Schritte
 
-1. Klicken Sie über dem Dokument **Struktur**. Klappen Sie Knoten auf und aktivieren Sie Textelemente für Details. Aktualisieren Sie den Baum bei Bedarf nach Änderungen.
+1. Klicken Sie über dem Dokument auf **Struktur**. Klappen Sie Knoten auf und aktivieren Sie Textelemente für Details. Nach einer kurzen Schreibpause wird die Absatzvorschau automatisch aktualisiert. Sie können den Baum auch manuell aktualisieren.
 2. Wählen Sie einen Knoten zum Navigieren. Über sein Kontextmenü fügen Sie einen Absatz vor, innerhalb oder nach einem zulässigen Element ein. Die Hinzufügen-Schaltfläche und Strg+Eingabe verwenden die aktuelle Auswahl.
 3. Auf/Ab-Befehle, Alt+Auf/Ab und Ziehen ändern die Reihenfolge, wenn das Ziel das Element erlaubt. Das Löschen eines Knotens entfernt dessen Dokumentinhalt.
 

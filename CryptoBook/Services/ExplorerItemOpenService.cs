@@ -10,7 +10,8 @@ public sealed class ExplorerItemOpenService(
     ExplorerArchiveService archives,
     IWorkspaceFileOpenService workspace,
     IFileLauncherService launcher,
-    IMessageService messages)
+    IMessageService messages,
+    MarkdownImportService? imports = null)
 {
     /// <returns>True only when the caller can close the explorer after opening a file.</returns>
     internal async Task<bool> OpenAsync(ISystemItem item, IEnumerable<IFileItem>? flatFiles, CancellationToken token)
@@ -40,6 +41,9 @@ public sealed class ExplorerItemOpenService(
 
     internal Task OpenWithAsync(IFileItem file, CancellationToken token) =>
         OpenFileAsync(file, null, true, token);
+
+    internal Task<bool> OpenMarkdownCopyAsync(IFileItem file, CancellationToken token) =>
+        imports?.OpenFileAsync(file, token) ?? Task.FromResult(false);
 
     private async Task<bool> OpenFileAsync(IFileItem file, MediaCatalogSelection? catalog, bool openWith,
         CancellationToken token)

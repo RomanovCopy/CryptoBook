@@ -96,6 +96,8 @@ public sealed class ExplorerFileOperationService(
 
         if(pasted is { Operation: ClipboardOperationKind.Move } && result.Success)
             clipboard.ClearIfCurrent(pasted);
+        if(result.LocalMoves is { Count: > 0 } moved)
+            await links.UpdatePathsAsync(moved);
         await ReportAsync(result, title);
     }
 
@@ -128,7 +130,7 @@ public sealed class ExplorerFileOperationService(
 
         var result = await coordinator.RestoreAsync(directory, token);
         // Once recovery moved a file, complete the link updates even if the explorer closes.
-        await links.RestoredAsync(result.RestoredPaths);
+        await links.UpdatePathsAsync(result.RestoredPaths);
         try { await RefreshAsync([directory], directory); }
         catch(Exception exception) { result.ViewRefreshError = exception.Message; }
 
@@ -153,6 +155,8 @@ public sealed class ExplorerFileOperationService(
     {
         if(result.Failure is { } failure)
             await ShowAsync(title, failure.ErrorMessage);
+        if(result.CleanupWarning is { } warning)
+            await ShowAsync("Explorer.RestoreFiles", warning);
         if(result.ViewRefreshError is { } error)
             await ShowAsync("Explorer.RefreshError", result.Success
                 ? LocalizationManager.Format("Explorer.RefreshAfterOperationFailed", Environment.NewLine, error)

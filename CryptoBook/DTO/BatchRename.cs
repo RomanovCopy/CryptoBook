@@ -27,4 +27,7 @@ public sealed record BatchRenameResult(
     bool Success,
     bool Cancelled,
     string? Error,
-    IReadOnlyDictionary<string, string> ChangedPaths);
+    IReadOnlyDictionary<string, string> ChangedPaths)
+{
+    public string? CleanupWarning { get; init; }
+}

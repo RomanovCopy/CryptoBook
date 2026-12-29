@@ -25,7 +25,6 @@ namespace CryptoBook.Services
         private readonly IKeyProvider _keyProvider;
         private readonly ISecureFileProcessor _secureFileProcessor;
 
-        private object _lock = new object();
         public string Scheme => "local";
 
         public FileProviderService(ISystemItemCreateService? itemCreateService, ISecureFileValidator? secureFileValidator, IKeyProvider? keyProvider, ISecureFileProcessor? secureFileProcessor)
@@ -39,47 +38,13 @@ namespace CryptoBook.Services
         /// <summary>
         /// Возвращает список файлов/подкаталогов внутри заданной директории.
         /// </summary>
-        /// <param name="path"></param>
-        /// <param name="cancellationToken">адрес директории</param>
-        /// <returns></returns>
-        public async Task<List<ISystemItem>> GetContainerContentAsync(string path, IProgressReporter? progress = null, CancellationToken cancellationToken = default, bool includeHidden = false)
+        public async Task<List<ISystemItem>> GetContainerContentAsync(string path,
+            IProgressReporter? progress = null, CancellationToken cancellationToken = default, bool includeHidden = false)
         {
             try
             {
-                return await Task.Run(() =>
-                {
-                    lock(_lock)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        var directories = new List<ISystemItem>();
-                        var dirInfo = new DirectoryInfo(path);
-                        if(!dirInfo.Exists)
-                            throw new DirectoryNotFoundException(path);
-
-                        // Все найденные элементы получают одно представление текущего каталога как родителя.
-                        var parentItem = ToFileItem(dirInfo);
-
-                        foreach(var d in dirInfo.EnumerateDirectories())
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if(includeHidden || !IsFileSystemInfoHidden(d))
-                            {
-                                if(CanAccess(d.FullName))
-                                    directories.Add(_itemCreateService.CreateDirectory(d.FullName, parentItem));
-                            }
-                        }
-
-                        var files = new List<ISystemItem>();
-                        foreach(var f in dirInfo.EnumerateFiles())
-                        {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if(includeHidden || !IsFileSystemInfoHidden(f))
-                                files.Add(_itemCreateService.CreateFile(f.FullName, parentItem));
-                        }
-                        var allItems = directories.Concat(files).ToList();
-                        return allItems;
-                    }
-                }, cancellationToken);
+                return await Task.Run(() => BrowseDirectory(new DirectoryInfo(path), includeHidden, cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
             } catch(OperationCanceledException)
             {
                 throw;
@@ -93,6 +58,30 @@ namespace CryptoBook.Services
             {
                 throw new IOException($"Failed to enumerate directory '{path}': {ex.Message}", ex);
             }
+        }
+
+        private List<ISystemItem> BrowseDirectory(DirectoryInfo directory, bool includeHidden, CancellationToken token)
+        {
+            // Each request builds detached items. Only the caller publishes them to the window's collections.
+            ISystemItem? parent = null;
+            var directories = new List<ISystemItem>();
+            var files = new List<ISystemItem>();
+            foreach(var entry in LocalStorageProvider.EnumerateChildren(directory, includeHidden, token))
+            {
+                if(entry.IsContainer && !CanEnumerateDirectory(entry.Location.OpaqueId))
+                    continue;
+
+                parent ??= CreateParent(directory);
+                if(entry.IsContainer)
+                    directories.Add(_itemCreateService.CreateDirectory(entry, parent));
+                else
+                    files.Add(_itemCreateService.CreateFile(entry, parent));
+            }
+
+            if(directories.Count == 0)
+                return files;
+            directories.AddRange(files);
+            return directories;
         }
 
         /// <summary>
@@ -329,24 +318,7 @@ namespace CryptoBook.Services
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if(Directory.Exists(path))
-                {
-                    // Проверим, можем ли мы перечислить хотя бы 1 элемент
-                    return await Task.Run(() =>
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
-                            return true;
-                        } catch(OperationCanceledException)
-                        {
-                            throw;
-                        } catch
-                        {
-                            return false;
-                        }
-                    }, cancellationToken);
-                }
+                    return await Task.Run(() => CanEnumerateDirectory(path), cancellationToken);
 
                 if(File.Exists(path))
                 {
@@ -612,44 +584,28 @@ namespace CryptoBook.Services
         // ВСПОМОГАТЕЛЬНЫЕ МЕТОДЫ
         // --------------------------
 
-        private bool IsReparsePoint(DirectoryInfo dir) => dir.Attributes.HasFlag(FileAttributes.ReparsePoint);
-
-        private bool CanAccess(string path)
+        private static bool CanEnumerateDirectory(string path)
         {
+            ExplorerBrowseMetrics.AccessChecks.Add(1);
             try
             {
-                Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
+                // Empty folders are accessible too. Only a failed enumeration hides the entry.
+                _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
                 return true;
-            } catch(UnauthorizedAccessException)
-            {
-                return false;
-            } catch(Exception)
+            } catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
                 return false;
             }
         }
 
-
-        private ISystemItem ToFileItem(FileSystemInfo info)
+        private ISystemItem CreateParent(DirectoryInfo directory)
         {
-            if(info is DirectoryInfo d)
-            {
-                if(d.Parent == null)
-                {
-                    return _itemCreateService.CreateRoot(d.Root.Name);
-                } else
-                {
-                    return _itemCreateService.CreateDirectory(d.FullName,
-                        d.Parent != null ? ToFileItem(d.Parent) : null);
-                }
-            } else if(info is FileInfo f)
-            {
-                var path = f.FullName;
-                var parent = new FileInfo(path).Directory;
-                return _itemCreateService.CreateFile(f.FullName,
-                    Path.GetDirectoryName(f.FullName) != null ? ToFileItem(parent) : null);
-            } else
-                throw new InvalidOperationException("Unknown FileSystemInfo type.");
+            if(directory.Parent is not DirectoryInfo parent)
+                return _itemCreateService.CreateRoot(directory.FullName);
+            if(!directory.Exists)
+                throw new DirectoryNotFoundException(directory.FullName);
+            return _itemCreateService.CreateDirectory(
+                LocalStorageProvider.CreateMetadata(directory, StorageItemKind.Container), CreateParent(parent));
         }
 
         private async Task CopyFileAsync(

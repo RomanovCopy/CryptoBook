@@ -43,17 +43,83 @@ public sealed class ExplorerFileOperationTests
         Assert.Equal([file.FullPath], test.Clipboard.GetData().SourcePaths);
 
         test.Conflict = FileConflictAction.KeepBoth;
+        await test.TrackAsync(file.FullPath);
         test.View.ViewRefreshRequested += () => throw new IOException("refresh failed");
         await ExecuteAsync(paste);
         Assert.False(File.Exists(file.FullPath));
         Assert.Equal("old", File.ReadAllText(target));
         string copy = Assert.Single(Directory.GetFiles(test.Root.FullPath), path => path != target);
         Assert.Equal("new", File.ReadAllText(copy));
+        test.AssertLinks(copy);
         Assert.Contains(test.Root.Children, row => row.FullPath == copy);
         Assert.True(test.Clipboard.GetData().IsEmpty);
         Assert.False(paste.CanExecute(null));
         Assert.Equal(LocalizationManager.Format("Explorer.RefreshAfterOperationFailed",
             Environment.NewLine, "refresh failed"), Assert.Single(test.Notifications));
+    });
+
+    [WpfFact]
+    public Task Paste_BlockedManifestKeepsCutAndRecoveryAllowsRetry() => RunAsync(async test =>
+    {
+        var source = test.Write("from", "note.txt", "original");
+        string parent = test.Root.FullPath;
+        string target = Path.Combine(parent, "note.txt");
+        await test.TrackAsync(source.FullPath);
+        test.Vm.CutCommand.Execute(source);
+        FileStream? locked = null;
+        test.OnProgress = value =>
+        {
+            if(value != 1) return;
+            string folder = Assert.Single(Directory.GetDirectories(parent, LocalOperationJournal.Prefix + "*"));
+            locked = File.Open(Path.Combine(folder, "journal.json"), FileMode.Open, FileAccess.Read, FileShare.Read);
+        };
+        try { await ExecuteAsync(test.Vm.PasteCommand); }
+        finally { locked?.Dispose(); }
+        test.OnProgress = null;
+        Assert.False(File.Exists(target));
+        Assert.Equal([source.FullPath], test.Clipboard.GetData().SourcePaths);
+        Assert.Contains(LocalizationManager.GetString("Explorer.RecoveryRequired"), Assert.Single(test.Notifications));
+
+        test.Confirm = true;
+        await ExecuteAsync(test.Vm.RestoreFilesCommand);
+        Assert.Equal("original", File.ReadAllText(source.FullPath));
+        test.AssertLinks(source.FullPath);
+        await ExecuteAsync(test.Vm.PasteCommand);
+        Assert.True(test.Clipboard.GetData().IsEmpty);
+        Assert.Equal("original", File.ReadAllText(target));
+        test.AssertLinks(target);
+    });
+
+    [WpfFact]
+    public Task Paste_CleanupFailureKeepsCommittedMoveAndRestoringOnlyCleansUp() => RunAsync(async test =>
+    {
+        var source = test.Write("from", "note.txt", "new");
+        string target = test.Write("", "note.txt", "old").FullPath;
+        await test.TrackAsync(source.FullPath);
+        test.Vm.CutCommand.Execute(source);
+        test.Conflict = FileConflictAction.Replace;
+        string parent = test.Root.FullPath;
+        FileStream? locked = null;
+        test.OnProgress = value =>
+        {
+            if(value != 1) return;
+            string folder = Assert.Single(Directory.GetDirectories(parent, LocalOperationJournal.Prefix + "*"));
+            string backup = Assert.Single(Directory.GetFiles(folder), path => Path.GetExtension(path) == "");
+            locked = File.Open(backup, FileMode.Open, FileAccess.Read, FileShare.Read);
+        };
+        try { await ExecuteAsync(test.Vm.PasteCommand); }
+        finally { locked?.Dispose(); }
+
+        Assert.True(test.Clipboard.GetData().IsEmpty);
+        Assert.False(File.Exists(source.FullPath));
+        Assert.Equal("new", File.ReadAllText(target));
+        test.AssertLinks(target);
+        Assert.Contains(LocalizationManager.Format("Explorer.CleanupPending", parent), Assert.Single(test.Notifications));
+        test.Confirm = true;
+        await ExecuteAsync(test.Vm.RestoreFilesCommand);
+        Assert.False(test.Vm.RestoreFilesCommand.CanExecute(null));
+        Assert.Equal("new", File.ReadAllText(target));
+        test.AssertLinks(target);
     });
 
     [WpfFact]
@@ -273,6 +339,24 @@ public sealed class ExplorerFileOperationTests
     });
 
     [WpfFact]
+    public Task Restore_UnknownLogIsReportedAndPreserved() => RunAsync(async test =>
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(test.Root.FullPath,
+            LocalOperationJournal.Prefix + Guid.NewGuid().ToString("N"))).FullName;
+        string manifest = Path.Combine(folder, "journal.json"), backup = Path.Combine(folder, "backup");
+        File.WriteAllText(manifest, "CBJ99\n");
+        File.WriteAllText(backup, "original");
+        test.Confirm = true;
+        await ExecuteAsync(test.Vm.RefreshCommand);
+        await ExecuteAsync(test.Vm.RestoreFilesCommand);
+        string message = Assert.Single(test.Notifications);
+        Assert.Contains(LocalizationManager.GetString("Explorer.InvalidJournal"), message);
+        Assert.Contains(folder, message);
+        Assert.Equal("CBJ99\n", File.ReadAllText(manifest));
+        Assert.Equal("original", File.ReadAllText(backup));
+    });
+
+    [WpfFact]
     public Task Restore_PreservesLinksAlreadyPointingToTheOriginalName() => RunAsync(async test =>
     {
         string source = test.Write("", "tracked.txt").FullPath;
@@ -420,7 +504,8 @@ public sealed class ExplorerFileOperationTests
             return operation(this, CancellationToken.None);
         }
 
-        public void Report(double? value, string? currentInfo = null) { }
+        public Action<double?>? OnProgress { get; set; }
+        public void Report(double? value, string? currentInfo = null) => OnProgress?.Invoke(value);
 
         public Task<RecycleBinDeletionPlan> PlanDeletionAsync(IReadOnlyList<string> paths,
             CancellationToken cancellationToken = default) =>

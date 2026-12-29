@@ -824,6 +824,19 @@
                                      <MenuItem Header="{Binding [Common.Open], Source={StaticResource Res}}"
                                                Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
                                                CommandParameter="{Binding PlacementTarget.Tag.SelectedItemsSnapshot, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"/>
+                                     <MenuItem Header="{Binding [Markdown.OpenInMainEditor], Source={StaticResource Res}}"
+                                               Command="{Binding OpenMarkdownCopyCommand}"
+                                               CommandParameter="{Binding SelectedItemsSnapshot}">
+                                         <MenuItem.Style>
+                                             <Style TargetType="MenuItem" BasedOn="{StaticResource RichTextContextMenuItemStyle}">
+                                                 <Style.Triggers>
+                                                     <Trigger Property="IsEnabled" Value="False">
+                                                         <Setter Property="Visibility" Value="Collapsed"/>
+                                                     </Trigger>
+                                                 </Style.Triggers>
+                                             </Style>
+                                         </MenuItem.Style>
+                                     </MenuItem>
                                      <MenuItem Header="{Binding [Explorer.OpenWith], Source={StaticResource Res}}"
                                                ItemsSource="{Binding FolderOpenWithItems}"
                                                CommandParameter="{Binding SelectedItemsSnapshot}">

@@ -40,6 +40,8 @@ internal sealed class LocalFileOperationService(IFileManagerService fileManager,
         string firstTarget = _storage.Resolve(plans.Items[0].DestinationPath).OpaqueId;
         using var journal = LocalOperationJournal.Create(Path.GetDirectoryName(firstTarget)!);
         var results = new List<FileOperationResult>();
+        Dictionary<string, string>? moved = operation == FileTransferKind.Move ? new(StringComparer.OrdinalIgnoreCase) : null;
+        string? cleanupWarning = null;
         long completedBytes = 0;
         try
         {
@@ -72,26 +74,35 @@ internal sealed class LocalFileOperationService(IFileManagerService fileManager,
                 if(plan.ReplaceExisting && Path.Exists(destination))
                     journal.Move(destination, journal.Allocate(destination), plan.DestinationIdentity);
                 journal.Move(stage, destination); // No overwrite even if a new target appeared.
-                results.Add(FileOperationResult.Ok());
+                results.Add(FileOperationResult.Ok(destination));
+                moved?[source] = destination;
                 completedBytes += sizes[index];
                 progress.Report(FileOperationCoordinator.CalculateOverall(completedBytes, totalBytes, index + 1, plans.Items.Count),
                     plan.SourcePath);
             }
             token.ThrowIfCancellationRequested();
             journal.Complete();
-            return new(results, results.Count, plans.SkippedCount, false, results.Count > 0);
+        }
+        catch(Exception e) when(journal.IsCommitted)
+        {
+            cleanupWarning = e.Message;
         }
         catch(Exception e)
         {
-            string? recoveryError = journal.IsCommitted ? e.Message : journal.Rollback();
+            string? recoveryError = journal.Rollback();
             var failures = new List<FileOperationResult>();
             if(e is not OperationCanceledException || recoveryError is not null)
                 failures.Add(FileOperationResult.Fail(string.Join(Environment.NewLine,
                     new[] { e is OperationCanceledException ? null : e.Message, recoveryError }
                     .Where(s => !string.IsNullOrEmpty(s)))));
-            return new(failures, recoveryError is null ? 0 : results.Count, plans.SkippedCount,
+            return new(failures, 0, plans.SkippedCount,
                 e is OperationCanceledException, recoveryError is not null);
         }
+        return new(results, results.Count, plans.SkippedCount, false, results.Count > 0)
+        {
+            LocalMoves = moved,
+            CleanupWarning = cleanupWarning
+        };
     }
 
     internal async Task<FileOperationBatchResult> DeleteAsync(string[] sources, IProgressReporter progress,

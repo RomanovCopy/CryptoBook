@@ -3,7 +3,7 @@
 [English](README.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Версия](https://img.shields.io/badge/version-1.1.6.5-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.5)
+[![Версия](https://img.shields.io/badge/version-1.1.6.6-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.6)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -54,20 +54,20 @@ CryptoBook объединяет форматированный текстовы�
 Скриншоты показывают дневник путешествия с иллюстрацией и фоном страницы.
 [Описание съёмки и примеры документов](docs/screenshots/README.md).
 
-## Новое в 1.1.6.5
+## Новое в 1.1.6.6
 
-- При сохранении расшифрованной копии Проводник ещё раз проверяет путь после восстановления расширения. Если он совпадает с путём зашифрованного файла, Проводник просит выбрать другое имя.
-- У каждого окна Проводника свои выделение, фильтры и история переходов. Если связь с устройством MTP прервалась, подключите его снова и нажмите **Повторить** в каждом окне, чтобы вернуться в ту же папку.
-- Исправлено открытие вложенных ZIP-архивов, а также просмотр фотографий и видео на устройствах Android через MTP.
-- Пока файл открывается, Проводник игнорирует повторную команду открытия. При закрытии окна загрузка предпросмотра отменяется.
-- Поиск по рабочей папке проверяет, изменилась ли папка с прошлого запроса. Если во время чтения кеша Windows сообщает об изменениях, поиск повторяет проверку.
+- **Открытие Markdown из Windows.** Щёлкните правой кнопкой мыши по файлу `.md` в Проводнике Windows и выберите **Открыть с помощью → CryptoBook**. Чтобы открывать файлы двойным щелчком, назначьте CryptoBook приложением по умолчанию для `.md`.
+- **Создание документа с оформлением.** Выберите **Открыть в основном редакторе** на панели Markdown или в контекстном меню файла `.md` в Проводнике CryptoBook. В копию попадут и несохранённые правки. Нажмите Ctrl+S и выберите `.XamlPackage` или защищённую книгу `.cbook`. Дальше копию и исходник можно редактировать независимо.
+- **Вставка в позицию курсора.** В контекстном меню основного редактора выберите **Вставить из Markdown** и укажите файл. Таблицы можно редактировать, а формулы вставляются как изображения. Ctrl+Z отменяет всю вставку.
+- Пока одно окно Проводника читает локальную папку, в других окнах можно работать с файлами. Журнал локальных операций добавляет новые записи без перезаписи всей истории.
 
-Подробнее — в [описании релиза](docs/releases/v1.1.6.5.md) и [истории изменений](CHANGELOG.md).
+Подробнее — в [описании релиза](docs/releases/v1.1.6.6.md) и [истории изменений](CHANGELOG.md).
 
 ## Основные возможности
 
 - создание и редактирование TXT, RTF, XAML и XamlPackage-документов;
 - отдельный редактор Markdown с переключением между исходным текстом и просмотром;
+- импорт Markdown в основной редактор отдельной копией или в позицию курсора, сохранение оформления в `.XamlPackage` и `.cbook`;
 - встроенная справка по синтаксису Markdown, доступная без закрытия документа;
 - переходы между обычным документом и Markdown с сохранением несохранённых изменений;
 - форматирование текста, абзацев и списков, вставка ссылок и изображений;
@@ -182,27 +182,27 @@ Argon2id и AES-256-GCM; снимки обычных документов — Wi
 
 ## Скачать и запустить
 
-[Страница релиза CryptoBook 1.1.6.5](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.5)
+[Страница релиза CryptoBook 1.1.6.6](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.6)
 
 | Файл | Назначение |
 | --- | --- |
-| [Установщик Windows x64](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/CryptoBook-Setup-1.1.6.5.exe) | Установка или обновление CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/CryptoBook-win-x64.zip) | Распакуйте в отдельную папку и запустите `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/SHA256SUMS.txt) | Проверка загруженных файлов |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/SIGNING-STATUS.txt) | Заявленный статус цифровой подписи |
+| [Установщик Windows x64](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/CryptoBook-Setup-1.1.6.6.exe) | Установка или обновление CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/CryptoBook-win-x64.zip) | Распакуйте в отдельную папку и запустите `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/SHA256SUMS.txt) | Проверка загруженных файлов |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/SIGNING-STATUS.txt) | Заявленный статус цифровой подписи |
 
 Статус цифровой подписи указан в `SIGNING-STATUS.txt`. Перед запуском
 сравните SHA-256 загруженного файла с соответствующей записью в `SHA256SUMS.txt`, например:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.6.5.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.6.6.exe -Algorithm SHA256
 ```
 
-Если у вас CryptoBook 1.1.5.9 или 1.1.6.0, один раз запустите установщик 1.1.6.5 вручную,
+Если у вас CryptoBook 1.1.5.9 или 1.1.6.0, один раз запустите установщик 1.1.6.6 вручную,
 чтобы восстановить встроенные обновления. Для обновления portable распакуйте новый ZIP в отдельную папку.
 
 В релиз также входят архив лицензий, архив происхождения FFmpeg/Flyleaf, файл зафиксированных
-зависимостей и SPDX SBOM. См. [описание релиза](docs/releases/v1.1.6.5.md) и
+зависимостей и SPDX SBOM. См. [описание релиза](docs/releases/v1.1.6.6.md) и
 [историю изменений](CHANGELOG.md).
 
 Portable хранит настройки, пути недавних/закреплённых файлов и восстановление в профиле Windows;
@@ -230,14 +230,14 @@ dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c R
 Для self-contained x64-сборки и установщика требуется Inno Setup 6:
 
 ```powershell
-./installer/Build-Installer.ps1 -Version 1.1.6.5
+./installer/Build-Installer.ps1 -Version 1.1.6.6
 ```
 
 `Run-ReleaseTests.ps1` выполняет все тесты в четырнадцати отдельных процессах: интеграция AI, жизненный цикл AI,
 поиск в документе, отмена worker, окно группового переименования, окна архивных операций и проводника, окно редактора изображений, справка, размещение изображений, связи окон, предпросмотр закладок, меню «Открыть с помощью» в проводнике и остальные тесты. Это исключает взаимное влияние глобального состояния
-WPF-приложения. Результаты проверки кандидата 1.1.6.5 приведены в [описании релиза](docs/releases/v1.1.6.5.md).
+WPF-приложения. Результаты проверки кандидата 1.1.6.6 приведены в [описании релиза](docs/releases/v1.1.6.6.md).
 TRX-отчёты сохраняются в `artifacts/TestResults`, установщик — в
-`artifacts/CryptoBook-Setup-1.1.6.5.exe`.
+`artifacts/CryptoBook-Setup-1.1.6.6.exe`.
 
 В проекте используются xUnit и STA-тесты для WPF. Предупреждения компилятора и обнаруженные
 NuGet-уязвимости считаются ошибками.
@@ -272,7 +272,7 @@ GitHub Actions восстанавливает зафиксированные з�
 Публичная публикация выполняется отдельно после одобрения кандидата и успешного CI;
 одобренный локальный установщик сохраняется.
 
-Релиз 1.1.6.5 содержит восемь файлов: установщик, portable ZIP, архив лицензий, архив
+Релиз 1.1.6.6 содержит восемь файлов: установщик, portable ZIP, архив лицензий, архив
 происхождения FFmpeg, файл зафиксированных зависимостей, SPDX SBOM, статус подписи и список SHA-256.
 
 Подробности выпуска описаны в [docs/PRODUCTION.md](docs/PRODUCTION.md).

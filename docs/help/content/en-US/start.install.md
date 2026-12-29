@@ -10,7 +10,7 @@ CryptoBook requires Windows 10 version 1809 or later, x64. Official packages inc
 
 ![The start screen of the running application](images/S01-a.png "The result of launching CryptoBook, not the installer wizard.")
 
-The installer registers CryptoBook in Windows Open with for `.cbook` and `.cbox`; you choose the default application. Portable does not register these automatically.
+The installer adds CryptoBook to Windows Open with for `.cbook`, `.cbox` and `.md`. Choose CryptoBook as the default for `.md` to open files in the Markdown editor by double-clicking. The portable edition skips automatic registration.
 
 ## First run and updates
 
