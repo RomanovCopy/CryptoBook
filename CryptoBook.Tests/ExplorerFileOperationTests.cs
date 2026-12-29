@@ -339,6 +339,24 @@ public sealed class ExplorerFileOperationTests
     });
 
     [WpfFact]
+    public Task Restore_UnknownLogIsReportedAndPreserved() => RunAsync(async test =>
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(test.Root.FullPath,
+            LocalOperationJournal.Prefix + Guid.NewGuid().ToString("N"))).FullName;
+        string manifest = Path.Combine(folder, "journal.json"), backup = Path.Combine(folder, "backup");
+        File.WriteAllText(manifest, "CBJ99\n");
+        File.WriteAllText(backup, "original");
+        test.Confirm = true;
+        await ExecuteAsync(test.Vm.RefreshCommand);
+        await ExecuteAsync(test.Vm.RestoreFilesCommand);
+        string message = Assert.Single(test.Notifications);
+        Assert.Contains(LocalizationManager.GetString("Explorer.InvalidJournal"), message);
+        Assert.Contains(folder, message);
+        Assert.Equal("CBJ99\n", File.ReadAllText(manifest));
+        Assert.Equal("original", File.ReadAllText(backup));
+    });
+
+    [WpfFact]
     public Task Restore_PreservesLinksAlreadyPointingToTheOriginalName() => RunAsync(async test =>
     {
         string source = test.Write("", "tracked.txt").FullPath;

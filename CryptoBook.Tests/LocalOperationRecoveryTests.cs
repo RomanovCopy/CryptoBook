@@ -26,7 +26,7 @@ public sealed class LocalOperationRecoveryTests
             using(File.Open(manifest, FileMode.Open, FileAccess.Read, FileShare.Read))
                 Assert.True(Record.Exception(() => journal.Complete()) is IOException or UnauthorizedAccessException);
             committed = journal.IsCommitted;
-            var saved = JsonSerializer.Deserialize<LocalOperationJournal.State>(File.ReadAllBytes(manifest))!;
+            LocalJournalStore.Open(manifest, out var saved);
             Assert.False(saved.Committed);
             Assert.False(saved.Deleted);
             Assert.Equal(2, saved.Moves.Count);

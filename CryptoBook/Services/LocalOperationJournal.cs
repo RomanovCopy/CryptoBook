@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CryptoBook.Services;
 
@@ -19,28 +19,37 @@ internal sealed class LocalOperationJournal : IDisposable
     internal const string Prefix = ".cryptobook-operation-";
     private readonly FileStream lease;
     private readonly string folder;
+    private readonly LocalJournalStore store;
     private State state;
     private string Manifest => Path.Combine(folder, "journal.json");
     internal bool IsCommitted => state.Committed;
 
-    private LocalOperationJournal(string folder, FileStream lease, State state)
+    private LocalOperationJournal(string folder, FileStream lease, State state, LocalJournalStore store)
     {
         this.folder = folder;
         this.lease = lease;
         this.state = state;
+        this.store = store;
     }
 
-    internal static LocalOperationJournal Create(string parent)
+    internal static LocalOperationJournal Create(string parent, Func<string, FileStream>? openAppend = null)
     {
         string id = Guid.NewGuid().ToString("N");
         string folder = Path.Combine(parent, Prefix + id);
         Directory.CreateDirectory(folder);
         File.SetAttributes(folder, File.GetAttributes(folder) | FileAttributes.Hidden);
-        var journal = new LocalOperationJournal(folder,
-            new FileStream(Path.Combine(folder, "active.lock"), FileMode.OpenOrCreate,
-                FileAccess.ReadWrite, FileShare.None), new State { Id = id, Folders = [folder] });
-        journal.Save();
-        return journal;
+        var lease = new FileStream(Path.Combine(folder, "active.lock"), FileMode.CreateNew,
+            FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            return new LocalOperationJournal(folder, lease, new State { Id = id, Folders = [folder] },
+                LocalJournalStore.Create(folder, openAppend));
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
     }
 
     internal string Allocate(string besidePath)
@@ -50,8 +59,8 @@ internal sealed class LocalOperationJournal : IDisposable
         if(!state.Folders.Contains(owned, StringComparer.OrdinalIgnoreCase))
         {
             if(Path.Exists(owned)) throw new IOException(owned);
+            store.AddFolder(owned);
             state.Folders.Add(owned);
-            Save();
             Directory.CreateDirectory(owned);
             File.SetAttributes(owned, File.GetAttributes(owned) | FileAttributes.Hidden);
         }
@@ -63,8 +72,9 @@ internal sealed class LocalOperationJournal : IDisposable
         if(Path.Exists(destination)) throw new IOException(destination);
         string identity = Identity(source);
         if(expectedIdentity is not null && identity != expectedIdentity) throw new IOException(source);
-        state.Moves.Add(new MoveEntry(source, destination, identity));
-        Save(); // Durable BEFORE the filesystem mutation; recovery handles either outcome.
+        var move = new MoveEntry(source, destination, identity);
+        store.AddMove(move); // Durable BEFORE the filesystem mutation; recovery handles either outcome.
+        state.Moves.Add(move);
         MoveCore(source, destination);
         if(Identity(destination) != identity) throw new IOException(destination);
     }
@@ -73,7 +83,7 @@ internal sealed class LocalOperationJournal : IDisposable
     {
         // The atomic manifest replacement is the commit point, also for recovery.
         State completed = state with { Committed = !retainForRestore, Deleted = retainForRestore };
-        Save(completed);
+        store.SaveSnapshot(completed);
         state = completed;
         if(retainForRestore) return;
 
@@ -88,7 +98,10 @@ internal sealed class LocalOperationJournal : IDisposable
     internal string? Rollback(Dictionary<string, string>? restoredPaths = null)
     {
         var errors = new List<string>();
-        for(int i = state.Moves.Count - 1; i >= 0; i--)
+        // A failed flush may have left either a partial record or a complete intent.
+        // Reopen the log before any further changes so rollback uses its durable indexes.
+        if(store.WriteFailed) errors.Add(LocalizationManager.GetString("Explorer.JournalWriteFailed"));
+        for(int i = state.Moves.Count - 1; !store.WriteFailed && i >= 0; i--)
         {
             MoveEntry move = state.Moves[i];
             try
@@ -114,8 +127,7 @@ internal sealed class LocalOperationJournal : IDisposable
             }
             catch(Exception e) { errors.Add(e.Message); continue; }
 
-            state.Moves.RemoveAt(i);
-            try { Save(); }
+            try { store.Undo(state, i); }
             catch(Exception e)
             {
                 // Recovery can replay one unrecorded reversal by checking move.From.
@@ -151,10 +163,11 @@ internal sealed class LocalOperationJournal : IDisposable
             {
                 try
                 {
-                    State state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(manifest))
-                        ?? throw new IOException(manifest);
+                    var store = LocalJournalStore.Open(manifest, out State state);
                     Validate(folder, state);
-                    using var journal = new LocalOperationJournal(folder, lease, state);
+                    if(!store.IsSnapshot) CheckSavedFiles(folder, state, store);
+                    if(store.IncompleteTail) store.DiscardIncompleteTail();
+                    using var journal = new LocalOperationJournal(folder, lease, state, store);
                     if(state.Committed) journal.Cleanup();
                     else if(journal.Rollback(restoredPaths) is { } error) errors.Add(error);
                 }
@@ -176,14 +189,13 @@ internal sealed class LocalOperationJournal : IDisposable
                 {
                     using var lease = new FileStream(Path.Combine(folder, "active.lock"), FileMode.OpenOrCreate,
                         FileAccess.ReadWrite, FileShare.None);
-                    State? state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(Path.Combine(folder, "journal.json")));
-                    if(state is not null)
-                    {
-                        Validate(folder, state);
-                        if(state.Moves.Count > 0) return true;
-                    }
+                    var store = LocalJournalStore.Open(Path.Combine(folder, "journal.json"), out State state);
+                    Validate(folder, state);
+                    if(state.Moves.Count > 0 || store.IncompleteTail || store.ReplayedUndos.Count > 0) return true;
+                    if(!store.IsSnapshot) CheckSavedFiles(folder, state, store);
                 }
-                catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException) { }
+                catch(IOException e) when((e.HResult & 0xffff) is 32 or 33) { }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException or Win32Exception) { return true; }
             }
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException) { }
@@ -192,19 +204,21 @@ internal sealed class LocalOperationJournal : IDisposable
 
     private static void Validate(string folder, State state)
     {
-        if(!Guid.TryParseExact(state.Id, "N", out _) ||
+        if(!Guid.TryParseExact(state.Id, "N", out _) || state.Folders is null || state.Moves is null ||
+           (state.Committed && state.Deleted) ||
            !state.Folders.Contains(folder, StringComparer.OrdinalIgnoreCase))
-            throw new IOException(folder);
+            throw LocalJournalStore.InvalidJournal();
         foreach(string owned in state.Folders)
-            if(!Path.IsPathFullyQualified(owned) || Path.GetFileName(owned) != Prefix + state.Id ||
+            if(string.IsNullOrEmpty(owned) || !Path.IsPathFullyQualified(owned) || Path.GetFileName(owned) != Prefix + state.Id ||
                (Directory.Exists(owned) && (File.GetAttributes(owned) & FileAttributes.ReparsePoint) != 0))
-                throw new IOException(owned);
+                throw LocalJournalStore.InvalidJournal();
         foreach(MoveEntry move in state.Moves)
-            if(!(state.Folders.Any(owned => IsOwnedChild(owned, move.From)) &&
+            if(move is null || string.IsNullOrEmpty(move.Identity) || string.IsNullOrEmpty(move.From) ||
+               string.IsNullOrEmpty(move.To) || !(state.Folders.Any(owned => IsOwnedChild(owned, move.From)) &&
                  state.Folders.Any(owned => IsOwnedChild(owned, move.To))) && !state.Folders.Any(owned =>
                 (IsOwnedChild(owned, move.From) && IsAdjacent(owned, move.To)) ||
                 (IsOwnedChild(owned, move.To) && IsAdjacent(owned, move.From))))
-                throw new IOException(folder);
+                throw LocalJournalStore.InvalidJournal();
     }
 
     private static bool IsOwnedChild(string owned, string path) =>
@@ -213,15 +227,26 @@ internal sealed class LocalOperationJournal : IDisposable
         IsOwnedChild(owned, path) || string.Equals(Path.GetDirectoryName(path),
             Path.GetDirectoryName(owned), StringComparison.OrdinalIgnoreCase);
 
-    private void Save(State? snapshot = null)
+    private static void CheckSavedFiles(string folder, State state, LocalJournalStore store)
     {
-        string temporary = Manifest + ".new";
-        using(var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
+        // A torn write may even lose a whole final record. Never clean up an
+        // unexplained backup. A reversed copy can still be waiting for cleanup.
+        ILookup<string, MoveEntry>? byIdentity = null;
+        foreach(string owned in state.Folders)
         {
-            JsonSerializer.Serialize(stream, snapshot ?? state);
-            stream.Flush(flushToDisk: true);
+            if(!Directory.Exists(owned)) continue;
+            foreach(string child in Directory.EnumerateFileSystemEntries(owned))
+            {
+                if(string.Equals(owned, folder, StringComparison.OrdinalIgnoreCase) &&
+                   Path.GetFileName(child) is "journal.json" or "journal.json.new" or "active.lock") continue;
+                byIdentity ??= state.Moves.Concat(store.ReplayedUndos).ToLookup(move => move.Identity);
+                string identity = Identity(child);
+                if(!byIdentity[identity].Any(m => string.Equals(m.From, child, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(m.To, child, StringComparison.OrdinalIgnoreCase)))
+                    throw new IOException(LocalizationManager.GetString(store.IncompleteTail
+                        ? "Explorer.IncompleteJournal" : "Explorer.InvalidJournal"));
+            }
         }
-        File.Move(temporary, Manifest, overwrite: true);
     }
 
     private void Cleanup()
@@ -283,11 +308,11 @@ internal sealed class LocalOperationJournal : IDisposable
     public void Dispose() => lease.Dispose();
     public sealed record State
     {
-        public string Id { get; set; } = string.Empty;
-        public List<string> Folders { get; set; } = [];
-        public List<MoveEntry> Moves { get; set; } = [];
-        public bool Committed { get; set; }
-        public bool Deleted { get; set; }
+        [JsonRequired] public string Id { get; set; } = string.Empty;
+        [JsonRequired] public List<string> Folders { get; set; } = [];
+        [JsonRequired] public List<MoveEntry> Moves { get; set; } = [];
+        [JsonRequired] public bool Committed { get; set; }
+        [JsonRequired] public bool Deleted { get; set; }
     }
     public sealed record MoveEntry(string From, string To, string Identity);
 }

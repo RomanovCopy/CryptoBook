@@ -22,6 +22,8 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         string scenario = args.FirstOrDefault()?.ToLowerInvariant() ?? "all";
+        if(scenario == "journal-interrupt")
+            return InterruptJournal(args);
         string runRoot = Path.Combine(
             Path.GetTempPath(),
             "CryptoBook.Performance",
@@ -40,6 +42,8 @@ internal static partial class Program
             }
             if(scenario is "all" or "search")
                 RunSearchScenario(runRoot);
+            if(scenario == "journal")
+                RunJournalScenarios(runRoot);
             if(scenario is "all" or "images")
                 RunLargeImagesScenario();
             if(scenario is "all" or "encryption")

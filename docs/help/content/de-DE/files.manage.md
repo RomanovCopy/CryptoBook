@@ -35,6 +35,8 @@ Die Schaltfläche **Vorgänge wiederherstellen** ist nur verfügbar, wenn der ge
 
 Wenn nach Abschluss eines Vorgangs temporäre Dateien gesperrt bleiben, geben Sie diese frei und wählen Sie **Vorgänge wiederherstellen**. Für diesen Vorgang wiederholt CryptoBook nur die Bereinigung. Verschobene und umbenannte Dateien behalten ihre neuen Pfade.
 
+Wenn CryptoBook das Protokoll nicht lesen oder den gesicherten Dateien nicht zuordnen kann, meldet **Vorgänge wiederherstellen** das Problem und lässt den Ordner unverändert. Bewahren Sie die versteckten Ordner `.cryptobook-operation-*` auf. Schließen Sie die Wiederherstellung ab, bevor Sie zu einer älteren Version zurückkehren. Ältere Versionen können unterbrochene Vorgänge mit dem neuen Protokollformat nicht wiederherstellen.
+
 Objekte, die eine frühere Version in einem benachbarten Wiederherstellungsordner aufbewahrt hat, lassen sich weiterhin über diese Schaltfläche im Ordner mit dem alten Protokoll zurückholen.
 
 ## Mit Archiven arbeiten

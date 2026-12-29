@@ -2278,6 +2278,9 @@
   <data name="Explorer.RestoreFilesDone" xml:space="preserve"><value>Відновлення завершено. Наявні файли не перезаписувалися.</value></data>
   <data name="Explorer.RecoveryRequired" xml:space="preserve"><value>Деякі файли не вдалося повернути. Закрийте програми, що їх використовують, або звільніть початкові імена, а потім натисніть «Відновити операції» в папці з цим журналом:</value></data>
   <data name="Explorer.CleanupPending" xml:space="preserve"><value>Операцію завершено. Закрийте програми, які використовують тимчасові файли, і натисніть «Відновити операції» в папці «{0}». Для цієї операції повториться лише очищення.</value></data>
+  <data name="Explorer.InvalidJournal" xml:space="preserve"><value>Журнал відновлення пошкоджений або має невідомий формат. Файли й журнал залишено на місці. Збережіть приховану папку та перевірте, у якій версії створено журнал.</value></data>
+  <data name="Explorer.IncompleteJournal" xml:space="preserve"><value>Останній запис незавершений. Деякі файли не вдалося зіставити з журналом. Збережіть приховану папку з усім вмістом.</value></data>
+  <data name="Explorer.JournalWriteFailed" xml:space="preserve"><value>Не вдалося завершити запис журналу. Перед повторним відновленням перевірте вільне місце на диску.</value></data>
   <data name="Explorer.TransferVerificationFailed" xml:space="preserve"><value>Не вдалося перевірити копію; початковий об’єкт збережено.</value></data>
   <data name="Explorer.RecycleBinFailed" xml:space="preserve"><value>Не вдалося перемістити об’єкт до кошика Windows. Незворотне видалення не виконувалося.</value></data>
   <data name="Explorer.RecycleCanceledPartial" xml:space="preserve"><value>Частину об’єктів уже переміщено до кошика Windows до скасування. Для їх повернення використовуйте кошик.</value></data>
