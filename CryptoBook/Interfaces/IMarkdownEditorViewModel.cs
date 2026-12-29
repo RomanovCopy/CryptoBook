@@ -16,6 +16,7 @@ namespace CryptoBook.Interfaces
         FlowDocument? PreviewDocument { get; }
         ICommand ToggleView { get; }
         ICommand OpenSyntaxHelp { get; }
+        ICommand OpenInMainEditor { get; }
         ICommand OpenHyperlink { get; }
         ICommand SaveDocument { get; }
         ICommand SaveDocumentAs { get; }

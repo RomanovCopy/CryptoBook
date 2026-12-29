@@ -424,7 +424,10 @@ namespace CryptoBook.Models
 
             return saveTargetPicker.Pick(
                 documentSession.FilePath ?? documentSession.DisplayName,
-                documentSession.Template);
+                documentSession.Template,
+                formattedCopy: documentSession.FilePath is null &&
+                    documentSession.Template is XamlPackageFileTemplate or SecureFileTemplate &&
+                    markdownDocument?.IsActive != true);
         }
 
 

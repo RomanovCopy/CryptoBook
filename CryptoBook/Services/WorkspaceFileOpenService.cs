@@ -573,6 +573,8 @@ namespace CryptoBook.Services
 
         private async Task TryDeletePreviousRecoverySnapshotAsync()
         {
+            if(documentSession is IWorkspaceDocumentSession { HasInactiveChanges: true })
+                return;
             try
             {
                 await recoveryService.DeleteSnapshotAsync();

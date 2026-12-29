@@ -10,6 +10,12 @@ Gespeichert wird Quelltext einschließlich Auszeichnung, nicht die sichtbare Vor
 
 ![Markdown-Quelleditor mit Speicherbefehlen](images/S17-a.png "Markdown-Quelleditor mit Speicherbefehlen.")
 
+## Formatierte Kopie speichern
+
+Wählen Sie **Im Haupteditor öffnen** in der Markdown-Symbolleiste oder im Kontextmenü einer `.md`-Datei im CryptoBook-Dateimanager. Die bearbeitbare Kopie enthält die aktuellen Änderungen. Drücken Sie Strg+S und wählen Sie `.XamlPackage` oder ein geschütztes Buch im Format `.cbook`. Der Quelltext bleibt ein eigenes Dokument.
+
+Um ein vorhandenes Dokument zu ergänzen, setzen Sie den Cursor im Haupteditor und wählen Sie im Kontextmenü **Aus Markdown einfügen**. Wählen Sie eine `.md`-Datei. Strg+Z macht das gesamte Einfügen rückgängig.
+
 ## Prüfung, Rückgängigmachen und Grenzen
 
 Beim Öffnen werden UTF-8/16/32 mit BOM erkannt; ohne BOM wird UTF-8 erwartet. Speichern erhält die erkannte Kodierung, BOM und Quelltext-Zeilenenden. Neues Markdown nutzt UTF-8 ohne BOM; eine freie Kodierungsauswahl gibt es nicht. Geschütztes Markdown speichert ebenfalls Quelltext; die Schutzbedingungen sind separat beschrieben. Der Rückexport normaler formatierter Dokumente nach Markdown wird nicht unterstützt. Bei Schreibfehlern speichern Sie anderswo und lassen den ungespeicherten Text geöffnet.

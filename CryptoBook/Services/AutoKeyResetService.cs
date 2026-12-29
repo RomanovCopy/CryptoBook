@@ -353,11 +353,17 @@ public sealed class AutoKeyResetService : IKeyResetService
             {
                 IFileTemplate template = templates.GetById(metadata.TemplateId)
                     ?? templates.GetAll().First(item => item.OpenMode == FileOpenMode.Document);
-                string sessionPath = !string.IsNullOrWhiteSpace(metadata.OriginalPath)
-                    ? metadata.OriginalPath
-                    : Path.Combine(Path.GetTempPath(), metadata.DocumentName);
                 await dispatcher.InvokeAsync(() =>
                 {
+                    if(string.IsNullOrWhiteSpace(metadata.OriginalPath) &&
+                       documentSession is IWorkspaceDocumentSession drafts)
+                    {
+                        drafts.OpenUnsaved(metadata.DocumentName, template, document);
+                        return;
+                    }
+                    string sessionPath = !string.IsNullOrWhiteSpace(metadata.OriginalPath)
+                        ? metadata.OriginalPath
+                        : Path.Combine(Path.GetTempPath(), metadata.DocumentName);
                     documentSession.Open(sessionPath, template, document);
                     documentSession.SetDisplayName(metadata.DocumentName);
                     documentSession.MarkDirty();

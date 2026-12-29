@@ -200,7 +200,7 @@
   <data name="Activation.OpenErrorTitle" xml:space="preserve"><value>Could not open file</value></data>
   <data name="Activation.InvalidPath" xml:space="preserve"><value>The path “{0}” is invalid.</value></data>
   <data name="Activation.FileUnavailable" xml:space="preserve"><value>The file “{0}” does not exist or is unavailable.</value></data>
-  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>The file “{0}” has an unsupported format. CryptoBook can open .cbook and .cbox files from Windows.</value></data>
+  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>The file “{0}” has an unsupported format. CryptoBook can open .cbook, .cbox and .md files from Windows.</value></data>
   <data name="Activation.OpenFailed" xml:space="preserve"><value>Could not open “{0}”.{1}</value></data>
   <data name="Common.Browse" xml:space="preserve"><value>Browse...</value></data>
   <data name="Common.Close" xml:space="preserve"><value>Close</value></data>
@@ -1628,4 +1628,11 @@ Files: {1}</value>
   <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Delete from this question</value></data>
   <data name="AI.EditQuestionWarning" xml:space="preserve"><value>The messages after this question will be deleted (questions: {0}, answers: {1}). Send the edited question?</value></data>
   <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Delete this question and all messages after it (questions: {0}, answers: {1})?</value></data>
+  <data name="Markdown.OpenInMainEditor" xml:space="preserve"><value>Open in main editor</value></data>
+  <data name="Markdown.Insert" xml:space="preserve"><value>Insert from Markdown</value></data>
+  <data name="Markdown.InsertHint" xml:space="preserve"><value>Insert a formatted Markdown file at the cursor</value></data>
+  <data name="Markdown.Import" xml:space="preserve"><value>Importing Markdown</value></data>
+  <data name="Markdown.ImportError" xml:space="preserve"><value>Could not import Markdown</value></data>
+  <data name="Markdown.InvalidSource" xml:space="preserve"><value>Choose a plain Markdown file (.md).</value></data>
+  <data name="Markdown.CopyFormats" xml:space="preserve"><value>Save the formatted copy as .XamlPackage or .cbook.</value></data>
 </root>

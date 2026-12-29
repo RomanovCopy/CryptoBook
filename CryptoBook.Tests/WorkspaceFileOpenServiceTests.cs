@@ -46,7 +46,7 @@ namespace CryptoBook.Tests
                 registerPackageHandler: !encrypted);
             const string latex = "$\\frac{1}{2}$";
             var source = new MarkdownFlowDocumentRenderer().Render("**Formatted text** " + latex, null);
-            AiDocumentFragmentFormatter.Apply(source, new FlowDocument());
+            MarkdownDocumentConverter.ApplyFormatting(source, new FlowDocument());
             byte[] package = await handler.SerializeAsync(source);
             using var invalidPackage = new MemoryStream();
             using(var archive = new ZipArchive(invalidPackage, ZipArchiveMode.Create, leaveOpen: true)) { }
@@ -88,6 +88,34 @@ namespace CryptoBook.Tests
             Assert.Equal(revision, session.Revision);
             Assert.True(session.IsDirty);
             Assert.Same(opened, editor.Document);
+        }
+
+        [WpfFact]
+        public async Task ShellMarkdown_OpensSourceWithoutReplacingDirtyHome()
+        {
+            var dispatcher = new WpfDispatcherService(Dispatcher.CurrentDispatcher);
+            using var key = new MemoryKeyProvider(new Argon2idKeyDeriver());
+            using var service = CreateDocumentService(dispatcher, CreatePackageProcessor(key),
+                out var editor, out var session, out var markdown);
+            var home = new FlowDocument(new Paragraph(new Run("Home")));
+            session.Open("previous.XamlPackage", new XamlPackageFileTemplate(), home);
+            session.MarkDirty();
+            string path = Path.Combine(testDirectory, "Мои заметки.MD");
+            const string text = "# Source\r\n\r\n**bold**";
+            await File.WriteAllTextAsync(path, text, Encoding.Unicode);
+            Assert.True((await service.OpenFromShellAsync(path)).OpenedInternally);
+            Assert.Equal("MarkdownEditor", session.ActivePageKey);
+            Assert.Equal(path, session.FilePath);
+            Assert.IsType<MarkdownFileTemplate>(session.Template);
+            Assert.Equal(text, markdown.Text);
+            Assert.False(session.IsDirty);
+            markdown.Text = "# Changed";
+            Assert.True(session.SelectPage("Home"));
+            Assert.Same(home, editor.Document);
+            Assert.True(session.IsDirty);
+            Assert.True((await service.OpenFromShellAsync(path)).OpenedInternally);
+            Assert.Equal("# Changed", markdown.Text);
+            Assert.True(session.IsDirty);
         }
 
         [WpfFact]

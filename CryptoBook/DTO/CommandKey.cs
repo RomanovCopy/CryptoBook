@@ -21,6 +21,7 @@ namespace CryptoBook.DTO
         menuContent_InsertImage,
         menuContent_MediaPlayer,
         NewFileDialog_Create,
+        menuContent_InsertMarkdown,
 
     }
 }

@@ -239,6 +239,12 @@ namespace CryptoBook.Models
                 CommandKey.menuContent_InsertImage));
             content.Children.Add(CreateItem(
                 commandService,
+                LocalizationManager.GetString("Markdown.Insert"),
+                "\uE8A5",
+                LocalizationManager.GetString("Markdown.InsertHint"),
+                CommandKey.menuContent_InsertMarkdown));
+            content.Children.Add(CreateItem(
+                commandService,
                 LocalizationManager.GetString("Media.Title"),
                 "\uE714",
                 LocalizationManager.GetString("SideMenu.Media.Description"),

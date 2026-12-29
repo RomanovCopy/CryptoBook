@@ -1,6 +1,7 @@
 using CryptoBook.DTO;
 using CryptoBook.Infrastructure;
 using CryptoBook.Interfaces;
+using CryptoBook.Services;
 using CryptoBook.Views;
 
 using System.Windows.Input;
@@ -10,7 +11,8 @@ namespace CryptoBook.ViewModels
     public sealed class MenuContentViewModel:
         ViewModelBase,
         IMenuContentViewModel,
-        ICommandRegistry
+        ICommandRegistry,
+        IDisposable
     {
         private readonly IWindowManager windowManager;
         private readonly ICommandService commandService;
@@ -27,6 +29,7 @@ namespace CryptoBook.ViewModels
             IImageContentLoader imageLoader,
             IDocumentImageInserter imageInserter,
             IMessageService messages,
+            MarkdownImportService imports,
             IMarkdownDocumentState? markdownDocument = null)
         {
             this.windowManager = windowManager
@@ -42,22 +45,28 @@ namespace CryptoBook.ViewModels
             this.messages = messages
                 ?? throw new ArgumentNullException(nameof(messages));
             this.markdownDocument = markdownDocument;
+            insertMarkdown = new AsyncRelayCommand((_, token) => imports.PickAndInsertAsync(token),
+                _ => imports.CanInsert);
             if(markdownDocument is not null)
-            {
-                markdownDocument.PropertyChanged += (_, args) =>
-                {
-                    if(args.PropertyName == nameof(
-                        IMarkdownDocumentState.IsActive))
-                    {
-                        insertImage?.RaiseCanExecuteChanged();
-                    }
-                };
-            }
+                markdownDocument.PropertyChanged += OnMarkdownChanged;
 
             RegistryCommands();
         }
 
         public ICommand Reading => NoOpCommand;
+
+        private void OnMarkdownChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if(args.PropertyName != nameof(IMarkdownDocumentState.IsActive)) return;
+            insertImage?.RaiseCanExecuteChanged();
+            insertMarkdown.RaiseCanExecuteChanged();
+        }
+
+        public void Dispose()
+        {
+            if(markdownDocument is not null)
+                markdownDocument.PropertyChanged -= OnMarkdownChanged;
+        }
         public ICommand InsertText => NoOpCommand;
         public ICommand OpenDocumentTree => NoOpCommand;
 
@@ -67,6 +76,9 @@ namespace CryptoBook.ViewModels
                     InsertImageAsync(cancellationToken),
                 _ => markdownDocument?.IsActive != true);
         private AsyncRelayCommand? insertImage;
+
+        public ICommand InsertMarkdown => insertMarkdown;
+        private readonly AsyncRelayCommand insertMarkdown;
 
         public ICommand MediaPlayer => mediaPlayer ??=
             new RelayCommand(_ => OpenMediaPlayer());
@@ -85,6 +97,9 @@ namespace CryptoBook.ViewModels
             commandService.Register(
                 CommandKey.menuContent_InsertImage,
                 InsertImage);
+            commandService.Register(
+                CommandKey.menuContent_InsertMarkdown,
+                InsertMarkdown);
             commandService.Register(
                 CommandKey.menuContent_MediaPlayer,
                 MediaPlayer);

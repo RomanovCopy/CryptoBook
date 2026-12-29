@@ -31,7 +31,7 @@ namespace CryptoBook.Tests;
 [Collection("Settings UI")]
 public sealed class FileExplorerOpenWithWindowTests
 {
-    private static ResourceDictionary[] InstallWindowResources(Application app)
+    internal static ResourceDictionary[] InstallWindowResources(Application app)
     {
         MemorySettingsProvider.Install();
         app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -758,6 +758,7 @@ public sealed class FileExplorerOpenWithWindowTests
         using var directory = new ArchiveTestDirectory();
         Directory.CreateDirectory(Path.Combine(directory.Path, "Папка"));
         File.WriteAllText(Path.Combine(directory.Path, "Текст.txt"), "test");
+        File.WriteAllText(Path.Combine(directory.Path, "Разметка.MD"), "# test");
 
         var launcher = DispatchProxy.Create<IFileLauncherService, RecordingFolderLauncher>();
         using var container = new Startup().ConfigureServices(app, builder =>
@@ -783,7 +784,9 @@ public sealed class FileExplorerOpenWithWindowTests
 
             var list = Assert.IsType<ListView>(window.FindName("listview"));
             var folder = Assert.Single(list.Items.OfType<IDirectoryItem>());
-            var file = Assert.Single(list.Items.OfType<IFileItem>());
+            var file = Assert.Single(list.Items.OfType<IFileItem>(), f => f.Extension == ".txt");
+            var markdown = Assert.Single(list.Items.OfType<IFileItem>(), f =>
+                f.Extension.Equals(".md", StringComparison.OrdinalIgnoreCase));
             menu = OpenContextMenu(list, folder);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             MenuItem folderOpenWith = FindOpenWith(menu);
@@ -814,6 +817,15 @@ public sealed class FileExplorerOpenWithWindowTests
             Assert.False(fileOpenWith.HasItems);
             Assert.True(fileOpenWith.IsEnabled);
             Assert.Same(explorer.OpenWithCommand, fileOpenWith.Command);
+            Assert.Equal(Visibility.Collapsed, FindMarkdownCopy(menu).Visibility);
+
+            menu.IsOpen = false;
+            menu = OpenContextMenu(list, markdown);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var copy = FindMarkdownCopy(menu);
+            Assert.True(copy.IsVisible && copy.IsEnabled);
+            Assert.Same(explorer.OpenMarkdownCopyCommand, copy.Command);
+            Assert.Same(explorer.SelectedItemsSnapshot, copy.CommandParameter);
 
             menu.IsOpen = false;
             menu = OpenContextMenu(list, folder, file);
@@ -821,6 +833,7 @@ public sealed class FileExplorerOpenWithWindowTests
             MenuItem mixedOpenWith = FindOpenWith(menu);
             Assert.False(mixedOpenWith.HasItems);
             Assert.False(mixedOpenWith.IsEnabled);
+            Assert.Equal(Visibility.Collapsed, FindMarkdownCopy(menu).Visibility);
         }
         finally
         {
@@ -849,6 +862,10 @@ public sealed class FileExplorerOpenWithWindowTests
     private static MenuItem FindOpenWith(ContextMenu menu) =>
         Assert.Single(menu.Items.OfType<MenuItem>(), item =>
             Equals(item.Header, LocalizationManager.GetString("Explorer.OpenWith")));
+
+    private static MenuItem FindMarkdownCopy(ContextMenu menu) =>
+        Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+            Equals(item.Header, LocalizationManager.GetString("Markdown.OpenInMainEditor")));
 
     private static async Task WaitForAsync(Func<bool> condition)
     {

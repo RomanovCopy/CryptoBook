@@ -69,6 +69,7 @@ See the [release notes](docs/releases/v1.1.6.5.md) and [changelog](CHANGELOG.md)
 
 - create and edit TXT, RTF, XAML and XamlPackage documents;
 - edit Markdown in a dedicated page and switch between source and rendered preview;
+- import Markdown as a separate editable document or at the cursor and save formatting in `.XamlPackage` or `.cbook`;
 - consult the built-in Markdown syntax guide without closing the document;
 - switch between rich-text and Markdown documents while preserving unsaved changes;
 - format text and paragraphs, create lists, insert links and images;

@@ -304,6 +304,11 @@ namespace CryptoBook.Services
                         originalTemplate,
                         recoveredDocument);
                 }
+                else if(documentSession is IWorkspaceDocumentSession drafts && originalTemplate is not null &&
+                        !string.IsNullOrWhiteSpace(metadata.DisplayName))
+                {
+                    drafts.OpenUnsaved(metadata.DisplayName, originalTemplate, recoveredDocument);
+                }
                 else
                 {
                     richTextBox.ReplaceDocument(recoveredDocument);
@@ -313,7 +318,8 @@ namespace CryptoBook.Services
                             : metadata.DisplayName);
                 }
 
-                documentSession.MarkDirty();
+                if(!documentSession.IsDirty)
+                    documentSession.MarkDirty();
                 (documentSession as IWorkspaceDocumentSession)?.RestoreInactiveDocument(inactiveDocument);
                 return true;
             }

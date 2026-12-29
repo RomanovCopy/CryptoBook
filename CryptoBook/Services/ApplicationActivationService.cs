@@ -28,7 +28,8 @@ namespace CryptoBook.Services
             new(StringComparer.OrdinalIgnoreCase)
             {
                 ".cbook",
-                ".cbox"
+                ".cbox",
+                ".md"
             };
 
         private readonly Lazy<IWorkspaceFileOpenService> fileOpenService;

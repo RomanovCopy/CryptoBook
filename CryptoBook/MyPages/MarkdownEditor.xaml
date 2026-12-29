@@ -36,28 +36,17 @@
                 Background="{DynamicResource CurrentTitleBarBackground}"
                 BorderBrush="{DynamicResource CurrentBorderColor}"
                 BorderThickness="1">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+            <WrapPanel>
                 <TextBlock VerticalAlignment="Center"
                            FontSize="15"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource CurrentTitleBarForeground}"
                            Text="Markdown"/>
-                <TextBlock Grid.Column="1"
-                           Margin="12,0"
+                <TextBlock Margin="12,0"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource CurrentMutedForeground}"
                            Text="{Binding ModeLabel}"/>
-                <Button Grid.Column="2"
-                        Width="34"
+                <Button Width="34"
                         Height="32"
                         Margin="4,0"
                         Command="{Binding OpenSyntaxHelp}"
@@ -68,18 +57,15 @@
                                FontSize="16"
                                Text="&#xE897;"/>
                 </Button>
-                <Button Grid.Column="3"
-                        Margin="4,0"
+                <Button Margin="4,0"
                         Padding="12,6"
                         Command="{Binding SaveDocument}"
                         Content="{Binding [Common.Save], Source={StaticResource Res}}"/>
-                <Button Grid.Column="4"
-                        Margin="4,0"
+                <Button Margin="4,0"
                         Padding="12,6"
                         Command="{Binding SaveDocumentAs}"
                         Content="{Binding [Common.SaveAs], Source={StaticResource Res}}"/>
-                <ToggleButton Grid.Column="5"
-                              Margin="4,0"
+                <ToggleButton Margin="4,0"
                               MinWidth="104"
                               Style="{StaticResource EditorPanelToggleStyle}"
                               IsChecked="{Binding IsPreviewMode, Mode=OneWay}"
@@ -126,10 +112,13 @@
                                    Text="{Binding ToggleViewText}"/>
                     </StackPanel>
                 </ToggleButton>
-                <Button Grid.Column="6" Margin="4,0" Padding="12,6"
+                <Button Margin="4,0" Padding="12,6"
+                        Command="{Binding OpenInMainEditor}"
+                        Content="{Binding [Markdown.OpenInMainEditor], Source={StaticResource Res}}"/>
+                <Button Margin="4,0" Padding="12,6"
                         Command="{Binding Search.Open}" ToolTip="Ctrl+F"
                         Content="{Binding [DocumentSearch.Find], Source={StaticResource Res}}"/>
-            </Grid>
+            </WrapPanel>
         </Border>
 
         <DockPanel Grid.Row="1">

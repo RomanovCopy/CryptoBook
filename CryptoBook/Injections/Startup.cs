@@ -330,6 +330,8 @@ namespace CryptoBook.Injections
             builder.RegisterType<MarkdownFlowDocumentRenderer>()
                 .As<IMarkdownFlowDocumentRenderer>()
                 .SingleInstance();
+            builder.RegisterType<MarkdownDocumentConverter>().SingleInstance();
+            builder.RegisterType<MarkdownImportService>().SingleInstance();
             builder.RegisterType<FontService>().As<IFontService>().SingleInstance();
             builder.RegisterType<TextFormatService>().As<ITextFormatService>().SingleInstance();
             builder.RegisterType<ParagraphService>().As<IParagraphService>().InstancePerDependency();
@@ -519,6 +521,7 @@ namespace CryptoBook.Injections
                 .As<IDocumentTitleProvider>()
                 .InstancePerLifetimeScope();
             builder.RegisterType<DocumentSession>()
+                .AsSelf()
                 .As<IDocumentSession>()
                 .SingleInstance();
             builder.RegisterType<DocumentRecoveryService>()

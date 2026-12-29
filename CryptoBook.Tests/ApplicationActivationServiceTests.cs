@@ -24,7 +24,8 @@ public sealed class ApplicationActivationServiceTests
         [
             Path.Combine(directory, "first.cbook"),
             Path.Combine(directory, "second.cbox"),
-            Path.Combine(directory, "third.cbook")
+            Path.Combine(directory, "Третий файл.MD"),
+            Path.Combine(directory, "first file.md")
         ];
         foreach(string path in paths)
             await File.WriteAllBytesAsync(path, [1]);
@@ -47,7 +48,7 @@ public sealed class ApplicationActivationServiceTests
                 instanceName,
                 pipeName);
             Assert.True(await primary.StartAsync(
-                [paths[0], missingPath, unsupportedPath]));
+                [paths[0], missingPath, unsupportedPath, paths[3]]));
 
             using var secondInstance = CreateService(
                 opener,
@@ -124,6 +125,8 @@ public sealed class ApplicationActivationServiceTests
     [Theory]
     [InlineData("document.cbook", true)]
     [InlineData("legacy.CBOX", true)]
+    [InlineData("notes.Md", true)]
+    [InlineData("notes.md.txt", false)]
     [InlineData("document.txt", false)]
     [InlineData("document.cbook.txt", false)]
     public void IsSupportedPath_AllowsOnlyRegisteredCryptoBookFormats(
@@ -134,7 +137,7 @@ public sealed class ApplicationActivationServiceTests
     }
 
     [Fact]
-    public void Installer_RegistersOnlyCbookAndCboxForShellOpening()
+    public void Installer_RegistersSupportedShellFormats()
     {
         string installerPath = FindRepositoryFile(
             "installer",
@@ -146,7 +149,10 @@ public sealed class ApplicationActivationServiceTests
                 StringComparison.Ordinal))
             .ToArray();
 
-        Assert.Equal(2, associationLines.Length);
+        Assert.Equal(3, associationLines.Length);
+        Assert.Contains(associationLines, line => line.Contains(
+            "\".md\\OpenWithProgids\"", StringComparison.Ordinal));
+        Assert.Contains("\\SupportedTypes\"; ValueType: string; ValueName: \".md\"", installer);
         Assert.Contains(associationLines, line => line.Contains(
             "\".cbook\\OpenWithProgids\"",
             StringComparison.Ordinal));

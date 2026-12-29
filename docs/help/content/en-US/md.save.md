@@ -10,6 +10,12 @@ Saving writes source text including markup, rather than the visible preview. Sel
 
 ![Markdown source editor with save commands](images/S17-a.png "Markdown source editor with save commands.")
 
+## Save a formatted copy
+
+Choose **Open in main editor** on the Markdown toolbar or from a `.md` file’s context menu in CryptoBook’s file explorer. The editable copy includes current edits. Press Ctrl+S and choose `.XamlPackage` or a protected `.cbook`. The source stays separate.
+
+To add content to an existing document, place the cursor in the main editor, choose **Insert from Markdown** from its context menu and select a `.md` file. Ctrl+Z undoes the entire insertion.
+
 ## Check, undo and limitations
 
 UTF-8/16/32 with a BOM are recognized on opening; without a BOM, UTF-8 is expected. Saving retains the detected encoding, BOM and source line endings. New Markdown uses UTF-8 without a BOM; there is no arbitrary encoding selector. Protected Markdown also saves source; protection conditions are covered separately. Exporting an ordinary formatted document back into Markdown is unsupported. If writing fails, save elsewhere and keep the unsaved source open.

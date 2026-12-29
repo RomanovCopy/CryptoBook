@@ -200,7 +200,7 @@
   <data name="Activation.OpenErrorTitle" xml:space="preserve"><value>Datei kann nicht geöffnet werden</value></data>
   <data name="Activation.InvalidPath" xml:space="preserve"><value>Der Pfad „{0}“ ist ungültig.</value></data>
   <data name="Activation.FileUnavailable" xml:space="preserve"><value>Die Datei „{0}“ ist nicht vorhanden oder nicht verfügbar.</value></data>
-  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>Die Datei „{0}“ weist ein nicht unterstütztes Format auf. CryptoBook kann .cbook- und .cbox-Dateien über Windows öffnen.</value></data>
+  <data name="Activation.UnsupportedFile" xml:space="preserve"><value>Die Datei „{0}“ weist ein nicht unterstütztes Format auf. CryptoBook kann .cbook-, .cbox- und .md-Dateien über Windows öffnen.</value></data>
   <data name="Activation.OpenFailed" xml:space="preserve"><value>„{0}“ konnte nicht geöffnet werden.{1}</value></data>
   <data name="Common.Browse" xml:space="preserve"><value>Durchsuchen...</value></data>
   <data name="Common.Close" xml:space="preserve"><value>Schließen</value></data>
@@ -1628,4 +1628,11 @@ Dateien: {1}</value>
   <data name="AI.DeleteFromQuestion" xml:space="preserve"><value>Ab dieser Frage löschen</value></data>
   <data name="AI.EditQuestionWarning" xml:space="preserve"><value>Die Nachrichten nach dieser Frage werden gelöscht ({0} Fragen, {1} Antworten). Bearbeitete Frage senden?</value></data>
   <data name="AI.DeleteQuestionWarning" xml:space="preserve"><value>Diese Frage und alle folgenden Nachrichten löschen ({0} Fragen, {1} Antworten)?</value></data>
+  <data name="Markdown.OpenInMainEditor" xml:space="preserve"><value>Im Haupteditor öffnen</value></data>
+  <data name="Markdown.Insert" xml:space="preserve"><value>Aus Markdown einfügen</value></data>
+  <data name="Markdown.InsertHint" xml:space="preserve"><value>Formatierten Inhalt einer Markdown-Datei an der Cursorposition einfügen</value></data>
+  <data name="Markdown.Import" xml:space="preserve"><value>Markdown wird importiert</value></data>
+  <data name="Markdown.ImportError" xml:space="preserve"><value>Markdown konnte nicht importiert werden</value></data>
+  <data name="Markdown.InvalidSource" xml:space="preserve"><value>Wählen Sie eine unverschlüsselte Markdown-Datei (.md) aus.</value></data>
+  <data name="Markdown.CopyFormats" xml:space="preserve"><value>Speichern Sie die formatierte Kopie als .XamlPackage oder .cbook.</value></data>
 </root>

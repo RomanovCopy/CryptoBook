@@ -12,6 +12,7 @@ public interface IWorkspaceDocumentSession : INotifyPropertyChanged
     bool HasArchiveDocument => false;
     bool ContainsDocument(string filePath) => false;
     bool SelectPage(string pageKey);
+    void OpenUnsaved(string displayName, IFileTemplate template, System.Windows.Documents.FlowDocument document);
     IDisposable HoldActiveDocument();
     void CloseCurrent();
     WorkspaceDocumentSnapshot? CaptureInactiveDocument();
