@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.6.6 - 2026-12-29
+
+- **Open a Markdown file from Windows.** Right-click a `.md` file in File Explorer and choose **Open with → CryptoBook**. Set CryptoBook as the default to open Markdown with a double-click.
+- **Turn Markdown into an editable document.** Choose **Open in main editor** on the Markdown toolbar or right-click a `.md` file in CryptoBook’s file explorer. The copy includes unsaved edits. Press Ctrl+S to save it as `.XamlPackage` or a protected `.cbook`. Subsequent edits to the copy and the source stay independent.
+- **Insert a file at the cursor.** In the main editor, right-click and choose **Insert from Markdown**. Tables remain editable and formulas appear as images. Ctrl+Z undoes the entire insertion.
+- File Explorer now reads local folders without making other windows wait. The local operations journal appends new entries without rewriting the full history.
+
 ## 1.1.6.5 - 2026-12-27
 
 - When you save a decrypted copy, File Explorer checks the path again after restoring the original extension. If it matches the encrypted file, you’re prompted for another name.

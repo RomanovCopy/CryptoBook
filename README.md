@@ -3,7 +3,7 @@
 [Русский](README.ru.md)
 
 [![CI](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml/badge.svg)](https://github.com/RomanovCopy/CryptoBook/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.1.6.5-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.5)
+[![Version](https://img.shields.io/badge/version-1.1.6.6-2ea44f)](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.6)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)](https://www.microsoft.com/windows)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
@@ -55,15 +55,14 @@ The [help progress](docs/help/PROGRESS.md) records validation separately from pu
 Screenshots show an illustrated travel journal and a page background. See the
 [capture notes and sample documents](docs/screenshots/README.md).
 
-## New in 1.1.6.5
+## New in 1.1.6.6
 
-- When you save a decrypted copy, File Explorer checks the path again after restoring the original extension. If it matches the encrypted file, you’re prompted for another name.
-- Each File Explorer window keeps its own selection, filters and navigation history. If an MTP device disconnects, reconnect it and click **Retry** in each window to reopen the same folder.
-- Fixed opening nested ZIP archives and browsing photos and videos on Android devices over MTP.
-- File Explorer ignores repeated open requests while a file is opening and cancels pending previews when you close the window.
-- Workspace search checks for folder changes before reusing cached results and rechecks if Windows reports a change during the lookup.
+- **Open a Markdown file from Windows.** Right-click a `.md` file in File Explorer and choose **Open with → CryptoBook**. Set CryptoBook as the default to open Markdown with a double-click.
+- **Turn Markdown into an editable document.** Choose **Open in main editor** on the Markdown toolbar or right-click a `.md` file in CryptoBook’s file explorer. The copy includes unsaved edits. Press Ctrl+S to save it as `.XamlPackage` or a protected `.cbook`. Subsequent edits to the copy and the source stay independent.
+- **Insert a file at the cursor.** In the main editor, right-click and choose **Insert from Markdown**. Tables remain editable and formulas appear as images. Ctrl+Z undoes the entire insertion.
+- File Explorer now reads local folders without making other windows wait. The local operations journal appends new entries without rewriting the full history.
 
-See the [release notes](docs/releases/v1.1.6.5.md) and [changelog](CHANGELOG.md).
+See the [release notes](docs/releases/v1.1.6.6.md) and [changelog](CHANGELOG.md).
 
 ## Main features
 
@@ -192,27 +191,27 @@ The installer is self-contained and does not require a separate .NET Desktop Run
 
 ## Download and run
 
-[CryptoBook 1.1.6.5 release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.5)
+[CryptoBook 1.1.6.6 release page](https://github.com/RomanovCopy/CryptoBook/releases/tag/v1.1.6.6)
 
 | File | Purpose |
 | --- | --- |
-| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/CryptoBook-Setup-1.1.6.5.exe) | Install or update CryptoBook |
-| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
-| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/SHA256SUMS.txt) | Verify downloaded files |
-| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.5/SIGNING-STATUS.txt) | Check the declared signing status |
+| [Windows x64 installer](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/CryptoBook-Setup-1.1.6.6.exe) | Install or update CryptoBook |
+| [Portable ZIP](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/CryptoBook-win-x64.zip) | Extract to a separate folder and run `CryptoBook.exe` |
+| [SHA256SUMS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/SHA256SUMS.txt) | Verify downloaded files |
+| [SIGNING-STATUS.txt](https://github.com/RomanovCopy/CryptoBook/releases/download/v1.1.6.6/SIGNING-STATUS.txt) | Check the declared signing status |
 
 Check the release signing status in `SIGNING-STATUS.txt`. Before running a download,
 compare its SHA-256 with the entry in `SHA256SUMS.txt`, for example:
 
 ```powershell
-Get-FileHash .\CryptoBook-Setup-1.1.6.5.exe -Algorithm SHA256
+Get-FileHash .\CryptoBook-Setup-1.1.6.6.exe -Algorithm SHA256
 ```
 
-If you are using CryptoBook 1.1.5.9 or 1.1.6.0, run the 1.1.6.5 installer manually once
+If you are using CryptoBook 1.1.5.9 or 1.1.6.0, run the 1.1.6.6 installer manually once
 to restore in-app updates. For a portable upgrade, extract the new ZIP into a separate folder.
 
 The release also includes the license archive, FFmpeg/Flyleaf provenance archive, dependency
-lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.6.5.md) and
+lock and SPDX SBOM. See the [release notes](docs/releases/v1.1.6.6.md) and
 [changelog](CHANGELOG.md).
 
 Portable uses the Windows user profile for preferences, recent/pinned paths and recovery;
@@ -237,14 +236,14 @@ dotnet build CryptoBook/CryptoBook.sln -c Release --no-restore
 dotnet run --project tools/FlyleafPlaybackSmoke/FlyleafPlaybackSmoke.csproj -c Release --no-restore -- --template-only
 
 # Self-contained single-file x64 build and installer (requires Inno Setup 6)
-./installer/Build-Installer.ps1 -Version 1.1.6.5
+./installer/Build-Installer.ps1 -Version 1.1.6.6
 ```
 
 `Run-ReleaseTests.ps1` runs all tests in fourteen isolated processes: AI integration, AI runtime,
 document search, worker cancellation, the batch rename window, archive operation and explorer windows, image editor window, help, image layout, window relationships, bookmark preview, the File Explorer Open with menu and the remaining tests. This prevents interference from process-wide WPF
-application state. Validation results for the 1.1.6.5 candidate are recorded in [the release notes](docs/releases/v1.1.6.5.md).
+application state. Validation results for the 1.1.6.6 candidate are recorded in [the release notes](docs/releases/v1.1.6.6.md).
 TRX reports are written to `artifacts/TestResults`; the installer is written to
-`artifacts/CryptoBook-Setup-1.1.6.5.exe`.
+`artifacts/CryptoBook-Setup-1.1.6.6.exe`.
 
 The project uses xUnit and STA tests for WPF. Compiler warnings and detected NuGet
 vulnerabilities are treated as errors.
@@ -280,7 +279,7 @@ starts the production workflow, which stores the verified release files as an ar
 Public release publication is a separate step after candidate approval and successful CI;
 the approved local installer is preserved.
 
-Release 1.1.6.5 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
+Release 1.1.6.6 contains eight files: installer, portable ZIP, license archive, FFmpeg provenance
 archive, dependency lock, SPDX SBOM, signing status and SHA-256 manifest.
 
 Operational release details are documented in [docs/PRODUCTION.md](docs/PRODUCTION.md).
